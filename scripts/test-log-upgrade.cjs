@@ -294,6 +294,29 @@ function uiHarness(file, name, props, extra = {}) {
     const mixed=JSON.stringify(api.SitePhotos({site,onWorkPending(){}}));
     assert(mixed.includes('25.03.14'));assert(!mixed.includes('25.04.20'));
   });
+  await check('photos on the same date with different buildings split into separate rows and expand independently',()=>{
+    let bucket,cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const p1={id:'p1',siteId:site.id,date:'2026-11-19',building:'104동',floor:'8F',name:'a.jpg',createdAt:1};
+    const p2={id:'p2',siteId:site.id,date:'2026-11-19',building:'103동',floor:'5F',name:'b.jpg',createdAt:2};
+    bucket={states:[[p1,p2],true],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    const rows=all(tree,n=>n.props?.className==='photo-date-row');
+    assert.equal(rows.length,2);
+    assert(JSON.stringify(rows[0]).includes('103동 · 5F'));
+    assert(JSON.stringify(rows[1]).includes('104동 · 8F'));
+    const btn103=all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.19 103동 사진 보기')[0];
+    assert(btn103);btn103.props.onClick();
+    tree=render();
+    const cards=all(tree,n=>n.type==='article');
+    assert.equal(cards.length,1);
+    assert(JSON.stringify(cards[0]).includes('b.jpg'));
+  });
   await check('photo upload names the missing 촬영일·동·층 on the page instead of a browser alert',()=>{
     let bucket={states:[[],true],refs:[]},cursor=0,refCursor=0;
     const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
