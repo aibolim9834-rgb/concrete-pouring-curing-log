@@ -226,6 +226,17 @@ export function createTableQuery<K extends DbTableName>(table: K, localOnly: boo
   return builder;
 }
 
+/** 초기 로딩용 통합 조회(/api/db/log-data)를 1회 요청으로 실행합니다. */
+export async function fetchCombinedLogData(
+  localOnly: boolean,
+  signal?: AbortSignal,
+): Promise<DbResult<{ sites: Site[]; logs: PouringLog[] }>> {
+  if (localOnly) {
+    return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
+  }
+  return callApi<{ sites: Site[]; logs: PouringLog[] }>('/api/db/log-data', { method: 'GET' }, signal);
+}
+
 /** Neon DB/Storage RPC(update_site_photo_metadata, photo_storage_usage)를 API 경로로 실행합니다. */
 export function createNeonRpc(name: string, args: Record<string, unknown> | undefined, localOnly: boolean) {
   let signal: AbortSignal | undefined;

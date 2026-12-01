@@ -1,6 +1,6 @@
 import { cloudStorageEnabled } from './cloud-storage';
 import { dbError } from './db-error';
-import { createNeonRpc, createNeonStorage, createTableQuery, DbTableName } from './neon-client';
+import { createNeonRpc, createNeonStorage, createTableQuery, DbTableName, fetchCombinedLogData } from './neon-client';
 import { READ_TIMEOUT_MESSAGE, timed } from './request-timeout';
 
 // Set in the launch process only; keep existing browser data and DB settings intact.
@@ -11,6 +11,7 @@ export const supabase = {
   from: <K extends DbTableName>(table: K) => createTableQuery(table, localOnly),
   rpc: (name: string, args?: Record<string, unknown>) => createNeonRpc(name, args, localOnly),
   storage: createNeonStorage(localOnly),
+  loadLogData: localOnly ? undefined : (signal?: AbortSignal) => fetchCombinedLogData(false, signal),
 };
 
 export const checkSupabaseHealth = async (): Promise<boolean> => {

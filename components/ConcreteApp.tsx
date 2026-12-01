@@ -97,13 +97,18 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     async function initData() {
       try {
         const preferred = new URLSearchParams(window.location.search).get('site') || localStorage.getItem('cp_selected_site');
-        const healthy = await checkSupabaseHealth();
+        const combinedCloud = typeof supabase.loadLogData === 'function';
+        let healthy = combinedCloud;
+        let loaded;
+        if (combinedCloud) {
+          loaded = await loadCloudLogData();
+        } else {
+          healthy = await checkSupabaseHealth();
+          if (!active) return;
+          loaded = healthy ? await loadCloudLogData() : readLocalData(localStorage);
+        }
         if (!active) return;
         setIsSupabase(healthy);
-        let loaded;
-        if (healthy) {
-          loaded = await loadCloudLogData();
-        } else loaded = readLocalData(localStorage);
         if (!active) return;
         const loadedSites = sortSites(loaded.sites);
         setSites(loadedSites); setLogs(loaded.logs);

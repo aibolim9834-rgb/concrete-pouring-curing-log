@@ -25,7 +25,7 @@ async function check(name,run){await run();console.log('PASS '+name);count++;}
 function cloud({cap=500,fail=false,duplicate=false}={}){
  const requests=[];
  const supabase={from(table){const query={abortSignal(){return query;},select(){return query;},order(){return query;},async range(from,to){requests.push({table,from,to});if(fail&&table==='pouring_logs'&&from>0)return {error:{message:'offline'},data:null};const source=table==='sites'?[site]:records;return {error:null,data:duplicate&&table==='pouring_logs'&&from>0?[source[0]]:source.slice(from,Math.min(to+1,from+cap))};}};return query;}};
- return {requests,api:load('lib/cloud-log-data.ts',{'./supabase':{supabase},'./log-data':data,'./request-timeout':requestTimeout})};
+ return {requests,api:load('lib/cloud-log-data.ts',{'./supabase':{supabase},'./log-data':data,'./request-timeout':requestTimeout,'./db-error':dbError})};
 }
 (async()=>{
  await check('1205 logs load completely with stable IDs and no source mutation',async()=>{const before=JSON.stringify(records),c=cloud();const result=await c.api.loadCloudLogData();assert.equal(result.logs.length,1205);assert.equal(new Set(result.logs.map(r=>r.id)).size,1205);assert.equal(JSON.stringify(records),before);assert(c.requests.some(r=>r.from===1000));});
@@ -125,7 +125,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
  });
  await check('a stalled page fails the whole load with the read timeout instead of returning part of it',async()=>{
   const supabase={from(){const q={select(){return q;},order(){return q;},abortSignal(signal){q.signal=signal;return q;},range(){return stalled(q.signal);}};return q;}};
-  const api=load('lib/cloud-log-data.ts',{'./supabase':{supabase},'./log-data':data,'./request-timeout':quickTimeout});
+  const api=load('lib/cloud-log-data.ts',{'./supabase':{supabase},'./log-data':data,'./request-timeout':quickTimeout,'./db-error':dbError});
   await assert.rejects(api.loadCloudLogData(),new RegExp(requestTimeout.READ_TIMEOUT_MESSAGE.slice(0,12)));
  });
  await check('healthy cloud mode stays cloud',async()=>{const api=loadSupabase(async()=>({ok:true,status:200,json:async()=>({ok:true})}));assert.equal(await api.checkSupabaseHealth(),true);});
