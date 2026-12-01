@@ -12,8 +12,11 @@ const requestTimeout=load('lib/request-timeout.ts',{},{AbortSignal,AbortControll
 // The same module with a 30 ms deadline, so stalled-request checks finish quickly.
 const quickTimeout={...requestTimeout,timed:(request,message)=>requestTimeout.timed(request,message,30)};
 const stalled=signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(new Error('aborted'),{name:'AbortError'}))));
-// The Supabase module reads its mode through cloud-storage, so both see the same environment.
-const loadSupabase=(client,env={})=>load('lib/supabase.ts',{'@supabase/supabase-js':client,'./cloud-storage':load('lib/cloud-storage.ts',{},{process:{env}}),'./db-error':dbError,'./request-timeout':requestTimeout},{process:{env}});
+// The Supabase module reads its mode through cloud-storage and routes DB calls through neon-client.
+const loadSupabase=(fetchImpl,env={})=>{
+ const neonClient=load('lib/neon-client.ts',{},{fetch:fetchImpl,URLSearchParams});
+ return load('lib/supabase.ts',{'@supabase/supabase-js':{createClient:()=>({storage:{},rpc:()=>{throw Error('rpc');}})},'./neon-client':neonClient,'./cloud-storage':load('lib/cloud-storage.ts',{},{process:{env}}),'./db-error':dbError,'./request-timeout':requestTimeout},{process:{env}});
+};
 const site={id:'site-a',name:'검증 현장'};
 const records=Array.from({length:1205},(_,i)=>({...data.newLog(site.id),id:'log-'+String(i).padStart(4,'0'),building:'101동',floor:'1층'}));
 let count=0;
@@ -102,10 +105,10 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
  });
  await check('photo listing rejects later-page errors instead of presenting a partial collection',async()=>{await assert.rejects(photosCloud(true).listPhotos(site.id),/사진 정보/);});
  for(const env of [{NEXT_PUBLIC_CON1_LOCAL_ONLY:'true'},{NEXT_PUBLIC_CON1_QA:'true'}]){
-  await check('explicit isolated mode does not query Supabase '+Object.keys(env)[0],async()=>{let calls=0;const api=loadSupabase({createClient:()=>({from(){calls++;throw Error('network');}})},env);assert.equal(await api.checkSupabaseHealth(),false);assert.equal(calls,0);});
+  await check('explicit isolated mode does not query server DB '+Object.keys(env)[0],async()=>{let calls=0;const api=loadSupabase(async()=>{calls++;throw Error('network');},env);assert.equal(await api.checkSupabaseHealth(),false);assert.equal(calls,0);});
  }
- await check('cloud outage does not fall back to editable local data',async()=>{const query={select(){return query;},abortSignal(){return query;},limit:async()=>({error:{message:'offline'}})};const api=loadSupabase({createClient:()=>({from:()=>query})});await assert.rejects(api.checkSupabaseHealth(),/로컬 자료로 전환하지 않고/);});
- await check('cloud outage keeps the server error code and logs the original response',async()=>{const query={select(){return query;},abortSignal(){return query;},limit:async()=>({error:{message:'JWT expired',code:'PGRST301'}})};logged.length=0;await assert.rejects(loadSupabase({createClient:()=>({from:()=>query})}).checkSupabaseHealth(),/로컬 자료로 전환하지 않고.*\(오류 코드 PGRST301\)/);assert.equal(logged.length,1);});
+ await check('cloud outage does not fall back to editable local data',async()=>{const api=loadSupabase(async()=>{throw new Error('offline');});await assert.rejects(api.checkSupabaseHealth(),/로컬 자료로 전환하지 않고/);});
+ await check('cloud outage keeps the server error code and logs the original response',async()=>{logged.length=0;const api=loadSupabase(async()=>({ok:false,status:500,json:async()=>({error:{message:'DB refused',code:'28P01'}})}));await assert.rejects(api.checkSupabaseHealth(),/로컬 자료로 전환하지 않고.*\(오류 코드 28P01\)/);assert.equal(logged.length,1);});
  await check('DB errors keep the guidance, add the code only when one exists, and a missing row stays plain',()=>{logged.length=0;assert.equal(dbError.dbError('저장 실패',{code:'23503',message:'fk'}).message,'저장 실패 (오류 코드 23503)');assert.equal(dbError.dbError('저장 실패',new Error('network')).message,'저장 실패');assert.equal(dbError.dbError('저장 실패',null).message,'저장 실패');assert.equal(logged.length,2);});
  await check('a request past its deadline rejects with the timeout guidance, even when the client ignores the signal',async()=>{
   await assert.rejects(requestTimeout.timed(signal=>stalled(signal),'응답 없음',30),e=>e instanceof requestTimeout.RequestTimeoutError&&e.message==='응답 없음');
@@ -118,7 +121,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const api=load('lib/cloud-log-data.ts',{'./supabase':{supabase},'./log-data':data,'./request-timeout':quickTimeout});
   await assert.rejects(api.loadCloudLogData(),new RegExp(requestTimeout.READ_TIMEOUT_MESSAGE.slice(0,12)));
  });
- await check('healthy cloud mode stays cloud',async()=>{const query={select(){return query;},abortSignal(){return query;},limit:async()=>({error:null})};const api=loadSupabase({createClient:()=>({from:()=>query})});assert.equal(await api.checkSupabaseHealth(),true);});
+ await check('healthy cloud mode stays cloud',async()=>{const api=loadSupabase(async()=>({ok:true,status:200,json:async()=>({ok:true})}));assert.equal(await api.checkSupabaseHealth(),true);});
  await check('Excel export is a valid stored zip whose text never becomes a formula and whose dates, numbers and widths survive',()=>{
   const x=load('lib/xlsx.ts',{},{TextEncoder});
   const bytes=Buffer.from(x.xlsxFile('타설일지',[{header:'구분',kind:'number'},{header:'일자',kind:'date'},{header:'비고'},{header:'물량',kind:'number'}],[

@@ -1,0 +1,251 @@
+import type { ProgressDocument } from './pouring-progress';
+import type { SitePhoto } from './site-photos';
+import type { PouringLog, Site } from './types';
+
+export interface DbErrorShape {
+  code: string;
+  message: string;
+  details?: string;
+  hint?: string;
+}
+
+export interface DbResult<T> {
+  data: T | null;
+  error: DbErrorShape | null;
+}
+
+export interface SitePhotoDbRow {
+  id: string;
+  site_id: string;
+  metadata: SitePhoto;
+  original_path: string;
+  thumbnail_path: string;
+  original_hash: string;
+  archived_at?: string | null;
+  archive_name?: string | null;
+  reduced_hash?: string | null;
+  original_removal_pending?: string | null;
+}
+
+export interface TableRowMap {
+  sites: Site & Record<string, unknown>;
+  pouring_logs: PouringLog & Record<string, unknown>;
+  pouring_progress: { document: ProgressDocument; revision: number };
+  site_photos: SitePhotoDbRow & { created?: unknown; deleted?: unknown };
+  client_events: Record<string, unknown>;
+}
+
+export type DbTableName = keyof TableRowMap;
+
+interface QueryState {
+  table: string;
+  op: 'select' | 'insert' | 'update' | 'delete';
+  columns: string;
+  payload: unknown;
+  eqs: Record<string, unknown>;
+  isNulls: Record<string, unknown>;
+  range?: [number, number];
+  limitCount?: number;
+  signal?: AbortSignal;
+  expectSingle: 'none' | 'single' | 'maybeSingle';
+}
+
+async function callApi<T>(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<DbResult<T>> {
+  try {
+    const res = await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      signal,
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok) {
+      const errObj = body?.error;
+      if (errObj && typeof errObj === 'object') {
+        const e = errObj as Record<string, unknown>;
+        return {
+          data: null,
+          error: {
+            code: typeof e.code === 'string' && e.code ? e.code : `HTTP_${res.status}`,
+            message: typeof e.message === 'string' ? e.message : `서버 오류 (${res.status})`,
+            ...(typeof e.details === 'string' ? { details: e.details } : {}),
+            ...(typeof e.hint === 'string' ? { hint: e.hint } : {}),
+          },
+        };
+      }
+      return {
+        data: null,
+        error: {
+          code: `HTTP_${res.status}`,
+          message: typeof errObj === 'string' ? errObj : `서버 오류 (${res.status})`,
+        },
+      };
+    }
+    if (body && 'data' in body) {
+      return { data: (body.data as T | null) ?? null, error: (body.error as DbErrorShape | null) ?? null };
+    }
+    return { data: (body as T | null) ?? null, error: null };
+  } catch (error) {
+    // 네트워크 실패는 빈 코드('')로 반환해 dbError()가 연결 실패(코드 없음)로 분류하게 합니다.
+    const message = error instanceof Error ? error.message : String(error);
+    return { data: null, error: { code: '', message } };
+  }
+}
+
+async function executeSelect<T>(s: QueryState): Promise<DbResult<T>> {
+  if (s.table === 'sites' && s.limitCount === 1 && !s.eqs.id) {
+    const res = await callApi<{ ok?: boolean }>('/api/db/health', { method: 'GET' }, s.signal);
+    return res.error ? { data: null, error: res.error } : { data: ([] as unknown) as T, error: null };
+  }
+  if (s.table === 'sites' || s.table === 'pouring_logs') {
+    const qs = new URLSearchParams();
+    if (s.eqs.id != null) qs.set('id', String(s.eqs.id));
+    if (s.range) { qs.set('from', String(s.range[0])); qs.set('to', String(s.range[1])); }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const path = s.table === 'sites' ? '/api/db/sites' : '/api/db/logs';
+    return callApi<T>(`${path}${suffix}`, { method: 'GET' }, s.signal);
+  }
+  if (s.table === 'pouring_progress') {
+    const qs = new URLSearchParams({ siteId: String(s.eqs.site_id ?? '') });
+    return callApi<T>(`/api/db/progress?${qs.toString()}`, { method: 'GET' }, s.signal);
+  }
+  if (s.table === 'site_photos') {
+    const qs = new URLSearchParams();
+    if ('archived_at' in s.isNulls && s.isNulls.archived_at === null) {
+      qs.set('mode', 'pending-archive');
+    } else {
+      if (s.eqs.id != null) qs.set('id', String(s.eqs.id));
+      if (s.eqs.site_id != null) qs.set('siteId', String(s.eqs.site_id));
+      if (s.range) { qs.set('from', String(s.range[0])); qs.set('to', String(s.range[1])); }
+    }
+    const res = await callApi<T>(`/api/db/photos?${qs.toString()}`, { method: 'GET' }, s.signal);
+    if (s.expectSingle === 'single' && !res.error && res.data == null) {
+      return { data: null, error: { code: 'PGRST116', message: '대상 행을 찾지 못했습니다.' } };
+    }
+    return res;
+  }
+  return { data: null, error: { code: 'UNSUPPORTED', message: `지원하지 않는 조회 테이블입니다: ${s.table}` } };
+}
+
+async function executeWrite<T>(s: QueryState): Promise<DbResult<T>> {
+  if (s.op === 'insert') {
+    if (s.table === 'sites') return callApi<T>('/api/db/sites', { method: 'POST', body: JSON.stringify(s.payload) }, s.signal);
+    if (s.table === 'pouring_logs') return callApi<T>('/api/db/logs', { method: 'POST', body: JSON.stringify(s.payload) }, s.signal);
+    if (s.table === 'pouring_progress') return callApi<T>('/api/db/progress', { method: 'POST', body: JSON.stringify(s.payload) }, s.signal);
+    if (s.table === 'site_photos') return callApi<T>('/api/db/photos', { method: 'POST', body: JSON.stringify(s.payload) }, s.signal);
+    if (s.table === 'client_events') {
+      const rows = Array.isArray(s.payload) ? s.payload : [s.payload];
+      return callApi<T>('/api/db/events', { method: 'POST', body: JSON.stringify({ rows }) }, s.signal);
+    }
+  }
+  if (s.op === 'update') {
+    if (s.table === 'sites') {
+      return callApi<T>('/api/db/sites', { method: 'PATCH', body: JSON.stringify({ id: s.eqs.id, change: s.payload }) }, s.signal);
+    }
+    if (s.table === 'pouring_logs') {
+      return callApi<T>('/api/db/logs', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: s.eqs.id, site_id: s.eqs.site_id, input: s.payload }),
+      }, s.signal);
+    }
+    if (s.table === 'pouring_progress') {
+      const body = s.payload as Record<string, unknown>;
+      return callApi<T>('/api/db/progress', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          site_id: s.eqs.site_id,
+          document: body.document,
+          revision: body.revision,
+          expected_revision: s.eqs.revision,
+        }),
+      }, s.signal);
+    }
+  }
+  if (s.op === 'delete') {
+    if (s.table === 'sites') {
+      const qs = new URLSearchParams({ id: String(s.eqs.id ?? '') });
+      return callApi<T>(`/api/db/sites?${qs.toString()}`, { method: 'DELETE' }, s.signal);
+    }
+    if (s.table === 'pouring_logs') {
+      const qs = new URLSearchParams({ id: String(s.eqs.id ?? ''), site_id: String(s.eqs.site_id ?? '') });
+      return callApi<T>(`/api/db/logs?${qs.toString()}`, { method: 'DELETE' }, s.signal);
+    }
+  }
+  return { data: null, error: { code: 'UNSUPPORTED', message: `지원하지 않는 쓰기 요청입니다: ${s.op} ${s.table}` } };
+}
+
+function executeQuery<T>(s: QueryState): Promise<DbResult<T>> {
+  return s.op === 'select' ? executeSelect<T>(s) : executeWrite<T>(s);
+}
+
+/** 기존 Supabase 쿼리 체인과 동일한 인터페이스로 /api/db/* (Neon)를 호출하는 빌더를 만듭니다. */
+export function createTableQuery<K extends DbTableName>(table: K, localOnly: boolean) {
+  type Row = TableRowMap[K];
+  const state: QueryState = {
+    table,
+    op: 'select',
+    columns: '*',
+    payload: null,
+    eqs: {},
+    isNulls: {},
+    expectSingle: 'none',
+  };
+  const run = <T>(): Promise<DbResult<T>> => {
+    if (localOnly) {
+      return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
+    }
+    return executeQuery<T>(state);
+  };
+  const builder = {
+    select(columns = '*') { state.columns = columns; return builder; },
+    insert(payload: unknown) { state.op = 'insert'; state.payload = payload; return builder; },
+    update(payload: unknown) { state.op = 'update'; state.payload = payload; return builder; },
+    delete() { state.op = 'delete'; return builder; },
+    eq(column: string, value: unknown) { state.eqs[column] = value; return builder; },
+    is(column: string, value: unknown) { state.isNulls[column] = value; return builder; },
+    order(_column: string, _options?: { ascending?: boolean }) { return builder; },
+    range(from: number, to: number) { state.range = [from, to]; return builder; },
+    limit(count: number) { state.limitCount = count; return builder; },
+    abortSignal(signal: AbortSignal) { state.signal = signal; return builder; },
+    single(): Promise<DbResult<Row>> { state.expectSingle = 'single'; return run<Row>(); },
+    maybeSingle(): Promise<DbResult<Row>> { state.expectSingle = 'maybeSingle'; return run<Row>(); },
+    then<TResult1 = DbResult<Row[]>, TResult2 = never>(
+      onfulfilled?: ((value: DbResult<Row[]>) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ) {
+      return run<Row[]>().then(onfulfilled, onrejected);
+    },
+  };
+  return builder;
+}
+
+/** Neon DB RPC(update_site_photo_metadata)를 /api/db/photos PATCH로 실행합니다. */
+export function createNeonRpc(name: string, args: Record<string, unknown> | undefined, localOnly: boolean) {
+  let signal: AbortSignal | undefined;
+  const run = (): Promise<DbResult<unknown>> => {
+    if (localOnly) {
+      return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
+    }
+    if (name === 'update_site_photo_metadata') {
+      return callApi('/api/db/photos', { method: 'PATCH', body: JSON.stringify({ changes: args?.changes ?? [] }) }, signal);
+    }
+    return Promise.resolve({ data: null, error: { code: 'UNSUPPORTED', message: `지원하지 않는 DB RPC입니다: ${name}` } });
+  };
+  const chain = {
+    abortSignal(nextSignal: AbortSignal) { signal = nextSignal; return chain; },
+    then<TResult1 = DbResult<unknown>, TResult2 = never>(
+      onfulfilled?: ((value: DbResult<unknown>) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ) {
+      return run().then(onfulfilled, onrejected);
+    },
+  };
+  return chain;
+}

@@ -88,3 +88,15 @@ export async function readTables(sb) {
   }
   return tables;
 }
+
+// Reads the four tables from the app's Neon backup API using the existing archive secret.
+export async function readTablesFromApi(appUrl, archiveSecret) {
+  const res = await fetch(`${appUrl.replace(/\/$/, '')}/api/db/backup`, {
+    headers: { 'x-archive-secret': archiveSecret },
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.tables) {
+    throw Error(`백업 API 조회 실패 (${res.status}): ${body?.error?.message ?? body?.error ?? '응답 오류'}`);
+  }
+  return body.tables;
+}

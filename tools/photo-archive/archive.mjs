@@ -16,7 +16,7 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 import { archiveParts, numbered } from './naming.mjs';
 import { findVolume, serialLabel } from './drive.mjs';
-import { BACKUP_FOLDER, buildSiteBackups, readTables, writeSiteBackups } from './site-backup.mjs';
+import { BACKUP_FOLDER, buildSiteBackups, readTablesFromApi, writeSiteBackups } from './site-backup.mjs';
 
 const HOME = path.join(process.env.LOCALAPPDATA ?? '', 'con1-photo-archive');
 const LOG = path.join(HOME, 'archive.log'), LOCK = path.join(HOME, 'archive.lock');
@@ -58,6 +58,7 @@ async function main() {
     return 0;
   }
   const sb = createClient(c.supabaseUrl, c.anonKey, { auth: { persistSession: false } });
+  const appUrl = (c.appUrl || 'https://concrete-pouring-curing-log.vercel.app').replace(/\/$/, '');
 
   // 현장 자료 백업 first: it is small, and a photo failure later must not cost the day's backup (nor the reverse).
   let backupFailed = false;
@@ -65,7 +66,7 @@ async function main() {
     const backupRoot = path.join(path.dirname(c.root), BACKUP_FOLDER);
     try {
       const at = new Date();
-      const results = writeSiteBackups(backupRoot, buildSiteBackups(await readTables(sb), at.toISOString(), new URL(c.supabaseUrl).host), at, fs);
+      const results = writeSiteBackups(backupRoot, buildSiteBackups(await readTablesFromApi(appUrl, c.archiveSecret), at.toISOString(), new URL(appUrl).host), at, fs);
       const saved = results.filter(r => r.saved);
       log(`현장 자료 백업: 현장 ${results.length}곳 확인, 바뀐 현장 ${saved.length}곳 저장${saved.length ? ` (${saved.map(r => `${r.site} 일지 ${r.counts.logs}건·현황 ${r.counts.progress}·사진 ${r.counts.photos}장`).join(', ')})` : ''} → ${backupRoot}`);
     } catch (e) { backupFailed = true; log(`현장 자료 백업 실패: ${e?.message ?? e}. 다음 실행 때 다시 시도합니다.`); }
@@ -73,9 +74,9 @@ async function main() {
   if (backupOnly) return backupFailed ? 1 : 0;
   const bucket = sb.storage.from('site-photos');
   const callArchive = async body => {
-    const res = await fetch(`${c.supabaseUrl}/functions/v1/archive-site-photo`, {
+    const res = await fetch(`${appUrl}/api/archive-site-photo`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: `Bearer ${c.anonKey}`, 'x-archive-secret': c.archiveSecret },
+      headers: { 'Content-Type': 'application/json', 'x-archive-secret': c.archiveSecret },
       body: JSON.stringify(body),
     });
     const raw = await res.text();
@@ -89,16 +90,14 @@ async function main() {
     if (retry.pending) log(`지난번에 지우지 못한 서버 원본 ${retry.pending}개 중 ${retry.removed}개를 지웠습니다.`);
   }
 
-  const { data: sites, error: siteError } = await sb.from('sites').select('id,name');
-  if (siteError) throw Error('현장 목록을 불러오지 못했습니다: ' + siteError.message);
-  const siteName = new Map(sites.map(s => [s.id, s.name]));
-  const rows = [];
-  for (let from = 0; ; from += 500) {
-    const { data, error } = await sb.from('site_photos').select('id,site_id,metadata,original_path,original_hash').is('archived_at', null).order('id').range(from, from + 499);
-    if (error) throw Error('사진 목록을 불러오지 못했습니다: ' + error.message);
-    rows.push(...data);
-    if (data.length < 500) break;
-  }
+  const sitesRes = await fetch(`${appUrl}/api/db/sites`);
+  const sitesBody = await sitesRes.json().catch(() => null);
+  if (!sitesRes.ok || !Array.isArray(sitesBody?.data)) throw Error('현장 목록을 불러오지 못했습니다: ' + (sitesBody?.error?.message ?? sitesRes.status));
+  const siteName = new Map(sitesBody.data.map(s => [s.id, s.name]));
+  const photosRes = await fetch(`${appUrl}/api/db/photos?mode=unarchived`);
+  const photosBody = await photosRes.json().catch(() => null);
+  if (!photosRes.ok || !Array.isArray(photosBody?.data)) throw Error('사진 목록을 불러오지 못했습니다: ' + (photosBody?.error?.message ?? photosRes.status));
+  const rows = photosBody.data;
   // Photos marked deleted are left alone; the hourly purge removes them, and a restored one is picked up next time.
   const todo = rows.filter(r => typeof r.metadata?.deletedAt !== 'number').slice(0, limit);
   log(`${dryRun ? '[미리보기] ' : ''}보관할 원본 ${todo.length}장 (서버에 원본이 있는 사진 ${rows.length}장 중 삭제 표시 제외)`);

@@ -344,8 +344,8 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       let remaining = sites.filter(site => site.id !== id), remainingLogs = logs.filter(log => log.site_id !== id);
       if (isSupabase && supabase) {
         const { error } = await timed(signal => supabase.from('sites').delete().eq('id', id).abortSignal(signal), WRITE_TIMEOUT_MESSAGE);
-        // 타설현황 and photos reference the site with ON DELETE RESTRICT (23503), so say why instead of a bare failure.
-        if (error) throw dbError(error.code === '23503' ? '타설현황·사진이 남아 있는 현장은 DB에서 삭제할 수 없습니다. 목록과 기록은 유지됩니다.' : 'DB 현장 삭제에 실패했습니다. 목록과 기록은 유지됩니다.', error);
+        // 타설현황 and photos reference the site with ON DELETE RESTRICT (23503 / 23001), so say why instead of a bare failure.
+        if (error) throw dbError(error.code === '23503' || error.code === '23001' ? '타설현황·사진이 남아 있는 현장은 DB에서 삭제할 수 없습니다. 목록과 기록은 유지됩니다.' : 'DB 현장 삭제에 실패했습니다. 목록과 기록은 유지됩니다.', error);
         // DB changes cannot be rolled back with browser storage; keep the recovery copy.
         try { localStorage.removeItem(`cp_pouring_progress_v1:${id}`); }
         catch { alert('DB 현장은 삭제되었으나 브라우저 현황 정리에 실패했습니다. 복구용 보관본을 내려받아 보관해주세요.'); }
