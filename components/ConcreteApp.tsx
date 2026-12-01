@@ -28,7 +28,7 @@ import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
 import { normalizeWatering, normalizeProtection } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
 import { normalizeRemicon } from '@/lib/remicon';
-import { spaceAfterComma } from '@/lib/comma-space';
+import { normalizeLogPunctuation } from '@/lib/comma-space';
 import { normalizeFloor } from '@/lib/floor';
 import { ReportOptions } from '@/lib/daily-report';
 
@@ -166,7 +166,10 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     if (siteLock.current) throw new Error('저장 중입니다. 잠시 후 다시 시도해주세요.');
     const activeSiteId = selectedSiteId;
     if (!sites.some(site => site.id === activeSiteId)) throw new Error('등록할 현장을 선택해주세요.');
-    const trimmed = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? spaceAfterComma(v.trim()) : v])) as PouringLogInput;
+    const FREE_TEXT_FIELDS = new Set(['building', 'floor', 'strength', 'remicon_company', 'curing_watering', 'curing_protection', 'remarks']);
+    const trimmed = Object.fromEntries(
+      Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? (FREE_TEXT_FIELDS.has(k) ? normalizeLogPunctuation(v.trim()) : v.trim()) : v]),
+    ) as PouringLogInput;
     // A blank 타설물량 is allowed ("물량 미입력"); the DB column is numeric, so it is stored as null, not ''.
     const input = { ...trimmed, site_id: activeSiteId, building: trimmed.building.toUpperCase(), floor: normalizeFloor(trimmed.floor), strength: normalizeStrength(trimmed.strength), remicon_company: normalizeRemicon(trimmed.remicon_company), curing_watering: normalizeWatering(trimmed.curing_watering), curing_protection: normalizeProtection(trimmed.curing_protection), volume: trimmed.volume === '' || trimmed.volume === undefined ? null : trimmed.volume };
     validateLogInput(input);

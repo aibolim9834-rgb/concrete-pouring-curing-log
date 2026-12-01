@@ -120,6 +120,26 @@ function uiHarness(file, name, props, extra = {}) {
     const saved=JSON.parse(storage.getItem('cp_logs')).find(l=>l.id===log.id);
     same([saved.building,saved.floor,saved.remicon_company,saved.curing_protection,saved.remarks],['T/C 4, 5호기','3, 4F','제일, KM, 공단','E/V, 계단실 천막 보양','1, 2호 세대']);
   });
+  await check('saved text spaces before inline parentheses and around slashes while keeping abbreviations and member_type intact',async()=>{
+    const {normalizeLogPunctuation}=load('lib/comma-space.ts');
+    for(const [input,expected] of [
+      ['천막 보양 실시(열풍기 가동)','천막 보양 실시 (열풍기 가동)'],
+      ['천막 보양 실시  (열풍기 가동)','천막 보양 실시 (열풍기 가동)'],
+      ['(101동)','(101동)'],
+      ['주차장#2(열교환실주변)','주차장#2 (열교환실주변)'],
+      ['거더킹 테두리 타설/기둥 1개소 타설','거더킹 테두리 타설 / 기둥 1개소 타설'],
+      ['자재인양구/ 지하1층 EPS실','자재인양구 / 지하1층 EPS실'],
+      ['B1F 램프 피트/EV 기초/B2F 패드','B1F 램프 피트 / EV 기초 / B2F 패드'],
+      ['1F/3F','1F / 3F'],
+      ['T/C 4,5호기(1차)','T/C 4, 5호기 (1차)'],
+      ['E/V,계단실/D/A상부','E/V, 계단실 / D/A상부'],
+      ['B1F(1차)/B2F(2차)','B1F (1차) / B2F (2차)'],
+    ])assert.equal(normalizeLogPunctuation(input),expected);
+    const h=appHarness(null,true);storage.entries.clear();storage.setItem('cp_sites',JSON.stringify([site]));storage.setItem('cp_logs',JSON.stringify([log]));
+    await find(h.render(),'RecordTable').props.onQuickUpdateLog(log.id,{...log,building:'101동(1차)/102동(2차)',floor:'1F/3F',member_type:'기초(MAT)',curing_protection:'E/V 천막보양(열풍기)',remarks:'벽체/슬라브'});
+    const saved=JSON.parse(storage.getItem('cp_logs')).find(l=>l.id===log.id);
+    same([saved.building,saved.floor,saved.member_type,saved.curing_protection,saved.remarks],['101동 (1차) / 102동 (2차)','1F / 3F','기초(MAT)','E/V 천막 보양 (열풍기)','벽체 / 슬라브']);
+  });
   await check('레미콘사 saves without the word 레미콘, each company in a list too',async()=>{
     const {normalizeRemicon}=load('lib/remicon.ts');
     for(const [input,expected] of [['영빈레미콘','영빈'],['영빈 레미콘','영빈'],['국민레미콘, 삼표레미콘','국민, 삼표'],['제일레미콘,KM','제일,KM'],['아주','아주'],['국민, 쌍용','국민, 쌍용'],['레미콘','레미콘'],['레미콘사 미정','레미콘사 미정'],['','']])assert.equal(normalizeRemicon(input),expected);
