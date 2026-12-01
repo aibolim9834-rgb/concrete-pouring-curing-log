@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { blobHash, canonical, cloudStorageEnabled } from './cloud-storage';
 import { READ_TIMEOUT_MESSAGE, timed, WRITE_TIMEOUT_MESSAGE } from './request-timeout';
 import { dbError } from './db-error';
+import { md5Hex } from './md5';
 import type { SitePhoto } from './site-photos';
 export type { SitePhoto } from './site-photos';
 export { makePhotoThumbnail, latestDeletedBatch } from './site-photos';
@@ -12,9 +13,9 @@ export { makePhotoThumbnail, latestDeletedBatch } from './site-photos';
 export function photoPurgeTime(deletedAt:number){const hour=3600000;return new Date(Math.ceil((deletedAt+2*86400000)/hour)*hour);}
 export function photoPurgeLabel(deletedAt:number){const d=photoPurgeTime(deletedAt);return `${d.getMonth()+1}.${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:00`;}
 
-// 저장 공간: every site's photos share the one site-photos bucket, and the Supabase Free plan allows 1GB of storage
-// (measured as the month's average). Change both values if the plan changes.
-const PHOTO_STORAGE_LIMIT=1024**3, PHOTO_STORAGE_LIMIT_LABEL='1GB';
+// 저장 공간: every site's photos share the one site-photos bucket, and the Neon Free plan allows 5GB of object storage.
+// Change both values if the plan changes.
+const PHOTO_STORAGE_LIMIT=5*1024**3, PHOTO_STORAGE_LIMIT_LABEL='5GB';
 export type StorageUsage={bytes:number;files:number};
 // Bucket total from the photo_storage_usage() DB function; null when photos stay in this browser.
 export async function photoStorageUsage():Promise<StorageUsage|null>{
@@ -48,15 +49,27 @@ async function serverRows(site:string):Promise<PhotoRow[]> {
  }
  result.forEach(row=>rows.set(row.id,row));return result;
 }
+const blobCache = new Map<string,Blob>();
+const BLOB_CACHE_MAX = 120;
 async function download(path:string){
+ const cached=blobCache.get(path);
+ if(cached)return cached;
  const {data,error}=await timed(signal=>bucket().download(path,undefined,{signal}),READ_TIMEOUT_MESSAGE);
  if(error||!data)throw dbError('서버 사진을 불러오지 못했습니다.',error);
+ blobCache.set(path,data);
+ if(blobCache.size>BLOB_CACHE_MAX){const oldest=blobCache.keys().next().value;if(oldest)blobCache.delete(oldest);}
  return data;
 }
 async function uploadVerified(path:string,blob:Blob,hash:string){
- const {error}=await bucket().upload(path,blob,{upsert:false,contentType:blob.type});
+ const {data,error}=await bucket().upload(path,blob,{upsert:false,contentType:blob.type});
  if(error && !['409','400'].includes(String(error.statusCode)))throw dbError('사진 업로드에 실패했습니다.',error,{path,size:blob.size,type:blob.type});
- // Verifies retries where the immutable object already exists too.
+ const etag=data && 'etag' in data && typeof data.etag==='string'?data.etag.replace(/^"|"$/g,'').toLowerCase():'';
+ // S3 단일 PUT ETag(32자리 MD5)가 있으면 재다운로드 없이 바이트 무결성을 검증해 트래픽(Egress)을 절감합니다.
+ if(/^[0-9a-f]{32}$/.test(etag)){
+  if(md5Hex(new Uint8Array(await blob.arrayBuffer()))!==etag)throw Error('서버 사진과 원본이 일치하지 않습니다. 원본을 유지했습니다.');
+  return;
+ }
+ // ETag가 없거나 특수 형식이면 기존처럼 내려받아 SHA-256으로 이중 검증합니다.
  if(await blobHash(await download(path))!==hash)throw Error('서버 사진과 원본이 일치하지 않습니다. 원본을 유지했습니다.');
 }
 async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<void>{

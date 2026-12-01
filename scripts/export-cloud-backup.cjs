@@ -48,22 +48,42 @@ async function readFromNeon(url) {
 (async () => {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const dir = path.join(__dirname, '../backups', `cloud-${stamp}`);
+  const useNeonStorage = !forceSupabase && Boolean(env.NEON_S3_ENDPOINT && env.NEON_S3_ACCESS_KEY_ID && env.NEON_S3_SECRET_ACCESS_KEY);
   let sbClient = null;
-  if (!useNeon || withPhotos) {
+  if (!useNeon || (withPhotos && !useNeonStorage)) {
     if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
       throw Error('.env.local에 NEXT_PUBLIC_SUPABASE_URL과 NEXT_PUBLIC_SUPABASE_ANON_KEY가 필요합니다.');
     }
     sbClient = require('@supabase/supabase-js').createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
   }
+  let neonS3 = null;
+  if (withPhotos && useNeonStorage) {
+    const { S3Client } = require('@aws-sdk/client-s3');
+    neonS3 = new S3Client({
+      region: env.NEON_S3_REGION || 'ap-southeast-1',
+      endpoint: env.NEON_S3_ENDPOINT,
+      forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      credentials: { accessKeyId: env.NEON_S3_ACCESS_KEY_ID, secretAccessKey: env.NEON_S3_SECRET_ACCESS_KEY },
+    });
+  }
   const data = useNeon ? await readFromNeon(env.DATABASE_URL) : await readFromSupabase(sbClient);
   const projectHost = useNeon ? new URL(env.DATABASE_URL).host : new URL(env.NEXT_PUBLIC_SUPABASE_URL).host;
   let photos = 0;
-  if (withPhotos && sbClient) {
+  if (withPhotos) {
+    const { GetObjectCommand } = neonS3 ? require('@aws-sdk/client-s3') : {};
+    const bucket = env.NEON_S3_BUCKET || 'site-photos';
     for (const row of data.site_photos) {
       for (const [file, hash] of [[row.original_path, row.original_hash], [row.thumbnail_path, null]]) {
-        const { data: blob, error } = await sbClient.storage.from('site-photos').download(file);
-        if (error) throw error;
-        const bytes = Buffer.from(await blob.arrayBuffer());
+        let bytes;
+        if (neonS3) {
+          const res = await neonS3.send(new GetObjectCommand({ Bucket: bucket, Key: file }));
+          bytes = Buffer.from(await res.Body.transformToByteArray());
+        } else {
+          const { data: blob, error } = await sbClient.storage.from('site-photos').download(file);
+          if (error) throw error;
+          bytes = Buffer.from(await blob.arrayBuffer());
+        }
         if (hash && !row.archived_at && crypto.createHash('sha256').update(bytes).digest('hex') !== hash) {
           throw Error(`사진 원본 해시가 다릅니다: ${file}`);
         }

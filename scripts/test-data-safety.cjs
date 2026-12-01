@@ -8,14 +8,15 @@ function load(file,deps={},globals={}) {
 }
 const model=load('lib/pouring-progress.ts'),remicon=load('lib/remicon.ts'),report=load('lib/daily-report.ts',{'./remicon':remicon}),data=load('lib/log-data.ts',{'./pouring-progress':model,'./remicon':remicon,'./daily-report':report});
 const logged=[],dbError=load('lib/db-error.ts',{},{console:{error:(...args)=>logged.push(args)}});
+const md5=load('lib/md5.ts',{},{DataView,Uint8Array,Uint32Array});
 const requestTimeout=load('lib/request-timeout.ts',{},{AbortSignal,AbortController,setTimeout,clearTimeout});
 // The same module with a 30 ms deadline, so stalled-request checks finish quickly.
 const quickTimeout={...requestTimeout,timed:(request,message)=>requestTimeout.timed(request,message,30)};
 const stalled=signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(new Error('aborted'),{name:'AbortError'}))));
-// The Supabase module reads its mode through cloud-storage and routes DB calls through neon-client.
+// The Supabase module reads its mode through cloud-storage and routes DB/Storage calls through neon-client.
 const loadSupabase=(fetchImpl,env={})=>{
  const neonClient=load('lib/neon-client.ts',{},{fetch:fetchImpl,URLSearchParams});
- return load('lib/supabase.ts',{'@supabase/supabase-js':{createClient:()=>({storage:{},rpc:()=>{throw Error('rpc');}})},'./neon-client':neonClient,'./cloud-storage':load('lib/cloud-storage.ts',{},{process:{env}}),'./db-error':dbError,'./request-timeout':requestTimeout},{process:{env}});
+ return load('lib/supabase.ts',{'./neon-client':neonClient,'./cloud-storage':load('lib/cloud-storage.ts',{},{process:{env}}),'./db-error':dbError,'./request-timeout':requestTimeout},{process:{env}});
 };
 const site={id:'site-a',name:'검증 현장'};
 const records=Array.from({length:1205},(_,i)=>({...data.newLog(site.id),id:'log-'+String(i).padStart(4,'0'),building:'101동',floor:'1층'}));
@@ -35,17 +36,23 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
  function photosCloud(fail=false,usage={data:[{bytes:'108159008',files:'52'}],error:null},cloudOn=true){
   const source=records.map(r=>({id:r.id,metadata:{id:r.id,siteId:site.id,name:'original.png'}}));
   const supabase={rpc(name){assert.equal(name,'photo_storage_usage');const q={async abortSignal(){return usage;}};return q;},from(){const q={abortSignal(){return q;},select(){return q;},eq(){return q;},order(){return q;},async range(start){if(fail&&start>0)return {data:null,error:{message:'offline'}};return {data:source.slice(start,start+73),error:null};}};return q;}};
-  return load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>cloudOn},'./request-timeout':requestTimeout,'./db-error':dbError,'./floor':load('lib/floor.ts',{})});
+  return load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>cloudOn},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})});
  }
- await check('the photo storage total reads the shared bucket and is labelled against the 1GB plan limit',async()=>{
+ await check('the photo storage total reads the shared bucket and is labelled against the 5GB Neon plan limit',async()=>{
   const usage=await photosCloud().photoStorageUsage();assert.equal(usage.bytes,108159008);assert.equal(usage.files,52);
   const {storageUsageLabel}=photosCloud();
-  const now=storageUsageLabel(108159008);assert.equal(now.text,'저장 공간 103MB / 1GB');assert.equal(now.percent,10);assert.equal(now.level,'ok');
-  assert.equal(storageUsageLabel(5*1048576).text,'저장 공간 5.0MB / 1GB');
-  assert.equal(storageUsageLabel(0.8*1024**3).level,'warn');assert.equal(storageUsageLabel(0.96*1024**3).level,'full');
-  const over=storageUsageLabel(1.2*1024**3);assert.equal(over.text,'저장 공간 1.20GB / 1GB');assert.equal(over.percent,100);
+  const now=storageUsageLabel(108159008);assert.equal(now.text,'저장 공간 103MB / 5GB');assert.equal(now.percent,2);assert.equal(now.level,'ok');
+  assert.equal(storageUsageLabel(5*1048576).text,'저장 공간 5.0MB / 5GB');
+  assert.equal(storageUsageLabel(4.0*1024**3).level,'warn');assert.equal(storageUsageLabel(4.8*1024**3).level,'full');
+  const over=storageUsageLabel(5.2*1024**3);assert.equal(over.text,'저장 공간 5.20GB / 5GB');assert.equal(over.percent,100);
   assert.equal(await photosCloud(false,undefined,false).photoStorageUsage(),null); // photos kept in this browser: no figure
   await assert.rejects(photosCloud(false,{data:null,error:{message:'permission denied'}}).photoStorageUsage(),/저장 공간을 불러오지 못했습니다/);
+ });
+ await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
+  const enc=s=>new TextEncoder().encode(s);
+  assert.equal(md5.md5Hex(enc('')),'d41d8cd98f00b204e9800998ecf8427e');
+  assert.equal(md5.md5Hex(enc('abc')),'900150983cd24fb0d6963f7d28e17f72');
+  assert.equal(md5.md5Hex(enc('The quick brown fox jumps over the lazy dog')),'9e107d9d372bb6826bd81d3542a419d6');
  });
  await check('a refused save records the kind of each field, never the value typed in',()=>{
   const e=dbError.dbError('저장 실패',{code:'22P02',message:'invalid input syntax for type numeric: ""'},{volume:'',min_temp:null,max_temp:12.5,building:'101동',remarks:'  ',weather_area:{code:'x'},changes:[1,2],missing:undefined});
@@ -57,7 +64,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
  });
  await check('a photo edit refused by the server keeps its code for the 작업 기록, while a photo changed elsewhere stays a plain 막힘',async()=>{
   const photo={id:'p1',siteId:site.id,date:'2026-11-16',building:'101동',floor:'3F',name:'a.jpg',size:1,createdAt:1};
-  const api=answer=>load('lib/site-photos-cloud.ts',{'./site-photos':{},'./supabase':{supabase:{rpc(){return {abortSignal:async()=>({data:null,error:answer})};}}},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':requestTimeout,'./db-error':dbError,'./floor':load('lib/floor.ts',{})},{crypto:require('node:crypto').webcrypto});
+  const api=answer=>load('lib/site-photos-cloud.ts',{'./site-photos':{},'./supabase':{supabase:{rpc(){return {abortSignal:async()=>({data:null,error:answer})};}}},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})},{crypto:require('node:crypto').webcrypto});
   await assert.rejects(api({code:'P0001',message:'Photo changed elsewhere. Reload before editing.'}).updatePhotoLocations([photo],'101동','4F'),e=>/다른 화면에서 변경/.test(e.message)&&e.dbCode===undefined);
   await assert.rejects(api({code:'42501',message:'permission denied for function'}).updatePhotoLocations([photo],'101동','4F'),e=>/\(오류 코드 42501\)/.test(e.message)&&e.dbCode==='42501'&&/permission denied/.test(e.dbDetail));
   await assert.rejects(api({code:'42501',message:'permission denied'}).markPhotosDeleted([photo],true),e=>e.dbCode==='42501');
@@ -75,7 +82,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const files=new Set([rows.a.original_path,rows.a.thumbnail_path,rows.b.original_path,rows.b.thumbnail_path]);
   const supabase={from(){let id;const q={select(){return q;},abortSignal(){return q;},order(){return q;},eq(k,v){if(k==='id')id=v;return q;},async range(start){return {data:start?[]:Object.values(rows).map(r=>({...r})),error:null};},async single(){return {data:{...rows[id]},error:null};}};return q;},
    storage:{from(){return {async download(path){return files.has(path)?{data:new Blob([path]),error:null}:{data:null,error:{message:'Object not found'}};}};}}};
-  const api=load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':requestTimeout,'./db-error':dbError,'./floor':load('lib/floor.ts',{})});
+  const api=load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})});
   const [a,b]=await api.listPhotos(sid);
   assert.equal(api.photoArchive(a),null);assert.equal(api.photoArchive(b).path,rows.b.archive_name);
   // The PC archives "a" while the page is open: its original file is gone and the row now points at the copy.
@@ -84,7 +91,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(api.photoArchive(a).path,'D:\\x\\a.jpg');
   // A thumbnail that fails stays a failure; only the original re-reads the row.
   files.delete(rows.b.thumbnail_path);await assert.rejects(api.photoBlob(b),/서버 사진을 불러오지 못했습니다/);
-  const browserOnly=load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>false},'./request-timeout':requestTimeout,'./db-error':dbError,'./floor':load('lib/floor.ts',{})});
+  const browserOnly=load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>false},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})});
   assert.equal(browserOnly.photoArchive(a),undefined);
  });
  await check('archive delay counts every site\'s waiting originals, skips deleted ones, and shows only past 48 hours',async()=>{
@@ -92,7 +99,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const waiting=[{created:now-49*h,deleted:null},{created:now-5*h,deleted:null},{created:now-80*h,deleted:now-70*h},{created:null,deleted:null}];
   let filter=null;
   const supabase={from(table){assert.equal(table,'site_photos');const q={select(cols){assert.match(cols,/metadata->createdAt/);return q;},is(col,v){filter=[col,v];return q;},abortSignal(){return q;},async limit(){return {data:waiting,error:null};}};return q;}};
-  const make=on=>load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>on},'./request-timeout':requestTimeout,'./db-error':dbError,'./floor':load('lib/floor.ts',{})});
+  const make=on=>load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>on},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})});
   const api=make(true),pending=await api.pendingArchive();
   assert.equal(JSON.stringify(filter),JSON.stringify(['archived_at',null]));
   assert.equal(JSON.stringify(pending),JSON.stringify({count:2,oldest:now-49*h}));

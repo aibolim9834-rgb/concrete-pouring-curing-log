@@ -2,8 +2,8 @@
 //  1. Finds photos whose original is still on the server (site_photos.archived_at is null, not marked deleted).
 //  2. Finds the archive SSD by its volume serial (any drive letter) and saves each original to
 //     <SSD>\<folder>\<현장명>\<YYYY-MM-DD>\<동 층>_<파일 이름>, then checks the saved file against the server hash.
-//  3. Uploads a copy at most 2048px on the long side (JPEG 85) and asks the archive-site-photo Edge Function to point
-//     the photo at that copy and remove the original. The function refuses anything that changed in between.
+//  3. Uploads a copy at most 2048px on the long side (JPEG 85) via presigned Neon Object Storage URL and asks
+//     /api/archive-site-photo to point the photo at that copy and remove the original.
 // Settings and the secret live in %LOCALAPPDATA%\con1-photo-archive\config.json (never in the repository);
 // the log is archive.log in the same folder.
 // Each run first saves the 현장 자료 백업 (site-backup.mjs) next to the photo folder: <SSD>\이도형\con1 현장 자료 백업.
@@ -13,7 +13,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { createClient } from '@supabase/supabase-js';
 import { archiveParts, numbered } from './naming.mjs';
 import { findVolume, serialLabel } from './drive.mjs';
 import { BACKUP_FOLDER, buildSiteBackups, readTablesFromApi, writeSiteBackups } from './site-backup.mjs';
@@ -23,6 +22,7 @@ const LOG = path.join(HOME, 'archive.log'), LOCK = path.join(HOME, 'archive.lock
 const args = process.argv.slice(2), dryRun = args.includes('--dry-run'), backupOnly = args.includes('--backup-only');
 const limitAt = args.indexOf('--limit'), limit = limitAt >= 0 ? Number(args[limitAt + 1]) : Infinity;
 const sha = buf => crypto.createHash('sha256').update(buf).digest('hex');
+const md5 = buf => crypto.createHash('md5').update(buf).digest('hex');
 const mb = n => (n / 1048576).toFixed(2);
 
 function log(line) {
@@ -43,6 +43,36 @@ function takeLock() {
   }
 }
 
+async function downloadFromNeonStorage(appUrl, objectPath) {
+  const qs = new URLSearchParams({ path: objectPath });
+  const preRes = await fetch(`${appUrl}/api/storage/presign-download?${qs.toString()}`);
+  const preBody = await preRes.json().catch(() => null);
+  if (!preRes.ok || !preBody?.url) throw Error('다운로드 주소를 받지 못했습니다 ' + (preBody?.error?.message ?? preRes.status));
+  const res = await fetch(preBody.url);
+  if (!res.ok) throw Error(`원본을 내려받지 못했습니다 (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function uploadToNeonStorage(appUrl, objectPath, buf, contentType) {
+  const preRes = await fetch(`${appUrl}/api/storage/presign-upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: objectPath, contentType, size: buf.length }),
+  });
+  const preBody = await preRes.json().catch(() => null);
+  if (!preRes.ok || !preBody) throw Error('업로드 주소를 받지 못했습니다 ' + (preBody?.error?.message ?? preRes.status));
+  const expectedMd5 = md5(buf);
+  if (preBody.exists) {
+    if (preBody.etag && preBody.etag !== expectedMd5) throw Error('이미 존재하는 2048px 사진의 해시가 다릅니다');
+    return;
+  }
+  if (!preBody.url) throw Error('업로드 주소가 비어 있습니다');
+  const putRes = await fetch(preBody.url, { method: 'PUT', headers: { 'Content-Type': contentType }, body: buf });
+  if (!putRes.ok) throw Error(`2048px 사진을 올리지 못했습니다 (${putRes.status})`);
+  const etag = (putRes.headers.get('etag') ?? '').replace(/^"|"$/g, '').toLowerCase();
+  if (etag && etag !== expectedMd5) throw Error('올린 2048px 사진의 ETag가 일치하지 않습니다');
+}
+
 async function main() {
   const c = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
   // The SSD is found by its volume serial, so a changed drive letter does not matter; config.root is the older fixed path.
@@ -57,7 +87,6 @@ async function main() {
     log(`보관 폴더가 없습니다(${c.root}). 외장 SSD 연결을 확인하세요. 다음 실행 때 다시 시도합니다.`);
     return 0;
   }
-  const sb = createClient(c.supabaseUrl, c.anonKey, { auth: { persistSession: false } });
   const appUrl = (c.appUrl || 'https://concrete-pouring-curing-log.vercel.app').replace(/\/$/, '');
 
   // 현장 자료 백업 first: it is small, and a photo failure later must not cost the day's backup (nor the reverse).
@@ -72,7 +101,6 @@ async function main() {
     } catch (e) { backupFailed = true; log(`현장 자료 백업 실패: ${e?.message ?? e}. 다음 실행 때 다시 시도합니다.`); }
   }
   if (backupOnly) return backupFailed ? 1 : 0;
-  const bucket = sb.storage.from('site-photos');
   const callArchive = async body => {
     const res = await fetch(`${appUrl}/api/archive-site-photo`, {
       method: 'POST',
@@ -98,7 +126,7 @@ async function main() {
   const photosBody = await photosRes.json().catch(() => null);
   if (!photosRes.ok || !Array.isArray(photosBody?.data)) throw Error('사진 목록을 불러오지 못했습니다: ' + (photosBody?.error?.message ?? photosRes.status));
   const rows = photosBody.data;
-  // Photos marked deleted are left alone; the hourly purge removes them, and a restored one is picked up next time.
+  // Photos marked deleted are left alone; the daily purge removes them, and a restored one is picked up next time.
   const todo = rows.filter(r => typeof r.metadata?.deletedAt !== 'number').slice(0, limit);
   log(`${dryRun ? '[미리보기] ' : ''}보관할 원본 ${todo.length}장 (서버에 원본이 있는 사진 ${rows.length}장 중 삭제 표시 제외)`);
 
@@ -108,9 +136,7 @@ async function main() {
     const dir = path.join(c.root, ...parts.dir);
     if (dryRun) { log(`[미리보기] ${path.join(dir, parts.file)}`); continue; }
     try {
-      const { data: blob, error } = await bucket.download(row.original_path);
-      if (error || !blob) throw Error('원본을 내려받지 못했습니다 ' + (error?.message ?? ''));
-      const original = Buffer.from(await blob.arrayBuffer());
+      const original = await downloadFromNeonStorage(appUrl, row.original_path);
       if (sha(original) !== row.original_hash) throw Error('서버 원본이 올릴 때 기록과 다릅니다');
 
       // A file already under that name is reused only when it is this very original (a run that stopped half way).
@@ -127,8 +153,7 @@ async function main() {
         .resize(c.maxLongSide, c.maxLongSide, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: c.jpegQuality }).toBuffer();
       const reducedHash = sha(reduced), reducedPath = `${row.site_id}/${row.id}/reduced-2048-${reducedHash}`;
-      const upload = await bucket.upload(reducedPath, reduced, { contentType: 'image/jpeg', upsert: false });
-      if (upload.error && String(upload.error.statusCode) !== '409') throw Error('2048px 사진을 올리지 못했습니다 ' + upload.error.message);
+      await uploadToNeonStorage(appUrl, reducedPath, reduced, 'image/jpeg');
 
       const result = await callArchive({ action: 'archive', id: row.id, original_path: row.original_path, original_hash: row.original_hash, reduced_path: reducedPath, reduced_hash: reducedHash, archive_name: target });
       if (result.status !== 200) throw Error(`서버에서 바꾸지 못했습니다 ${result.status} ${result.error}`);

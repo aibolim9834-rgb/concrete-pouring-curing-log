@@ -226,17 +226,20 @@ export function createTableQuery<K extends DbTableName>(table: K, localOnly: boo
   return builder;
 }
 
-/** Neon DB RPC(update_site_photo_metadata)를 /api/db/photos PATCH로 실행합니다. */
+/** Neon DB/Storage RPC(update_site_photo_metadata, photo_storage_usage)를 API 경로로 실행합니다. */
 export function createNeonRpc(name: string, args: Record<string, unknown> | undefined, localOnly: boolean) {
   let signal: AbortSignal | undefined;
   const run = (): Promise<DbResult<unknown>> => {
     if (localOnly) {
-      return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
+      return Promise.reject(new Error('로컬 전용 실행에서는 서버 요청을 보내지 않습니다.'));
     }
     if (name === 'update_site_photo_metadata') {
       return callApi('/api/db/photos', { method: 'PATCH', body: JSON.stringify({ changes: args?.changes ?? [] }) }, signal);
     }
-    return Promise.resolve({ data: null, error: { code: 'UNSUPPORTED', message: `지원하지 않는 DB RPC입니다: ${name}` } });
+    if (name === 'photo_storage_usage') {
+      return callApi('/api/storage/usage', { method: 'GET' }, signal);
+    }
+    return Promise.resolve({ data: null, error: { code: 'UNSUPPORTED', message: `지원하지 않는 RPC입니다: ${name}` } });
   };
   const chain = {
     abortSignal(nextSignal: AbortSignal) { signal = nextSignal; return chain; },
@@ -248,4 +251,97 @@ export function createNeonRpc(name: string, args: Record<string, unknown> | unde
     },
   };
   return chain;
+}
+
+export interface StorageUploadResult {
+  data: { path: string; etag?: string } | null;
+  error: (DbErrorShape & { statusCode?: string }) | null;
+}
+
+/** Neon Object Storage Presigned URL을 사용하는 브라우저 스토리지 클라이언트입니다. */
+export function createNeonStorage(localOnly: boolean) {
+  return {
+    from(_bucket: string) {
+      return {
+        async upload(
+          objectPath: string,
+          blob: Blob,
+          options?: { upsert?: boolean; contentType?: string },
+        ): Promise<StorageUploadResult> {
+          if (localOnly) {
+            return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 업로드를 보내지 않습니다.' } };
+          }
+          const contentType = options?.contentType || blob.type || 'image/jpeg';
+          const presign = await callApi<{ exists?: boolean; etag?: string | null; url?: string | null }>(
+            '/api/storage/presign-upload',
+            { method: 'POST', body: JSON.stringify({ path: objectPath, contentType, size: blob.size }) },
+          );
+          if (presign.error || !presign.data) {
+            return {
+              data: null,
+              error: {
+                ...(presign.error ?? { code: 'PRESIGN_FAILED', message: '업로드 주소를 받지 못했습니다.' }),
+                statusCode: presign.error?.code?.replace(/^HTTP_/, ''),
+              },
+            };
+          }
+          if (presign.data.exists) {
+            return { data: { path: objectPath, etag: presign.data.etag ?? undefined }, error: null };
+          }
+          if (!presign.data.url) {
+            return { data: null, error: { code: 'PRESIGN_EMPTY', message: '업로드 주소가 비어 있습니다.' } };
+          }
+          try {
+            const putRes = await fetch(presign.data.url, {
+              method: 'PUT',
+              headers: { 'Content-Type': contentType },
+              body: blob,
+            });
+            if (!putRes.ok) {
+              return {
+                data: null,
+                error: {
+                  code: `HTTP_${putRes.status}`,
+                  statusCode: String(putRes.status),
+                  message: `스토리지 업로드 실패 (${putRes.status})`,
+                },
+              };
+            }
+            const rawEtag = putRes.headers.get('etag') ?? '';
+            const etag = rawEtag ? rawEtag.replace(/^"|"$/g, '').toLowerCase() : undefined;
+            return { data: { path: objectPath, etag }, error: null };
+          } catch (error) {
+            return { data: null, error: { code: '', message: error instanceof Error ? error.message : String(error) } };
+          }
+        },
+        async download(
+          objectPath: string,
+          _transform?: unknown,
+          opts?: { signal?: AbortSignal },
+        ): Promise<DbResult<Blob>> {
+          if (localOnly) {
+            return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 다운로드를 보내지 않습니다.' } };
+          }
+          const qs = new URLSearchParams({ path: objectPath });
+          const presign = await callApi<{ url?: string }>(
+            `/api/storage/presign-download?${qs.toString()}`,
+            { method: 'GET' },
+            opts?.signal,
+          );
+          if (presign.error || !presign.data?.url) {
+            return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
+          }
+          try {
+            const getRes = await fetch(presign.data.url, { method: 'GET', signal: opts?.signal });
+            if (!getRes.ok) {
+              return { data: null, error: { code: `HTTP_${getRes.status}`, message: `사진 다운로드 실패 (${getRes.status})` } };
+            }
+            return { data: await getRes.blob(), error: null };
+          } catch (error) {
+            return { data: null, error: { code: '', message: error instanceof Error ? error.message : String(error) } };
+          }
+        },
+      };
+    },
+  };
 }
