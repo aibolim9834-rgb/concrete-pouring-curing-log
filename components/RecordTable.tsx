@@ -26,7 +26,6 @@ import {
   CloudRain, 
   Snowflake,
   Plus,
-  Filter,
   Check,
   X,
   ClipboardCopy,
@@ -85,9 +84,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   onQuickAddLog,
   onQuickUpdateLog, filters, onFiltersChange, sort, onSortChange, busy = false, blocked = false, readOnly = false, onWorkPending, onSaveReportOptions, onPrint, onExportExcel, todayWeather = null, weatherError = '', weatherWarnings = null,
 }) => {
-  const searchQuery = filters.search, weatherFilter = filters.weather;
-  const setSearchQuery = (search: string) => onFiltersChange({ ...filters, search });
-  const setWeatherFilter = (weather: string) => onFiltersChange({ ...filters, weather });
+  const searchQuery = filters.search;
+  const setSearchQuery = (search: string): void => onFiltersChange({ ...filters, search });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -219,18 +217,49 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       
       {error && <p className="progress-error" role="alert">{error}</p>}
       <fieldset disabled={tableDisabled}>
-      {/* Table Top Toolbar */}
-      <div className="log-toolbar p-4 border-b border-slate-800 bg-slate-900/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2.5">
+      {/* 상단 툴바 + 조회 조건 통합 영역 (PC 1줄 통합, 모바일은 조회 조건 접기/펼치기 유지) */}
+      <div className="log-toolbar p-4 border-b border-slate-800 bg-slate-900/80">
+        <div className="log-toolbar-heading flex items-baseline gap-2">
           <h2 className="ui-section-title">타설일지</h2>
-          <span className="text-xs text-slate-400 font-medium">
-            조회 {filteredLogs.length}건 / 전체 {logs.length}건
+          <span className="text-xs text-slate-400 font-medium whitespace-nowrap">
+            {filteredLogs.length} / {logs.length}건
           </span>
         </div>
 
+        <span className="log-toolbar-divider" aria-hidden="true" />
+
+        <button type="button" className="log-filters-toggle ui-button" aria-expanded={filtersOpen} aria-controls="log-filters" onClick={() => setFiltersOpen(open => !open)}>
+          조회 조건 {filtersOpen ? '접기' : '펼치기'}<span className="ui-note">적용 {activeFilterCount}개</span>
+        </button>
+
+        <div id="log-filters" className={`log-filters${filtersOpen ? '' : ' is-collapsed'}`}>
+          {/* 입력 중간 날짜는 목록이 깜빡이지 않도록 완성된 날짜만 반영한다. */}
+          <div className="log-filter-period">
+            <label htmlFor="logs-from">기간</label>
+            <ShortDateInput id="logs-from" separator="." label="시작일" value={filters.from} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, from: v }); }} />
+            <span className="log-filter-tilde" aria-hidden="true">~</span>
+            <ShortDateInput id="logs-to" separator="." label="종료일" value={filters.to} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, to: v }); }} />
+          </div>
+          {(['building', 'floor', 'member'] as const).map((key, i) => (
+            <label key={key} htmlFor={`logs-${key}`}>
+              {['동(구역)', '층', '부위'][i]}
+              <select
+                id={`logs-${key}`}
+                className={key === 'building' ? 'log-filter-building' : undefined}
+                title={key === 'building' ? (filters.building || '전체') : undefined}
+                value={filters[key]}
+                onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}
+              >
+                <option value="">전체</option>
+                {Array.from(new Set(logs.map(log => log[key === 'member' ? 'member_type' : key]))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })).map(value => <option key={value}>{value}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+
         <div className="log-tools flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          {/* Search bar */}
-          <div className="log-search relative flex-1 sm:w-64">
+          {/* 검색창 */}
+          <div className="log-search relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -249,24 +278,6 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             {phoneSorts.map(([label, option]) => <option key={label} value={`${option.key}:${option.direction}`}>{label}</option>)}
           </select>
 
-          {/* Weather Filter */}
-          <div className="log-weather flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs">
-            <Filter className="w-3 h-3 text-slate-400" />
-            <select
-              aria-label="기상 필터"
-              value={weatherFilter}
-              onChange={(e) => setWeatherFilter(e.target.value)}
-              className="bg-transparent text-slate-300 focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">기상 전체</option>
-              <option value="">미입력</option>
-                  <option value="맑음">맑음</option>
-              <option value="흐림">흐림</option>
-              <option value="비">비</option>
-              <option value="눈">눈</option>
-            </select>
-          </div>
-
           <button type="button" className="ui-button log-report-button" onClick={() => setReportOpen(true)} disabled={!logs.length}
             title={logs.length ? '선택한 날짜의 일지로 카톡·문자용 보고 문구 만들기' : '일지가 있어야 보고 문구를 만들 수 있습니다'}>
             <ClipboardCopy className="w-4 h-4" aria-hidden="true" />보고 문구
@@ -279,17 +290,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           </button>}
         </div>
       </div>
-
-      <button type="button" className="log-filters-toggle ui-button" aria-expanded={filtersOpen} aria-controls="log-filters" onClick={() => setFiltersOpen(open => !open)}>
-        조회 조건 {filtersOpen ? '접기' : '펼치기'}<span className="ui-note">적용 {activeFilterCount}개</span>
-      </button>
-      <div id="log-filters" className={`log-filters${filtersOpen ? '' : ' is-collapsed'}`}>
-        {/* Half-typed dates are not applied, so the list does not flicker while a date is being typed. */}
-        <label htmlFor="logs-from">시작일<ShortDateInput id="logs-from" separator="." label="시작일" value={filters.from} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, from: v }); }} /></label>
-        <label htmlFor="logs-to">종료일<ShortDateInput id="logs-to" separator="." label="종료일" value={filters.to} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, to: v }); }} /></label>
-        {(['building','floor','member'] as const).map((key, i) => <label key={key} htmlFor={`logs-${key}`}>{['동(구역)','층','구조부위'][i]}<select id={`logs-${key}`} value={filters[key]} onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}><option value="">전체</option>{Array.from(new Set(logs.map(log => log[key === 'member' ? 'member_type' : key]))).filter(Boolean).sort((a,b) => a.localeCompare(b, 'ko', { numeric: true })).map(value => <option key={value}>{value}</option>)}</select></label>)}
-        {filters.from && filters.to && filters.from > filters.to && <p className="progress-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
-      </div>
+      {filters.from && filters.to && filters.from > filters.to && <p className="progress-error log-filter-date-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
       {/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (PC 새 일지 입력용) */}
       {!readOnly && (
         <LogWeatherHelperBar

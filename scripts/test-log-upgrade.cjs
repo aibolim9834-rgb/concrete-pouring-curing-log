@@ -772,6 +772,10 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(after.props.watering,'');
     const ro=uiHarness('components/RecordTable.tsx','RecordTable',{logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,readOnly:true,todayWeather});
     assert.equal(find(ro.render(),'LogWeatherHelperBar'),null);
+    const rendered=JSON.stringify(h.render());
+    assert(!rendered.includes('기상 필터'),'weather filter dropdown removed');
+    assert(rendered.includes('log-filter-building'),'building filter keeps max-width class');
+    assert(rendered.includes('log-toolbar-divider'),'toolbar integrates filters in one row');
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
