@@ -9,9 +9,9 @@ import { askConfirm } from './ConfirmDialog';
 import { logEvent } from '@/lib/event-log';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
-import { canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeatherSummary, toggleProtectionText, toggleWateringValue } from '@/lib/curing-guide';
+import { canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeatherSummary, toggleProtectionText, toggleWateringValue, weatherSummaryText } from '@/lib/curing-guide';
 import { dayOffsetFrom } from '@/lib/kma-asos';
-import { fetchSiteDayWeather } from '@/lib/use-site-weather';
+import { fetchSiteDayWeather, useSelectedDateWeather } from '@/lib/use-site-weather';
 import { shortDate } from '@/lib/date-only';
 import { localToday } from '@/lib/log-data';
 import { validDate } from '@/lib/pouring-progress';
@@ -53,6 +53,8 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
   const [minText, setMinText] = useState(baseline.min_temp === null ? '' : String(baseline.min_temp));
   const [maxText, setMaxText] = useState(baseline.max_temp === null ? '' : String(baseline.max_temp));
   const [weatherFill, setWeatherFill] = useState<{ date: string; loading: boolean; note: string; error: string }>({ date: '', loading: false, note: '', error: '' });
+  const selectedDayWeather = useSelectedDateWeather(site?.weather_area?.nx, site?.weather_area?.ny, draft.date, todayWeather?.date ?? localToday(), todayWeather);
+  const autoFilledRef = useRef<{ min: string; max: string; weather: string } | null>(null);
   const activeWeatherFill = weatherFill.date === draft.date ? weatherFill : { date: draft.date, loading: false, note: '', error: '' };
   const dirty = JSON.stringify({ ...draft, min_temp: temperature(minText), max_temp: temperature(maxText) }) !== JSON.stringify(baseline);
 
@@ -112,18 +114,25 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
   const todayRef = todayWeather?.date ?? localToday();
   const dateOffset = validDate(draft.date) ? dayOffsetFrom(draft.date, todayRef) : null;
   const isTodayDate = dateOffset === 0;
+  const matchedMobileDay = !isTodayDate && selectedDayWeather.data?.date === draft.date ? selectedDayWeather.data : null;
+  const mobileBusy = activeWeatherFill.loading || (!isTodayDate && selectedDayWeather.loading);
+  const mobileDayErr = activeWeatherFill.error || (!isTodayDate ? selectedDayWeather.error : '');
   const fillable = Boolean(
-    site?.weather_area && validDate(draft.date) && dateOffset !== null && dateOffset <= 2 && !activeWeatherFill.loading
+    site?.weather_area && validDate(draft.date) && dateOffset !== null && dateOffset <= 2 && !mobileBusy && !mobileDayErr
     && (!isTodayDate || canFillTodayWeather(draft.date, todayWeather))
   );
-  const weatherSummary = isTodayDate && todayWeather ? todayWeatherSummary(todayWeather) : '';
+  const weatherSummary = isTodayDate && todayWeather
+    ? todayWeatherSummary(todayWeather)
+    : matchedMobileDay
+      ? weatherSummaryText(matchedMobileDay)
+      : '';
   const mobileDateLabel = validDate(draft.date) ? shortDate(draft.date, '.') : '';
-  const mobileWeatherBtnLabel = activeWeatherFill.loading
-    ? `${isTodayDate ? '오늘' : mobileDateLabel} 날씨 조회 중...`
+  const mobileWeatherBtnLabel = mobileBusy
+    ? `${isTodayDate ? '오늘' : mobileDateLabel} 날씨 불러오는 중...`
     : isTodayDate
       ? (weatherSummary ? `오늘 날씨 채우기 (${weatherSummary})` : '오늘 날씨 채우기')
       : mobileDateLabel
-        ? `${mobileDateLabel} 날씨 채우기`
+        ? (weatherSummary ? `${mobileDateLabel} 날씨 채우기 (${weatherSummary})` : `${mobileDateLabel} 날씨 채우기`)
         : '날씨 채우기';
   const curingGuide = evaluateCuringGuide({
     date: draft.date,
@@ -132,17 +141,33 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     weather: draft.weather,
     todayWeather,
     warnings: weatherWarnings,
+    dayWeather: matchedMobileDay,
   });
 
   const fillMobileWeather = (): void => {
     const targetDate = draft.date;
     if (!fillable || !site?.weather_area) return;
     if (isTodayDate && todayWeather) {
-      if (todayWeather.min !== null) setMinText(String(todayWeather.min));
-      if (todayWeather.max !== null) setMaxText(String(todayWeather.max));
-      if (todayWeather.condition) set({ weather: todayWeather.condition });
-      else setNotice('');
+      const nextMin = todayWeather.min !== null ? String(todayWeather.min) : minText;
+      const nextMax = todayWeather.max !== null ? String(todayWeather.max) : maxText;
+      const nextCond = todayWeather.condition ?? draft.weather;
+      autoFilledRef.current = { min: nextMin, max: nextMax, weather: nextCond };
+      setMinText(nextMin);
+      setMaxText(nextMax);
+      set({ weather: nextCond });
       setWeatherFill({ date: targetDate, loading: false, note: '오늘 기상청 예보를 채웠습니다.', error: '' });
+      return;
+    }
+    if (matchedMobileDay) {
+      const nextMin = matchedMobileDay.min !== null ? String(matchedMobileDay.min) : minText;
+      const nextMax = matchedMobileDay.max !== null ? String(matchedMobileDay.max) : maxText;
+      const nextCond = matchedMobileDay.condition ?? draft.weather;
+      autoFilledRef.current = { min: nextMin, max: nextMax, weather: nextCond };
+      setMinText(nextMin);
+      setMaxText(nextMax);
+      set({ weather: nextCond });
+      const src = matchedMobileDay.source === 'asos' && matchedMobileDay.station ? `${matchedMobileDay.station} 관측소 실측값` : '기상청 예보';
+      setWeatherFill({ date: targetDate, loading: false, note: `${shortDate(targetDate, '.')} ${src}을 채웠습니다.`, error: '' });
       return;
     }
     const { nx, ny } = site.weather_area;
@@ -150,10 +175,13 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     void (async () => {
       try {
         const result = await fetchSiteDayWeather(nx, ny, targetDate, todayWeather);
-        if (result.min !== null) setMinText(String(result.min));
-        if (result.max !== null) setMaxText(String(result.max));
-        if (result.condition) set({ weather: result.condition });
-        else setNotice('');
+        const nextMin = result.min !== null ? String(result.min) : minText;
+        const nextMax = result.max !== null ? String(result.max) : maxText;
+        const nextCond = result.condition ?? draft.weather;
+        autoFilledRef.current = { min: nextMin, max: nextMax, weather: nextCond };
+        setMinText(nextMin);
+        setMaxText(nextMax);
+        set({ weather: nextCond });
         const src = result.source === 'asos' && result.station ? `${result.station} 관측소 실측값` : '기상청 예보';
         setWeatherFill({ date: targetDate, loading: false, note: `${shortDate(targetDate, '.')} ${src}을 채웠습니다.`, error: '' });
       } catch (e) {
@@ -181,7 +209,18 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
 
           <fieldset className="mobile-log-group"><legend>날짜·위치</legend>
             <label htmlFor="mobile-log-date"><span>일자<span className="mobile-log-need" aria-hidden="true"> *</span></span>
-              <input id="mobile-log-date" type="date" value={draft.date} required aria-invalid={missing.includes('date') || undefined} onChange={e => set({ date: e.target.value })} />
+              <input id="mobile-log-date" type="date" value={draft.date} required aria-invalid={missing.includes('date') || undefined} onChange={e => {
+                const nextDate = e.target.value;
+                const auto = autoFilledRef.current;
+                if (nextDate !== draft.date && auto && minText === auto.min && maxText === auto.max && draft.weather === auto.weather) {
+                  autoFilledRef.current = null;
+                  setMinText('');
+                  setMaxText('');
+                  set({ date: nextDate, weather: '' });
+                } else {
+                  set({ date: nextDate });
+                }
+              }} />
               {missing.includes('date') && <span className="mobile-log-error">일자를 입력해주세요.</span>}
             </label>
             <div className="mobile-log-pair">{field('building', '동(구역)', '예: 101동')}{field('floor', '층', '예: 15F')}</div>
@@ -200,11 +239,11 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
                 <button type="button" className="ui-button ui-primary mobile-weather-fill-btn" disabled={!fillable} onClick={fillMobileWeather}>
                   {mobileWeatherBtnLabel}
                 </button>
-                {activeWeatherFill.error ? (
-                  <p className="log-weather-helper-error mobile-weather-fill-note" role="alert">{activeWeatherFill.error}</p>
+                {mobileDayErr ? (
+                  <p className="log-weather-helper-error mobile-weather-fill-note" role="alert">{mobileDayErr}</p>
                 ) : activeWeatherFill.note ? (
                   <p className="ui-note mobile-weather-fill-note" role="status">{activeWeatherFill.note}</p>
-                ) : !fillable && !activeWeatherFill.loading && (
+                ) : !fillable && !mobileBusy && (
                   <p className="ui-note mobile-weather-fill-note">
                     {dateOffset !== null && dateOffset > 2
                       ? '미래 날짜는 모레까지만 예보를 불러올 수 있습니다.'

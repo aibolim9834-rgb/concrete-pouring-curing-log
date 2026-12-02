@@ -1,5 +1,6 @@
 import type { SiteWarnings } from './kma-warning';
-import type { TodayWeather } from './kma-weather';
+import type { TodayWeather, WeatherCondition } from './kma-weather';
+import type { DayWeather } from './kma-asos';
 
 export type CuringGuideKind = 'cold' | 'hot' | 'rain';
 
@@ -23,6 +24,7 @@ export interface CuringGuideInput {
   weather: string;
   todayWeather: TodayWeather | null;
   warnings: SiteWarnings | null;
+  dayWeather?: DayWeather | null;
 }
 
 const COLD_CHIPS: CuringSuggestion[] = [
@@ -52,13 +54,17 @@ export function canFillTodayWeather(date: string, weather: TodayWeather | null):
   return weather.min !== null || weather.max !== null || weather.condition !== null;
 }
 
-export function todayWeatherSummary(weather: TodayWeather): string {
+export function weatherSummaryText(weather: { min: number | null; max: number | null; condition: WeatherCondition | null }): string {
   const parts: string[] = [];
   if (weather.min !== null || weather.max !== null) {
     parts.push(`${weather.min !== null ? `${weather.min}°` : '-'} / ${weather.max !== null ? `${weather.max}°` : '-'}`);
   }
   if (weather.condition) parts.push(weather.condition);
   return parts.join(' · ');
+}
+
+export function todayWeatherSummary(weather: TodayWeather): string {
+  return weatherSummaryText(weather);
 }
 
 // 보양 문구에 추천 칩 항목을 중복 없이 이어 붙인다.
@@ -94,10 +100,15 @@ export function hasProtectionItem(current: string, item: string): boolean {
 // 그리고 강수·기상특보 조건으로 양생 주의 안내를 판정한다.
 export function evaluateCuringGuide(input: CuringGuideInput): CuringGuide | null {
   const isToday = Boolean(input.todayWeather && input.date === input.todayWeather.date);
-  const min = input.minTemp !== null && Number.isFinite(input.minTemp) ? input.minTemp : (isToday ? input.todayWeather?.min ?? null : null);
-  const max = input.maxTemp !== null && Number.isFinite(input.maxTemp) ? input.maxTemp : (isToday ? input.todayWeather?.max ?? null : null);
+  const matchedDay = !isToday && input.dayWeather && input.dayWeather.date === input.date ? input.dayWeather : null;
+  const fallbackMin = isToday ? input.todayWeather?.min ?? null : matchedDay?.min ?? null;
+  const fallbackMax = isToday ? input.todayWeather?.max ?? null : matchedDay?.max ?? null;
+  const fallbackCond = isToday ? input.todayWeather?.condition ?? '' : matchedDay?.condition ?? '';
+
+  const min = input.minTemp !== null && Number.isFinite(input.minTemp) ? input.minTemp : fallbackMin;
+  const max = input.maxTemp !== null && Number.isFinite(input.maxTemp) ? input.maxTemp : fallbackMax;
   const avg = min !== null && max !== null ? Math.round(((min + max) / 2) * 10) / 10 : null;
-  const weather = input.weather.trim() || (isToday ? input.todayWeather?.condition ?? '' : '');
+  const weather = input.weather.trim() || fallbackCond;
 
   if ((min !== null && min <= 0) || (avg !== null && avg <= 4)) {
     const details: string[] = [];

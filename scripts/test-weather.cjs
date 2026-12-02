@@ -250,6 +250,11 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 11, maxTemp: 15, weather: '', todayWeather: rainyToday, warnings: windyWarnings })?.kind, 'rain');
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '맑음', todayWeather: rainyToday, warnings: windyWarnings }), null);
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '비', todayWeather: baseToday, warnings: null })?.kind, 'rain');
+    // 선택한 과거 일자의 dayWeather에 맞춰 한중/평상시 안내가 자동으로 바뀐다.
+    const coldPast = { date: '2026-11-10', min: -0.6, max: 12.7, condition: '맑음', source: 'asos', station: '수원' };
+    const mildPast = { date: '2026-11-15', min: 8.8, max: 17.1, condition: '맑음', source: 'asos', station: '서울' };
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-11-10', minTemp: null, maxTemp: null, weather: '', todayWeather: baseToday, warnings: null, dayWeather: coldPast })?.kind, 'cold');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-11-15', minTemp: null, maxTemp: null, weather: '', todayWeather: baseToday, warnings: null, dayWeather: mildPast }), null);
 
     // 보양 문구 이어 붙이기·토글 취소 및 중복 방지
     assert.equal(curing.appendProtectionText('', '비닐 보양'), '비닐 보양');

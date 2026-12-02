@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { SiteWarnings } from './kma-warning';
 import type { TodayWeather } from './kma-weather';
-import type { DayWeather } from './kma-asos';
+import { dayOffsetFrom, DayWeather } from './kma-asos';
 
 export interface TodayWeatherState {
   grid: string;
@@ -119,4 +119,51 @@ export async function fetchSiteDayWeather(
   } catch (e) {
     throw new Error(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '해당 날짜 날씨를 불러오지 못했습니다. 연결을 확인해주세요.');
   }
+}
+
+export interface SelectedDateWeatherState {
+  key: string;
+  data: DayWeather | null;
+  loading: boolean;
+  error: string;
+}
+
+// 입력 행의 일자(과거 또는 내일·모레)가 바뀔 때 해당 날짜 기상 정보를 자동으로 미리 불러온다.
+export function useSelectedDateWeather(
+  nx: number | undefined,
+  ny: number | undefined,
+  date: string,
+  todayRef: string,
+  todayWeather: TodayWeather | null,
+): SelectedDateWeatherState {
+  const offset = nx && ny ? dayOffsetFrom(date, todayRef) : null;
+  const shouldFetch = Boolean(nx && ny && offset !== null && offset !== 0 && offset <= 2);
+  const targetKey = shouldFetch ? `${nx},${ny}:${date}` : '';
+  const [state, setState] = useState<SelectedDateWeatherState>({ key: '', data: null, loading: false, error: '' });
+
+  useEffect(() => {
+    if (!shouldFetch || !nx || !ny) return;
+    const cached = dayWeatherCache.get(targetKey);
+    if (cached) {
+      setState({ key: targetKey, data: cached, loading: false, error: '' });
+      return;
+    }
+    let alive = true;
+    setState({ key: targetKey, data: null, loading: true, error: '' });
+    const timer = setTimeout(() => {
+      void fetchSiteDayWeather(nx, ny, date, todayWeather).then(
+        result => { if (alive) setState({ key: targetKey, data: result, loading: false, error: '' }); },
+        err => { if (alive) setState({ key: targetKey, data: null, loading: false, error: err instanceof Error ? err.message : '해당 날짜 날씨를 불러오지 못했습니다.' }); },
+      );
+    }, 180);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [shouldFetch, targetKey, nx, ny, date, todayWeather]);
+
+  if (!shouldFetch) return { key: '', data: null, loading: false, error: '' };
+  const cached = dayWeatherCache.get(targetKey);
+  if (cached) return { key: targetKey, data: cached, loading: false, error: '' };
+  return state.key === targetKey ? state : { key: targetKey, data: null, loading: true, error: '' };
 }
