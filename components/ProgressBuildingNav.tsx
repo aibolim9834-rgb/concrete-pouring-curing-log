@@ -39,17 +39,27 @@ function linkScroll(a: HTMLElement, b: HTMLElement) {
 // One button per building (the one in focus is marked) and a horizontal scrollbar that moves the table,
 // both in the fixed toolbar block so the table can be moved sideways from the top of the screen.
 // onPick tells the page which building was picked, so the 동·층 관리 panel can follow it.
-export function ProgressBuildingNav({ wrapRef, buildings, onPick }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[]; onPick?: (id: string) => void }) {
+export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[]; activeId?: string; onPick?: (id: string) => void }) {
   const [state, setState] = useState({ overflow: false, active: 0, left: 0, width: 0, inner: 0 });
   const chipsRef = useRef<HTMLDivElement>(null), trackRef = useRef<HTMLDivElement>(null), picked = useRef<number | null>(null), settling = useRef(0);
   const measure = useFrame(() => {
-    // The scrollbar is lined up with the table relative to the row it sits in.
-    const wrap = wrapRef.current, holder = trackRef.current?.parentElement, { stage, groups } = tableHeader(wrap);
-    if (!wrap || !stage) return;
-    // One marked building: the one last picked while it is still at least half on screen, otherwise the one nearest the middle.
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const cards = Array.from(wrap.querySelectorAll<HTMLElement>('[data-building-id]'));
+    if (cards.length > 0) {
+      // Grid of independent building cards: show quick-jump chips whenever cards wrap onto 2+ rows or overflow horizontally.
+      const multiRow = cards.length > 1 && cards.some(c => c.offsetTop > cards[0].offsetTop + 4);
+      const horiz = wrap.scrollWidth > wrap.clientWidth + 1;
+      const activeIdx = activeId ? Math.max(0, buildings.findIndex(b => b.id === activeId)) : (picked.current ?? 0);
+      const next = { overflow: multiRow || horiz, active: activeIdx, left: 0, width: wrap.clientWidth, inner: wrap.scrollWidth };
+      setState(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+      return;
+    }
+    // Legacy single-table fallback.
+    const holder = trackRef.current?.parentElement, { stage, groups } = tableHeader(wrap);
+    if (!stage) return;
     const from = wrap.scrollLeft + stage.offsetWidth, to = wrap.scrollLeft + wrap.clientWidth, middle = (from + to) / 2;
     const onScreen = (g: HTMLElement) => Math.min(to, g.offsetLeft + g.offsetWidth) - Math.max(from, g.offsetLeft) >= g.offsetWidth / 2;
-    // The smooth scroll toward a picked building starts with it off screen; give it time to arrive before letting go.
     if (picked.current !== null && performance.now() > settling.current && !(groups[picked.current] && onScreen(groups[picked.current]))) picked.current = null;
     const nearest = groups.reduce((best, g, i) => Math.abs(g.offsetLeft + g.offsetWidth / 2 - middle) < Math.abs(groups[best].offsetLeft + groups[best].offsetWidth / 2 - middle) ? i : best, 0);
     const next = { overflow: wrap.scrollWidth > wrap.clientWidth + 1, active: picked.current ?? nearest,
@@ -64,14 +74,15 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick }: { wrapRef: R
     wrap.addEventListener('scroll', measure, { passive: true }); window.addEventListener('resize', measure);
     measure();
     return () => { observer.disconnect(); wrap.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-  }, [wrapRef, buildings.length, measure]);
+  }, [wrapRef, buildings.length, activeId, measure]);
   const visible = buildings.length > 1 && state.overflow;
-  // The navigator only exists while the table overflows; measure again once it is on screen so the scrollbar lines up.
+  const showScrollbar = visible && state.inner > state.width + 1;
+  // The navigator only exists while the layout wraps or overflows; measure again once it is on screen.
   useEffect(() => { if (visible) measure(); }, [visible, measure]);
   useEffect(() => {
     const wrap = wrapRef.current, track = trackRef.current;
-    return wrap && track && visible ? linkScroll(wrap, track) : undefined;
-  }, [wrapRef, visible]);
+    return wrap && track && showScrollbar ? linkScroll(wrap, track) : undefined;
+  }, [wrapRef, showScrollbar]);
   // Keep the marked button visible inside the button row without scrolling the page.
   useEffect(() => {
     const box = chipsRef.current, chip = box?.children[state.active] as HTMLElement | undefined;
@@ -79,24 +90,33 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick }: { wrapRef: R
     const a = chip.getBoundingClientRect(), b = box.getBoundingClientRect();
     if (a.left < b.left || a.right > b.right) box.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
   }, [state.active]);
-  // A picked building moves to the middle of the visible table area (the table's ends stop it at the edges).
+  // Scrolls the picked building card into view (or scrolls horizontally in legacy single-table mode).
   function goTo(index: number) {
-    const wrap = wrapRef.current, { stage, groups } = tableHeader(wrap), group = groups[index];
-    if (!wrap || !stage || !group) return;
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const cards = Array.from(wrap.querySelectorAll<HTMLElement>('[data-building-id]'));
+    if (cards[index]) {
+      picked.current = index;
+      cards[index].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start', inline: 'nearest' });
+      measure();
+      return;
+    }
+    const { stage, groups } = tableHeader(wrap), group = groups[index];
+    if (!stage || !group) return;
     picked.current = index; settling.current = performance.now() + 1200;
     const view = wrap.clientWidth - stage.offsetWidth;
     wrap.scrollTo({ left: group.offsetLeft + group.offsetWidth / 2 - stage.offsetWidth - view / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     measure();
   }
   if (!visible) return null;
-  // Two pieces for the parent's grid: the buttons beside 작업일·구역 내역, the scrollbar on its own row under them.
+  const activeIdx = activeId ? Math.max(0, buildings.findIndex(b => b.id === activeId)) : state.active;
   return <>
     <div className="progress-building-row" role="group" aria-label="동 이동">
       <span className="ui-label">동 이동</span>
       <div ref={chipsRef} className="progress-building-chips">{buildings.map((b, i) =>
-        <button type="button" key={b.id} className="progress-building-chip" aria-current={state.active === i || undefined} title={b.label} aria-label={`${b.label}, 가운데로 이동`} onClick={() => { goTo(i); onPick?.(b.id); }}>{b.label.replace(/\s*[(（].*$/, '') || b.label}</button>)}</div>
+        <button type="button" key={b.id} className="progress-building-chip" aria-current={activeIdx === i || undefined} title={b.label} aria-label={`${b.label}, 이동`} onClick={() => { goTo(i); onPick?.(b.id); }}>{b.label.replace(/\s*[(（].*$/, '') || b.label}</button>)}</div>
     </div>
-    <div ref={trackRef} className="progress-building-scroll" aria-hidden="true" style={{ marginInlineStart: state.left, inlineSize: state.width }}><div style={{ inlineSize: state.inner }}/></div>
+    {showScrollbar && <div ref={trackRef} className="progress-building-scroll" aria-hidden="true" style={{ marginInlineStart: state.left, inlineSize: state.width }}><div style={{ inlineSize: state.inner }}/></div>}
   </>;
 }
 

@@ -413,10 +413,97 @@ body {
 .progress-page .progress-heading-actions { align-items: start; max-inline-size: 100%; }
 .progress-page .progress-error .ui-button { margin-block-start: 8px; }
 .progress-page .progress-toolbar-divider { display: none; }
-.progress-page .progress-controls { gap: 12px; margin-block-end: 8px; }
-.progress-page .progress-selection-tools { display: grid; gap: 8px; border-block-start: 1px solid var(--progress-line); padding-block: 10px; background: var(--progress-surface); }
+.progress-page .progress-controls { gap: 12px; margin-block-end: 8px; min-inline-size: 0; max-inline-size: 100%; }
+.progress-page .progress-selection-tools { display: grid; gap: 8px; border-block-start: 1px solid var(--progress-line); padding-block: 10px; background: var(--progress-surface); min-inline-size: 0; max-inline-size: 100%; }
 .progress-page .progress-selection-extra { margin-block-end: 12px; }
-.progress-page .progress-selection-tools > fieldset { display: grid; gap: 8px; }
+.progress-page .progress-selection-tools > fieldset { display: grid; gap: 8px; min-inline-size: 0; max-inline-size: 100%; }
+
+/* Option 3: independent building cards in a responsive grid (no hatched "해당 없음" cells). */
+.progress-page .progress-blocks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.progress-page .progress-block-card {
+  border: 1px solid var(--progress-line);
+  border-radius: 8px;
+  background: var(--progress-surface);
+  min-inline-size: 0;
+  scroll-margin-block-start: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px) + 12px);
+}
+.progress-page .progress-block-card.is-active {
+  border-color: var(--progress-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--progress-accent) 22%, transparent);
+}
+.progress-page .progress-block-header {
+  position: sticky;
+  top: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px));
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  background: var(--b-head, #E8EDE9);
+  border-block-end: 1px solid var(--progress-line);
+  border-radius: 7px 7px 0 0;
+  cursor: pointer;
+}
+.progress-page .progress-block-header strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--progress-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}
+.progress-page .progress-block-header small {
+  font-size: 11px;
+  color: var(--progress-muted);
+  white-space: nowrap;
+}
+.progress-page .progress-block-table-wrap {
+  overflow-x: auto;
+  border-radius: 0 0 7px 7px;
+}
+.progress-page .progress-block-table {
+  --progress-stage-width: 62px;
+  --progress-date-width: 84px;
+  --progress-gap-width: 58px;
+  --progress-edit-width: 148px;
+  width: 100%;
+  min-width: calc(var(--progress-stage-width) + 2 * var(--progress-date-width) + var(--progress-gap-width) + var(--progress-extra-width, 0px));
+}
+.progress-page .progress-block-table.has-inline-edit {
+  min-width: calc(var(--progress-stage-width) + var(--progress-date-width) + var(--progress-edit-width) + var(--progress-gap-width) + var(--progress-extra-width, 0px));
+}
+.progress-page .progress-block-table thead th {
+  position: static;
+  background: var(--b-soft, #F1F1F1);
+  color: var(--progress-muted);
+  font-size: 12px;
+  line-height: 20px;
+  padding: 3px 4px;
+  font-weight: 600;
+  border-block-start: 0;
+}
+.progress-page .progress-block-table tbody th {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  width: var(--progress-stage-width);
+  padding: 3px 4px;
+  white-space: nowrap;
+}
+.progress-page .progress-block-table :is(th, td):first-child { border-inline-start: 0; }
+.progress-page .progress-block-table :is(th, td):last-child { border-inline-end: 0; }
+.progress-page .progress-block-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
+@media(max-width:760px) {
+  .progress-page .progress-block-header { position: static; }
+}
 /* 틀 고정: the heading, controls, selection tools and 동 이동 stay under the app header while the table scrolls.
    Phones, and a block taller than half the window (an open 구역 내역), scroll normally instead. */
 .progress-page .progress-sticky { position: sticky; top: var(--app-header-height, 104px); z-index: 25; background: var(--progress-surface); padding-block: 8px; margin-block-start: -8px; border-block-end: 1px solid var(--progress-line); margin-block-end: 12px; }
