@@ -389,7 +389,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }
   function renderCellEditor() {
     const single = selected.length === 1;
-    const recentColors = recentProgressColors(document, standardColors.map(c => c.value));
+    const recentColors = recentProgressColors(document, standardColors.map(c => c.value), 5);
     const swatch = (value: string, label: string, title: string) => <button key={value} type="button" disabled={!selected.length} style={{ background: value }} aria-label={label} title={title} aria-pressed={!!selected.length && selected.every(key => { const [bid,sid] = key.split(':'); return progressColor(document.buildings.find(b=>b.id===bid)?.records[sid])?.toUpperCase() === value; })} onClick={() => { void chooseColor(value); }} />;
     return <>
       <div className="progress-selection-row">
@@ -416,11 +416,13 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }
 
   const navBuildings: NavBuilding[] = visible.map(b => { const done = completedStages(b, basis); return { id: b.id, label: buildingLabel(b.name), summary: `최고 ${done[0]?.name || '미타설'} · ${done.length}/${b.stages.length}단계 완료` }; });
+  const statusMessage = saving ? '저장 중…' : notice;
   return <section className="progress-page" aria-label="타설현황">
     {/* Everything above the table stays in view while the table scrolls ("틀 고정"). */}
     <div ref={stickyRef} className="progress-sticky">
     <div className="progress-heading"><div><div className="progress-title-row"><h2 className="ui-page-title">동별 타설현황</h2><span className="ui-note progress-site-name">{site.name}</span><p className="progress-floor-note print:hidden">※ 타설일은 각 층 바닥 슬래브를 타설한 날로 입력합니다(예: 5F = 5층 바닥 타설일).</p></div></div>
       <div className="progress-actions progress-heading-actions print:hidden">
+        {statusMessage && <span className="progress-status-notice" title={statusMessage}>{statusMessage}</span>}
         <ExportMenu className="page-output-button" busy={imaging ? '이미지 만드는 중…' : undefined} items={[
           ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
           { text: '이미지', run: () => { void saveImage(); }, disabled: !snapshot || !visible.length, title: '인쇄 양식 그대로 JPG 이미지로 저장합니다.' },
@@ -433,8 +435,11 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving || !!inlineEdit} onClick={reload}>새로 불러오기</button>}{stale && inlineEdit && <p className="ui-note">셀 입력을 취소한 뒤 다시 불러와주세요.</p>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
-    <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls print:hidden"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span><span role="status" className="ui-note">{saving ? '저장 중…' : notice}</span></fieldset>
-    <section className="progress-selection-tools print:hidden" aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
+    <div className="progress-toolbar-row print:hidden">
+      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span></fieldset>
+      <span className="progress-toolbar-divider" aria-hidden="true" />
+      <section className="progress-selection-tools" aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
+    </div>
     <div className="progress-extra-row">
     {/* The 동·층 관리 panel switches to the building picked here; the cell selection stays as it is. */}
     <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings} onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>

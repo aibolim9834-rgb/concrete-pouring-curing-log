@@ -412,6 +412,7 @@ body {
 .concrete-app .progress-page .progress-floor-note { margin: 0; border: 1px solid #E8C766; border-radius: 5px; padding: 3px 10px; background: #FFF6DA; color: #6B4E00; font-weight: 600; font-size: 13px; line-height: 20px; }
 .progress-page .progress-heading-actions { align-items: start; max-inline-size: 100%; }
 .progress-page .progress-error .ui-button { margin-block-start: 8px; }
+.progress-page .progress-toolbar-divider { display: none; }
 .progress-page .progress-controls { gap: 12px; margin-block-end: 8px; }
 .progress-page .progress-selection-tools { display: grid; gap: 8px; border-block-start: 1px solid var(--progress-line); padding-block: 10px; background: var(--progress-surface); }
 .progress-page .progress-selection-extra { margin-block-end: 12px; }
