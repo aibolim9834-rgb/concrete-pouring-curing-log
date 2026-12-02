@@ -57,8 +57,9 @@ function appHarness(result, local = false, overrides = {}) {
   deps['@/lib/use-site-weather']={useTodayWeather:()=>({grid:'',weather:null,at:0,error:''}),useWeatherWarnings:()=>({code:'',data:null,error:''})};
   Object.assign(deps,overrides);
   for(const name of ['Header','SummaryCards','RecordTable','SiteModal','PrintView','PouringProgress','SitePhotos'])deps[`@/components/${name}`]={[name]:name};
-  const app=load('components/ConcreteApp.tsx',deps,{confirm:()=>true,alert:message=>alerts.push(message),window:{location:{search:'',assign:url=>navigation.push(url)},addEventListener(){},removeEventListener(){}},URLSearchParams,setTimeout:()=>{},Blob:class{constructor(parts){csv=parts.join('');}},URL:{createObjectURL:()=> 'blob:test'},document:{createElement:()=>({setAttribute(){},click(){}}),body:{appendChild(){},removeChild(){}}}});
-  return {states,navigation,alerts,get csv(){return csv;},get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return app.ConcreteApp({initialView:arguments[0]||'logs'});}};
+  const location={search:'',assign:url=>navigation.push(url)};
+  const app=load('components/ConcreteApp.tsx',deps,{confirm:()=>true,alert:message=>alerts.push(message),window:{location,addEventListener(){},removeEventListener(){}},URLSearchParams,setTimeout:()=>{},Blob:class{constructor(parts){csv=parts.join('');}},URL:{createObjectURL:()=> 'blob:test'},document:{createElement:()=>({setAttribute(){},click(){}}),body:{appendChild(){},removeChild(){}}}});
+  return {states,navigation,alerts,location,get csv(){return csv;},get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return app.ConcreteApp({initialView:arguments[0]||'logs'});}};
 }
 function uiHarness(file, name, props, extra = {}) {
   let cursor=0,refCursor=0,effects=[];const states=[],refs=[];
@@ -256,6 +257,25 @@ function uiHarness(file, name, props, extra = {}) {
   await check('photo work still blocks home and navigation',()=>{
     const h=appHarness(null);const tree=h.render('photos');find(tree,'SitePhotos').props.onWorkPending(true);find(tree,'Header').props.onOpenHome();assert.equal(h.navigation.length,0);
     find(tree,'SitePhotos').props.onWorkPending(false);find(tree,'Header').props.onOpenHome();assert.equal(h.navigation[0],'/?site='+site.id);
+  });
+  await check('tab navigation while sites are still loading preserves URL site query without false alert',()=>{
+    const h=appHarness(null);h.states[0]=[];h.states[1]='';h.states[6]=true;
+    h.location.search='?site=site-url';
+    let tree=h.render('photos');
+    find(tree,'Header').props.onNavigate('progress');
+    assert.equal(h.alerts.length,0);
+    assert.equal(h.navigation[0],'/progress?site=site-url');
+    h.location.search='';
+    tree=h.render('photos');
+    find(tree,'Header').props.onNavigate('logs');
+    assert.equal(h.alerts.length,0);
+    assert.equal(h.navigation[1],'/');
+    // Once loading finishes with no sites, navigation still alerts instead of moving with an empty site.
+    h.states[6]=false;h.location.search='?site=site-url';
+    tree=h.render('photos');
+    find(tree,'Header').props.onNavigate('progress');
+    assert.equal(h.alerts.length,1);
+    assert.equal(h.navigation.length,2);
   });
   await check('initial photo list loading does not block tab navigation',async()=>{
     let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0,resolveList;

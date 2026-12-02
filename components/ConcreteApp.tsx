@@ -153,10 +153,18 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   // A 종료 site is shown read-only: viewing, printing and Excel export still work, every edit path is closed.
   const readOnly = isClosedSite(currentSite);
   const assertOpenSite = () => { if (readOnly) throw new Error('종료된 현장은 읽기 전용입니다. 고치려면 먼저 "다시 진행"으로 바꿔주세요.'); };
-  const openPage = (view: 'logs' | 'progress' | 'photos') => {
+  const openPage = (view: 'logs' | 'progress' | 'photos'): void => {
     if (!canLeavePhotos()) return;
-    if (!currentSite) { alert('현장을 먼저 선택하거나 추가해주세요.'); return; }
-    window.location.assign(`${view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/'}?site=${encodeURIComponent(currentSite.id)}`);
+    const path = view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/';
+    // 현장 목록 초기 로딩 중에는 URL의 ?site= 값을 유지해 즉시 탭 이동을 허용한다.
+    const urlSiteId = loading ? new URLSearchParams(window.location.search).get('site')?.trim() || '' : '';
+    const siteId = currentSite?.id || urlSiteId;
+    if (!siteId) {
+      if (loading) { window.location.assign(path); return; }
+      alert('현장을 먼저 선택하거나 추가해주세요.');
+      return;
+    }
+    window.location.assign(`${path}?site=${encodeURIComponent(siteId)}`);
   };
 
   // Logs filtered by selected site
@@ -425,7 +433,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         selectedSiteId={selectedSiteId}
         onSelectSite={id => { if (!siteLock.current && canLeavePhotos()) { setSelectedSiteId(id); setFilters(emptyLogFilters()); setNotice(''); } }}
         onOpenAddSite={openSiteManager}
-        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite) openPage('logs'); else if (canLeavePhotos()) window.location.assign('/'); } }}
+        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) window.location.assign('/'); } }}
         isSupabase={isSupabase}
         current={initialView}
         onNavigate={openPage}
