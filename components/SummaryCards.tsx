@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { PouringLog, Site } from '@/lib/types';
 import { shortAreaLabel } from '@/lib/kma-area';
-import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
+import { TodayWeatherState, useTodayWeather, useWeatherWarnings, WeatherWarningsState } from '@/lib/use-site-weather';
 import {
   ClipboardList,
   ExternalLink,
@@ -15,16 +15,17 @@ import {
 interface SummaryCardsProps {
   logs: PouringLog[];
   site?: Site;
+  todayWeather?: TodayWeatherState;
+  weatherWarnings?: WeatherWarningsState;
 }
 
-const REFRESH_MS = 30 * 60 * 1000;
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-const degrees = (value: number | null) => value === null ? '-' : `${value}°`;
-// 강수확률 of 60% and above takes the yellow of the 비 예보 line (red stays for 기상특보 경보).
-const likelyRain = (pop: number | null | undefined) => pop != null && pop >= 60;
-const popClass = (pop: number | null | undefined, plain: string) => likelyRain(pop) ? 'summary-compact-alert is-advisory' : plain;
+const clock = (ms: number): string => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+const degrees = (value: number | null): string => value === null ? '-' : `${value}°`;
+// 강수확률 60% 이상은 주의(노란색) 표시를 적용한다.
+const likelyRain = (pop: number | null | undefined): boolean => pop != null && pop >= 60;
+const popClass = (pop: number | null | undefined, plain: string): string => likelyRain(pop) ? 'summary-compact-alert is-advisory' : plain;
 
-// 기상청 날씨누리 레이더·낙뢰 page (whole country; the site's 기상 위치 is not passed), opened in a new tab from the PC and phone weather cards.
+// 기상청 날씨누리 레이더·낙뢰 페이지 새 탭 링크
 const RADAR_URL = 'https://www.weather.go.kr/w/weather/radar/radar.do';
 const RadarLink = ({ className }: { className: string }) => (
   <a className={`weather-radar-link ${className}`} href={RADAR_URL} target="_blank" rel="noopener noreferrer">
@@ -32,66 +33,8 @@ const RadarLink = ({ className }: { className: string }) => (
   </a>
 );
 
-// 오늘 날씨 for the site's 기상 위치: loaded on open and every 30 minutes, and again on return to the tab if that time has passed.
-// A failed refresh keeps the last values on screen and says so.
-function useTodayWeather(nx?: number, ny?: number) {
-  const [state, setState] = useState<{ grid: string; weather: TodayWeather | null; at: number; error: string }>({ grid: '', weather: null, at: 0, error: '' });
-  const grid = nx && ny ? `${nx},${ny}` : '';
-  useEffect(() => {
-    if (!grid) return;
-    let alive = true, last = 0;
-    const load = async () => {
-      last = Date.now();
-      try {
-        const response = await fetch(`/api/weather?nx=${nx}&ny=${ny}`);
-        const body = await response.json().catch(() => ({ error: '오늘 날씨를 불러오지 못했습니다.' }));
-        if (!response.ok) throw new Error(body.error || '오늘 날씨를 불러오지 못했습니다.');
-        if (alive) setState({ grid, weather: body as TodayWeather, at: Date.now(), error: '' });
-      } catch (e) {
-        const error = e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '오늘 날씨를 불러오지 못했습니다. 연결을 확인해주세요.';
-        if (alive) setState(prev => prev.grid === grid ? { ...prev, error } : { grid, weather: null, at: 0, error });
-      }
-    };
-    void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    const onVisible = () => { if (document.visibilityState === 'visible' && Date.now() - last >= REFRESH_MS) void load(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [grid, nx, ny]);
-  return state.grid === grid ? state : { grid, weather: null, at: 0, error: '' };
-}
-
-// 기상특보 for the site's 기상 위치, every 10 minutes (the server shares one 기상청 call per 10 minutes among all sites).
-// A failed refresh keeps the last 특보 on screen.
-const WARNING_REFRESH_MS = 10 * 60 * 1000;
-function useWeatherWarnings(code?: string) {
-  const [state, setState] = useState<{ code: string; data: SiteWarnings | null; error: string }>({ code: '', data: null, error: '' });
-  useEffect(() => {
-    if (!code) return;
-    let alive = true, last = 0;
-    const load = async () => {
-      last = Date.now();
-      try {
-        const response = await fetch(`/api/weather-warning?code=${code}`);
-        const body = await response.json().catch(() => ({ error: '기상특보를 불러오지 못했습니다.' }));
-        if (!response.ok) throw new Error(body.error || '기상특보를 불러오지 못했습니다.');
-        if (alive) setState({ code, data: body as SiteWarnings, error: '' });
-      } catch (e) {
-        const error = e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '기상특보를 불러오지 못했습니다.';
-        if (alive) setState(prev => prev.code === code ? { ...prev, error } : { code, data: null, error });
-      }
-    };
-    void load();
-    const timer = setInterval(() => void load(), WARNING_REFRESH_MS);
-    const onVisible = () => { if (document.visibilityState === 'visible' && Date.now() - last >= WARNING_REFRESH_MS) void load(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [code]);
-  return state.code === code ? state : { code: code ?? '', data: null, error: '' };
-}
-
-// One line under 오늘 최저·최고: 경보·주의보 in force, then 예비특보, each with the 특보구역 it names.
-function warningLine(data: SiteWarnings | null, error: string) {
+// 오늘 최저·최고 아래에 현재 발효 특보와 예비특보를 표시한다.
+function warningLine(data: SiteWarnings | null, error: string): React.ReactNode {
   if (!data) return <p className="ui-note">{error || '기상특보 확인 중'}</p>;
   if (!data.warnings.length && !data.previews.length) return <p className="ui-note">{`기상특보 없음${data.issuedAt ? ` · 기상청 ${data.issuedAt} 발표 기준` : ''}`}</p>;
   return <ul className="weather-alerts" aria-label="기상특보">
@@ -105,11 +48,14 @@ function warningLine(data: SiteWarnings | null, error: string) {
   </ul>;
 }
 
-export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site }) => {
+export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWeather, weatherWarnings }) => {
   const area = site?.weather_area ?? null;
-  const today = useTodayWeather(area?.nx, area?.ny);
+  // 상위(ConcreteApp)에서 공유 상태를 내려주면 중복 요청하지 않고, 단독 렌더 시에만 내부 훅으로 조회한다.
+  const fallbackToday = useTodayWeather(todayWeather ? undefined : area?.nx, todayWeather ? undefined : area?.ny);
+  const fallbackAlerts = useWeatherWarnings(weatherWarnings ? undefined : area?.code);
+  const today = todayWeather ?? fallbackToday;
   const weather = today.weather;
-  const alerts = useWeatherWarnings(area?.code);
+  const alerts = weatherWarnings ?? fallbackAlerts;
   const firstAlert = alerts.data?.warnings[0];
   const totalCount = logs.length;
   const totalVolume = logs.reduce((sum, log) => sum + Number(log.volume || 0), 0);

@@ -1,4 +1,4 @@
-import { forecastBase, KmaItem, kstDate, kstHour, latestForecastBase, nowcastBase, nowcastTemp, rainOutlook, readKmaBody, serviceKeyParam, todayRange, TodayWeather } from '@/lib/kma-weather';
+import { forecastBase, KmaItem, kstDate, kstHour, latestForecastBase, nowcastBase, nowcastTemp, rainOutlook, readKmaBody, serviceKeyParam, todayCondition, todayRange, TodayWeather } from '@/lib/kma-weather';
 
 // 오늘 날씨 for one 단기예보 grid. The 기상청 key stays on the server (KMA_SERVICE_KEY in Vercel).
 // Each 기상청 request is kept 30 minutes in the Next.js data cache, so every viewer of a site shares one call per half hour.
@@ -46,13 +46,16 @@ export async function GET(request: Request) {
     ]);
     if (nowcast.status === 'rejected' && forecast.status === 'rejected' && outlook.status === 'rejected') throw nowcast.reason;
     const today = kstDate(now).replaceAll('-', ''), tomorrow = kstDate(now + 24 * 3600_000).replaceAll('-', '');
-    const rest = outlook.status === 'fulfilled' ? rainOutlook(outlook.value, today, kstHour(now)) : { pop: null, rain: null };
-    const next = outlook.status === 'fulfilled' ? rainOutlook(outlook.value, tomorrow) : { pop: null, rain: null };
+    const forecastItems = forecast.status === 'fulfilled' ? forecast.value : [];
+    const outlookItems = outlook.status === 'fulfilled' ? outlook.value : [];
+    const rest = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, today, kstHour(now)) : { pop: null, rain: null };
+    const next = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, tomorrow) : { pop: null, rain: null };
     const weather: TodayWeather = {
       date: kstDate(now),
       ...(nowcast.status === 'fulfilled' ? nowcast.value : { temp: null, observedAt: '' }),
-      ...(forecast.status === 'fulfilled' ? todayRange(forecast.value, today) : { min: null, max: null }),
+      ...(forecast.status === 'fulfilled' ? todayRange(forecastItems, today) : { min: null, max: null }),
       pop: rest.pop, rain: rest.rain, popTomorrow: next.pop, rainTomorrow: next.rain,
+      condition: todayCondition(outlookItems, today, forecastItems),
     };
     return reply(weather);
   } catch (e) {

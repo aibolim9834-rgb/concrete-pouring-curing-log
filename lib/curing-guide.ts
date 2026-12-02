@@ -1,0 +1,113 @@
+import type { SiteWarnings } from './kma-warning';
+import type { TodayWeather } from './kma-weather';
+
+export type CuringGuideKind = 'cold' | 'hot' | 'rain';
+
+export interface CuringSuggestion {
+  label: string;
+  field: 'watering' | 'protection';
+  value: string;
+}
+
+export interface CuringGuide {
+  kind: CuringGuideKind;
+  badge: string;
+  message: string;
+  chips: CuringSuggestion[];
+}
+
+export interface CuringGuideInput {
+  date: string;
+  minTemp: number | null;
+  maxTemp: number | null;
+  weather: string;
+  todayWeather: TodayWeather | null;
+  warnings: SiteWarnings | null;
+}
+
+const COLD_CHIPS: CuringSuggestion[] = [
+  { label: '보온양생 (열풍기)', field: 'protection', value: '보온양생 (열풍기)' },
+  { label: '천막 보양', field: 'protection', value: '천막 보양' },
+  { label: '비닐 보양', field: 'protection', value: '비닐 보양' },
+];
+
+const HOT_CHIPS: CuringSuggestion[] = [
+  { label: '1일 3회 살수', field: 'watering', value: '1일 3회 살수' },
+  { label: '비닐 보양', field: 'protection', value: '비닐 보양' },
+  { label: '양생포', field: 'protection', value: '양생포' },
+];
+
+const RAIN_CHIPS: CuringSuggestion[] = [
+  { label: '비닐 보양', field: 'protection', value: '비닐 보양' },
+  { label: '천막 보양', field: 'protection', value: '천막 보양' },
+];
+
+function formatTemp(value: number): string {
+  return Number.isInteger(value) ? `${value}°C` : `${value.toFixed(1)}°C`;
+}
+
+// 오늘 날씨 자동 채우기 가능 여부와 버튼 표시 문구를 계산한다.
+export function canFillTodayWeather(date: string, weather: TodayWeather | null): boolean {
+  if (!weather || date !== weather.date) return false;
+  return weather.min !== null || weather.max !== null || weather.condition !== null;
+}
+
+export function todayWeatherSummary(weather: TodayWeather): string {
+  const parts: string[] = [];
+  if (weather.min !== null || weather.max !== null) {
+    parts.push(`${weather.min !== null ? `${weather.min}°` : '-'} / ${weather.max !== null ? `${weather.max}°` : '-'}`);
+  }
+  if (weather.condition) parts.push(weather.condition);
+  return parts.join(' · ');
+}
+
+// 보양 문구에 추천 칩 항목을 중복 없이 이어 붙인다.
+export function appendProtectionText(current: string, addition: string): string {
+  const trimmedAddition = addition.trim();
+  if (!trimmedAddition) return current;
+  const items = current.split(',').map(part => part.trim()).filter(Boolean);
+  if (items.some(item => item === trimmedAddition)) return items.join(', ');
+  return [...items, trimmedAddition].join(', ');
+}
+
+export function hasProtectionItem(current: string, item: string): boolean {
+  const target = item.trim();
+  if (!target) return false;
+  return current.split(',').map(part => part.trim()).includes(target);
+}
+
+// KCS 14 20 40(한중: 일평균 ≤ 4°C 또는 일최저 ≤ 0°C)과 KCS 14 20 41(서중: 일평균 > 25°C 또는 일최고 > 30°C),
+// 그리고 강수·기상특보 조건으로 양생 주의 안내를 판정한다.
+export function evaluateCuringGuide(input: CuringGuideInput): CuringGuide | null {
+  const isToday = Boolean(input.todayWeather && input.date === input.todayWeather.date);
+  const min = input.minTemp !== null && Number.isFinite(input.minTemp) ? input.minTemp : (isToday ? input.todayWeather?.min ?? null : null);
+  const max = input.maxTemp !== null && Number.isFinite(input.maxTemp) ? input.maxTemp : (isToday ? input.todayWeather?.max ?? null : null);
+  const avg = min !== null && max !== null ? Math.round(((min + max) / 2) * 10) / 10 : null;
+  const weather = input.weather.trim() || (isToday ? input.todayWeather?.condition ?? '' : '');
+
+  if ((min !== null && min <= 0) || (avg !== null && avg <= 4)) {
+    const details: string[] = [];
+    if (min !== null) details.push(`최저 ${formatTemp(min)}`);
+    if (avg !== null) details.push(`추정 평균 ${formatTemp(avg)}`);
+    return { kind: 'cold', badge: '한중 주의', message: `${details.join(' · ')} — 초기동해 방지 보온·열풍기 양생을 확인하세요.`, chips: COLD_CHIPS };
+  }
+
+  if ((max !== null && max > 30) || (avg !== null && avg > 25)) {
+    const details: string[] = [];
+    if (max !== null) details.push(`최고 ${formatTemp(max)}`);
+    if (avg !== null) details.push(`추정 평균 ${formatTemp(avg)}`);
+    return { kind: 'hot', badge: '서중 주의', message: `${details.join(' · ')} — 수분 급증발 방지를 위해 살수 강화·피복 양생을 확인하세요.`, chips: HOT_CHIPS };
+  }
+
+  const rainSpell = isToday ? input.todayWeather?.rain ?? null : null;
+  const activeWarning = isToday ? input.warnings?.warnings[0] ?? null : null;
+  if (weather === '비' || weather === '눈' || rainSpell || activeWarning) {
+    const details: string[] = [];
+    if (rainSpell) details.push(`오늘 ${rainSpell.hours} ${rainSpell.kind} 예보${rainSpell.amount ? ` (${rainSpell.amount})` : ''}`);
+    else if (weather === '비' || weather === '눈') details.push(`기상 '${weather}'`);
+    if (activeWarning) details.push(`${activeWarning.kind}${activeWarning.level}`);
+    return { kind: 'rain', badge: '우천·특보 주의', message: `${details.join(' · ')} — 타설 표면 보호 및 우천 대비 보양을 확인하세요.`, chips: RAIN_CHIPS };
+  }
+
+  return null;
+}

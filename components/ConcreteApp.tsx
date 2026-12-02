@@ -31,6 +31,7 @@ import { normalizeRemicon } from '@/lib/remicon';
 import { normalizeLogPunctuation } from '@/lib/comma-space';
 import { normalizeFloor } from '@/lib/floor';
 import { ReportOptions } from '@/lib/daily-report';
+import { useTodayWeather, useWeatherWarnings } from '@/lib/use-site-weather';
 
 export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | 'progress' | 'photos' }) {
   // 작업 기록 (lib/event-log.ts): which screen an event came from.
@@ -145,6 +146,10 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   }, [selectedSiteId, loading, ready, dataIssue]);
 
   const currentSite = sites.find((s) => s.id === selectedSiteId) || sites.find(s => !isClosedSite(s)) || sites[0];
+  // 타설일지 화면에서만 오늘 날씨와 기상특보를 1회 조회해 요약 카드와 입력 도우미에 함께 전달한다.
+  const weatherArea = initialView === 'logs' ? currentSite?.weather_area ?? null : null;
+  const todayWeatherState = useTodayWeather(weatherArea?.nx, weatherArea?.ny);
+  const weatherWarningsState = useWeatherWarnings(weatherArea?.code);
   // A 종료 site is shown read-only: viewing, printing and Excel export still work, every edit path is closed.
   const readOnly = isClosedSite(currentSite);
   const assertOpenSite = () => { if (readOnly) throw new Error('종료된 현장은 읽기 전용입니다. 고치려면 먼저 "다시 진행"으로 바꿔주세요.'); };
@@ -439,7 +444,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${dataIssue || operationError || logBusy || notice || (!loading && !isSupabase) ? 'pt-3' : 'pt-0'}`}>
         
         {/* Summary Counter & Alert Cards */}
-        {initialView === 'logs' && <SummaryCards logs={viewedLogs} site={currentSite} />}
+        {initialView === 'logs' && <SummaryCards logs={viewedLogs} site={currentSite} todayWeather={todayWeatherState} weatherWarnings={weatherWarningsState} />}
 
         {/* Concrete Pouring & Curing Log Table */}
         {initialView === 'photos' ? loading ? <p role="status">현장을 불러오는 중입니다.</p> : currentSite ? <SitePhotos key={currentSite.id} site={currentSite} blocked={!ready || !!dataIssue || readOnly} onWorkPending={value=>{photoWorkPending.current=value;}} /> : <div className="progress-empty">현장을 먼저 선택하거나 추가해주세요.</div> : initialView === 'progress' ? loading ? <p className="ui-note" role="status">현장을 불러오는 중입니다.</p> : currentSite ? <PouringProgress key={currentSite.id} site={currentSite} readOnly={readOnly} onPrint={printPage} onWorkPending={value=>{progressWorkPending.current=value;}} /> : <div className="progress-empty"><h2 className="ui-page-title">현장을 먼저 추가해주세요</h2><button className="ui-button ui-primary" onClick={openSiteManager}>현장 추가</button></div> : loading ? <p role="status">일지를 불러오는 중입니다.</p> : <RecordTable
@@ -454,6 +459,9 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
           blocked={!ready || !!dataIssue}
           readOnly={readOnly}
           site={currentSite}
+          todayWeather={todayWeatherState.weather}
+          weatherError={todayWeatherState.error}
+          weatherWarnings={weatherWarningsState.data}
           onDeleteLog={handleDeleteLog}
           onQuickAddLog={(inputData) => handleSaveLog(inputData)}
           onPrint={printPage}

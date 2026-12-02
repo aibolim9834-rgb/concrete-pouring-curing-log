@@ -3,6 +3,8 @@
 // 단기예보 is issued 02·05·08·11·14·17·20·23시 and served 10 minutes later. Today's 최저(TMN) is only in the 02시 issue
 // and the previous day's 23시 issue, so the card always reads one of those two.
 
+export type WeatherCondition = '맑음' | '흐림' | '비' | '눈';
+
 export interface TodayWeather {
   date: string;              // YYYY-MM-DD (KST)
   temp: number | null;       // 현재 기온 (초단기실황 T1H)
@@ -14,6 +16,8 @@ export interface TodayWeather {
   rain: RainSpell | null;
   popTomorrow: number | null;
   rainTomorrow: RainSpell | null;
+  // 타설 주간 시간대(08~17시) 대표 기상 (강수형태 PTY 우선, 없으면 하늘상태 SKY).
+  condition: WeatherCondition | null;
 }
 // e.g. { hours: '14~17시', kind: '비', amount: '약 6mm' }; amount is '' when the issue carries no 강수량 (PCP).
 interface RainSpell { hours: string; kind: string; amount: string }
@@ -118,6 +122,37 @@ export function rainOutlook(items: KmaItem[], ymd: string, fromHour = 0): { pop:
     pop: pops.length ? Math.max(...pops) : null,
     rain: hours.length ? { hours: spellHours(hours), kind: spellKind(new Set(wet.map(i => i.fcstValue!.trim()))), amount: rainAmount(hourly('PCP').map(i => i.fcstValue ?? '')) } : null,
   };
+}
+
+// 타설 주간 시간대(08~17시)의 PTY·SKY로 오늘 대표 기상을 판정한다.
+// 최신 발표본(items)을 우선 쓰고, 이미 지난 주간 시각은 02시 발표본(fallbackItems)으로 보완한다.
+export function todayCondition(items: KmaItem[], ymd: string, fallbackItems: KmaItem[] = []): WeatherCondition | null {
+  const byKey = new Map<string, { category: string; hour: number; value: string }>();
+  const put = (list: KmaItem[]): void => {
+    for (const item of list) {
+      if ((item.category !== 'PTY' && item.category !== 'SKY') || item.fcstDate !== ymd || !item.fcstTime || !item.fcstValue) continue;
+      const hour = Number(item.fcstTime.slice(0, 2));
+      if (!Number.isInteger(hour)) continue;
+      byKey.set(`${item.category}:${hour}`, { category: item.category, hour, value: item.fcstValue.trim() });
+    }
+  };
+  put(fallbackItems);
+  put(items);
+  const all = Array.from(byKey.values());
+  const daytime = all.filter(entry => entry.hour >= 8 && entry.hour <= 17);
+  const pool = daytime.length ? daytime : all;
+  const ptyValues = pool.filter(entry => entry.category === 'PTY').map(entry => entry.value);
+  if (ptyValues.includes('3')) return '눈';
+  if (ptyValues.some(value => value === '1' || value === '2' || value === '4')) return '비';
+  let clear = 0;
+  let cloudy = 0;
+  for (const entry of pool) {
+    if (entry.category !== 'SKY') continue;
+    if (entry.value === '1') clear++;
+    else if (entry.value === '3' || entry.value === '4') cloudy++;
+  }
+  if (clear === 0 && cloudy === 0) return null;
+  return cloudy > clear ? '흐림' : '맑음';
 }
 // data.go.kr gives an already-encoded key and a decoded one; either may be pasted into the environment variable.
 export const serviceKeyParam = (key: string) => /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);

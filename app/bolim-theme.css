@@ -391,3 +391,43 @@
   .concrete-app .log-weather select { min-block-size:30px; min-inline-size:108px; padding-inline:30px 8px; border:1px solid var(--b-control); border-radius:5px; background:var(--b-surface); font-size:12px; font-weight:600; }
   .concrete-app .log-weather select:focus-visible { outline:2px solid var(--b-brand); outline-offset:2px; }
 }
+
+/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 도우미 바 */
+@media screen {
+  .concrete-app .log-weather-helper { display:flex; flex-direction:column; gap:7px; padding:8px 14px; border-bottom:1px solid var(--b-line); background:#FAFCFA; font-size:12px; }
+  .concrete-app .log-weather-helper.is-cold { background:#F4F9FC; border-bottom-color:#C2DCE8; }
+  .concrete-app .log-weather-helper.is-hot { background:#FFF8F8; border-bottom-color:#ECC5C8; }
+  .concrete-app .log-weather-helper.is-rain { background:#FFFCF0; border-bottom-color:#E7D08A; }
+  .concrete-app .log-weather-helper-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+  .concrete-app .log-weather-fill-btn { min-block-size:30px; min-height:30px; padding:2px 11px; font-size:12px; font-weight:600; }
+  .concrete-app .log-weather-fill-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .concrete-app .log-weather-helper-hint { color:var(--b-muted); font-size:12px; }
+  .concrete-app .log-curing-guide-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding-top:6px; border-top:1px solid rgb(0 0 0 / .08); }
+  .concrete-app .log-curing-guide-text { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--b-ink); font-weight:500; }
+  .concrete-app .log-curing-ref { color:var(--b-muted); font-size:11px; font-weight:400; }
+  .concrete-app .log-curing-badge { display:inline-flex; align-items:center; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:700; line-height:1.4; white-space:nowrap; }
+  .concrete-app .log-curing-badge.is-cold { background:var(--b-info-soft); color:var(--b-info); border:1px solid #A8CDE0; }
+  .concrete-app .log-curing-badge.is-hot { background:var(--b-danger-soft); color:var(--b-danger); border:1px solid #E8B1B5; }
+  .concrete-app .log-curing-badge.is-rain { background:var(--b-warning-soft); color:var(--b-warning); border:1px solid #E1C267; }
+  .concrete-app .log-curing-chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .concrete-app .log-curing-chips-label { color:var(--b-muted); font-size:11px; font-weight:600; }
+  .concrete-app .log-curing-chip { display:inline-flex; align-items:center; min-block-size:26px; padding:2px 9px; border:1px solid var(--b-control); border-radius:999px; background:var(--b-surface); color:var(--b-ink); font-size:12px; font-weight:600; cursor:pointer; }
+  .concrete-app .log-curing-chip:hover { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); }
+  .concrete-app .log-curing-chip.is-applied { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); }
+  .concrete-app .mobile-weather-fill { display:grid; gap:6px; }
+  .concrete-app .mobile-weather-fill-btn { inline-size:100%; min-block-size:42px; font-size:14px; font-weight:600; }
+  .concrete-app .mobile-weather-fill-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .concrete-app .mobile-weather-fill-note { margin:0; font-size:12px; }
+  .concrete-app .mobile-curing-box { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-soft); }
+  .concrete-app .mobile-curing-box.is-cold { background:#F4F9FC; border-color:#A8CDE0; }
+  .concrete-app .mobile-curing-box.is-hot { background:#FFF8F8; border-color:#E8B1B5; }
+  .concrete-app .mobile-curing-box.is-rain { background:#FFFCF0; border-color:#E1C267; }
+  .concrete-app .mobile-curing-head { display:flex; align-items:flex-start; gap:8px; }
+  .concrete-app .mobile-curing-head p { margin:0; font-size:13px; line-height:1.45; font-weight:500; color:var(--b-ink); }
+  .concrete-app .mobile-curing-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .concrete-app .mobile-curing-chips .log-curing-chip { min-block-size:34px; padding:4px 11px; font-size:13px; }
+}
+@media screen and (max-width:760px) {
+  /* 모바일에서는 표 직접 입력 행 대신 하단 + 새 일지 시트 내부에 같은 도우미를 표시한다. */
+  .concrete-app .log-weather-helper { display:none; }
+}

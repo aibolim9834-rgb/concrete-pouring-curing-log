@@ -7,6 +7,10 @@ import { normalizeStrength } from '@/lib/strength';
 import { WateringSelect } from './WateringSelect';
 import { askConfirm } from './ConfirmDialog';
 import { logEvent } from '@/lib/event-log';
+import type { TodayWeather } from '@/lib/kma-weather';
+import type { SiteWarnings } from '@/lib/kma-warning';
+import { appendProtectionText, canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeatherSummary } from '@/lib/curing-guide';
+import { MobileCuringNotice } from './WeatherCuringHelper';
 
 const memberOptions = ['슬라브', '벽체', '기둥/보', '기초(MAT)', '계단/기타'];
 const weatherOptions = ['', '맑음', '흐림', '비', '눈'];
@@ -21,6 +25,9 @@ interface MobileLogSheetProps {
   log: PouringLog | null; // null opens an empty new log
   logs: PouringLog[];
   site: Site | undefined;
+  todayWeather?: TodayWeather | null;
+  weatherError?: string;
+  weatherWarnings?: SiteWarnings | null;
   onAdd: (data: PouringLogInput) => Promise<void>;
   onUpdate: (id: string, data: PouringLogInput) => Promise<void>;
   onDelete: (id: string) => void;
@@ -28,7 +35,7 @@ interface MobileLogSheetProps {
 }
 
 // Phone-sized entry form for one log. The desktop table keeps its inline row editing.
-export function MobileLogSheet({ log, logs, site, onAdd, onUpdate, onDelete, onClose }: MobileLogSheetProps) {
+export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherError = '', weatherWarnings = null, onAdd, onUpdate, onDelete, onClose }: MobileLogSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const lock = useRef(false);
   // The baseline is what closing without saving would lose nothing against.
@@ -95,6 +102,29 @@ export function MobileLogSheet({ log, logs, site, onAdd, onUpdate, onDelete, onC
     </label>;
   };
   const members = memberOptions.includes(draft.member_type) || !draft.member_type ? memberOptions : [...memberOptions, draft.member_type];
+  const fillable = canFillTodayWeather(draft.date, todayWeather);
+  const weatherSummary = todayWeather ? todayWeatherSummary(todayWeather) : '';
+  const curingGuide = evaluateCuringGuide({
+    date: draft.date,
+    minTemp: temperature(minText),
+    maxTemp: temperature(maxText),
+    weather: draft.weather,
+    todayWeather,
+    warnings: weatherWarnings,
+  });
+
+  const fillMobileWeather = (): void => {
+    if (!todayWeather || !fillable) return;
+    if (todayWeather.min !== null) setMinText(String(todayWeather.min));
+    if (todayWeather.max !== null) setMaxText(String(todayWeather.max));
+    if (todayWeather.condition) set({ weather: todayWeather.condition });
+    else setNotice('');
+  };
+
+  const applyMobileChip = (chip: CuringSuggestion): void => {
+    if (chip.field === 'watering') set({ curing_watering: chip.value });
+    else set({ curing_protection: appendProtectionText(draft.curing_protection, chip.value) });
+  };
 
   return (
     <dialog ref={dialogRef} className="mobile-log-sheet" aria-labelledby="mobile-log-title"
@@ -124,6 +154,18 @@ export function MobileLogSheet({ log, logs, site, onAdd, onUpdate, onDelete, onC
           </fieldset>
 
           <fieldset className="mobile-log-group"><legend>날씨</legend>
+            {site?.weather_area && (
+              <div className="mobile-weather-fill">
+                <button type="button" className="ui-button ui-primary mobile-weather-fill-btn" disabled={!fillable} onClick={fillMobileWeather}>
+                  {weatherSummary ? `오늘 날씨 채우기 (${weatherSummary})` : '오늘 날씨 채우기'}
+                </button>
+                {!fillable && (
+                  <p className="ui-note mobile-weather-fill-note">
+                    {!todayWeather ? (weatherError || '오늘 날씨를 불러오는 중입니다.') : '일자가 오늘일 때만 오늘 날씨 채우기를 사용할 수 있습니다.'}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="mobile-log-chips">{(weatherOptions.includes(draft.weather) ? weatherOptions : [...weatherOptions, draft.weather]).map(option => <label key={option || 'none'} className="mobile-log-chip">
               <input type="radio" name="mobile-log-weather" value={option} checked={draft.weather === option} onChange={() => set({ weather: option })} />{option || '미입력'}
             </label>)}</div>
@@ -143,6 +185,7 @@ export function MobileLogSheet({ log, logs, site, onAdd, onUpdate, onDelete, onC
           </fieldset>
 
           <fieldset className="mobile-log-group"><legend>양생</legend>
+            <MobileCuringNotice guide={curingGuide} watering={draft.curing_watering} protection={draft.curing_protection} onApplyChip={applyMobileChip} />
             <label htmlFor="mobile-log-watering">살수<WateringSelect id="mobile-log-watering" value={draft.curing_watering} onChange={e => set({ curing_watering: e.target.value })} /></label>
             {field('curing_protection', '보양', '예: 비닐 보양')}
           </fieldset>

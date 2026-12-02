@@ -11,7 +11,7 @@ function load(file, extras = {}, globals = {}) {
   vm.runInNewContext(code, { module, exports: module.exports, require(id) { if (id in extras) return extras[id]; throw new Error(`Unexpected dependency ${id}`); }, Error, ...globals });
   return module.exports;
 }
-const area = load('lib/kma-area.ts'), weather = load('lib/kma-weather.ts'), data = (() => {
+const area = load('lib/kma-area.ts'), weather = load('lib/kma-weather.ts'), curing = load('lib/curing-guide.ts'), data = (() => {
   const strip = { './pouring-progress': { validDate: v => /^\d{4}-\d{2}-\d{2}$/.test(v) }, './remicon': { remiconTrucks: () => 0 }, './daily-report': { validateReportOptions() {} } };
   return load('lib/log-data.ts', strip);
 })();
@@ -161,7 +161,7 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       : ok([{ category: 'TMN', fcstDate: '20261105', fcstValue: '3' }, { category: 'TMX', fcstDate: '20261105', fcstValue: '13' }]), now);
     const res = await r.get('nx=60&ny=125');
     assert.equal(res.status, 200); assert.equal(res.headers['Cache-Control'], 'no-store');
-    same(res.body, { date: '2026-11-05', temp: 12.3, observedAt: '14:00', min: 3, max: 13, pop: null, rain: null, popTomorrow: null, rainTomorrow: null });
+    same(res.body, { date: '2026-11-05', temp: 12.3, observedAt: '14:00', min: 3, max: 13, pop: null, rain: null, popTomorrow: null, rainTomorrow: null, condition: null });
     const [nowcast, forecast] = [r.calls.find(c => c.url.pathname.endsWith('getUltraSrtNcst')), r.calls.find(c => c.url.pathname.endsWith('getVilageFcst'))];
     assert.equal(nowcast.url.searchParams.get('base_time'), '1400'); assert.equal(forecast.url.searchParams.get('base_time'), '0200');
     assert.equal(forecast.url.searchParams.get('base_date'), '20261105'); assert.equal(forecast.url.searchParams.get('nx'), '60');
@@ -175,7 +175,7 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       ? (url.searchParams.get('base_time') === '1400' ? { text: JSON.stringify({ response: { header: { resultCode: '03' } } }) } : ok([{ category: 'T1H', obsrValue: '11' }]))
       : { status: 500, text: '' }, now);
     let res = await r.get('nx=60&ny=125');
-    assert.equal(res.status, 200); same(res.body, { date: '2026-11-05', temp: 11, observedAt: '13:00', min: null, max: null, pop: null, rain: null, popTomorrow: null, rainTomorrow: null });
+    assert.equal(res.status, 200); same(res.body, { date: '2026-11-05', temp: 11, observedAt: '13:00', min: null, max: null, pop: null, rain: null, popTomorrow: null, rainTomorrow: null, condition: null });
     r = route('k', () => ({ text: '<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>' }), now);
     res = await r.get('nx=60&ny=125');
     assert.equal(res.status, 502); assert.match(res.body.error, /키가 아직 등록되지 않았거나/);
@@ -192,7 +192,7 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       : url.searchParams.get('base_time') === '0200' ? ok([{ category: 'TMN', fcstDate: '20261105', fcstValue: '3' }, { category: 'TMX', fcstDate: '20261105', fcstValue: '13' }, f('POP', '20261105', 15, 99)])
       : url.searchParams.get('base_time') === '1400' ? ok(latest) : { status: 500, text: '' }, now);
     const res = await r.get('nx=60&ny=125');
-    same(res.body, { date: '2026-11-05', temp: 12, observedAt: '14:00', min: 3, max: 13, pop: 60, rain: { hours: '15~17시, 20시', kind: '비', amount: '약 6mm' }, popTomorrow: 80, rainTomorrow: { hours: '06~09시', kind: '비·눈', amount: '1mm 미만' } });
+    same(res.body, { date: '2026-11-05', temp: 12, observedAt: '14:00', min: 3, max: 13, pop: 60, rain: { hours: '15~17시, 20시', kind: '비', amount: '약 6mm' }, popTomorrow: 80, rainTomorrow: { hours: '06~09시', kind: '비·눈', amount: '1mm 미만' }, condition: '비' });
     const issues = r.calls.filter(c => c.url.pathname.endsWith('getVilageFcst'));
     same(issues.map(c => c.url.searchParams.get('base_time')), ['0200', '1400']);assert(issues.every(c => c.url.searchParams.get('numOfRows') === '1000'));
     // Before the 05시 issue the 02시 issue serves both parts with one call.
@@ -213,6 +213,50 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(weather.rainAmount(['2.0mm', '1mm 미만', '4.0mm']), '약 6mm');assert.equal(weather.rainAmount(['1.0mm', '1.0mm', '0.6mm']), '약 3mm');
     assert.equal(weather.rainAmount(['30.0~50.0mm', '2.0mm']), '약 32mm 이상');assert.equal(weather.rainAmount(['50.0mm 이상']), '약 50mm 이상');
     assert.equal(weather.rainAmount(['알수없음']), '');
+  });
+
+  await check('todayCondition maps daytime PTY/SKY with evening fallback from 02시 issue', () => {
+    const f = (category, hour, value, date = '20261202') => ({ category, fcstDate: date, fcstTime: String(hour).padStart(2, '0') + '00', fcstValue: String(value) });
+    assert.equal(weather.todayCondition([], '20261202'), null);
+    // 주간(08~17시) 눈 우선, 비 차선, 강수 없으면 SKY 다수결
+    assert.equal(weather.todayCondition([f('SKY', 9, 1), f('PTY', 10, 1), f('PTY', 14, 3)], '20261202'), '눈');
+    assert.equal(weather.todayCondition([f('SKY', 9, 1), f('PTY', 15, 4)], '20261202'), '비');
+    assert.equal(weather.todayCondition([f('SKY', 9, 1), f('SKY', 12, 1), f('SKY', 15, 4), f('PTY', 22, 1)], '20261202'), '맑음');
+    assert.equal(weather.todayCondition([f('SKY', 9, 3), f('SKY', 12, 4), f('SKY', 15, 1)], '20261202'), '흐림');
+    // 저녁 발표본(18시~)에 주간 시각이 없어도 02시 발표본(fallback)으로 주간 대표 기상을 유지한다.
+    assert.equal(weather.todayCondition([f('SKY', 18, 4), f('SKY', 20, 4)], '20261202', [f('SKY', 10, 1), f('PTY', 13, 1)]), '비');
+  });
+
+  await check('curing guide evaluates KCS cold/hot boundaries, rain/warnings, and protection chips', () => {
+    const baseToday = { date: '2026-12-02', temp: 10, observedAt: '10:00', min: 7, max: 16, pop: 10, rain: null, popTomorrow: 10, rainTomorrow: null, condition: '맑음' };
+    assert.equal(curing.canFillTodayWeather('2026-12-02', baseToday), true);
+    assert.equal(curing.canFillTodayWeather('2026-12-01', baseToday), false);
+    assert.equal(curing.canFillTodayWeather('2026-12-02', { ...baseToday, min: null, max: null, condition: null }), false);
+    assert.equal(curing.todayWeatherSummary(baseToday), '7° / 16° · 맑음');
+
+    // 한중 경계값 (최저 ≤ 0°C 또는 추정 평균 ≤ 4°C)
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 0, maxTemp: 12, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'cold');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 1, maxTemp: 7, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'cold');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 1, maxTemp: 8, weather: '맑음', todayWeather: baseToday, warnings: null }), null);
+
+    // 서중 경계값 (최고 > 30°C 또는 추정 평균 > 25°C)
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 18, maxTemp: 30.1, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'hot');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 21, maxTemp: 30, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'hot');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 20, maxTemp: 30, weather: '맑음', todayWeather: baseToday, warnings: null }), null);
+
+    // 우천·특보 및 과거 날짜 격리
+    const rainyToday = { ...baseToday, rain: { hours: '14~17시', kind: '비', amount: '약 6mm' }, condition: '비' };
+    const windyWarnings = { warnings: [{ kind: '강풍', level: '주의보', zones: ['부산'] }], previews: [], issuedAt: '10:00' };
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 11, maxTemp: 15, weather: '', todayWeather: rainyToday, warnings: windyWarnings })?.kind, 'rain');
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '맑음', todayWeather: rainyToday, warnings: windyWarnings }), null);
+    assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '비', todayWeather: baseToday, warnings: null })?.kind, 'rain');
+
+    // 보양 문구 이어 붙이기 및 중복 방지
+    assert.equal(curing.appendProtectionText('', '비닐 보양'), '비닐 보양');
+    assert.equal(curing.appendProtectionText('비닐 보양', '천막 보양'), '비닐 보양, 천막 보양');
+    assert.equal(curing.appendProtectionText('비닐 보양, 천막 보양', '비닐 보양'), '비닐 보양, 천막 보양');
+    assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '천막 보양'), true);
+    assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '양생포'), false);
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

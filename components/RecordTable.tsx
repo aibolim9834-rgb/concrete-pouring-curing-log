@@ -13,6 +13,10 @@ import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
 import { normalizeWatering } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
+import type { TodayWeather } from '@/lib/kma-weather';
+import type { SiteWarnings } from '@/lib/kma-warning';
+import { appendProtectionText, canFillTodayWeather, CuringSuggestion } from '@/lib/curing-guide';
+import { LogWeatherHelperBar } from './WeatherCuringHelper';
 import { 
   Search, 
   Edit3, 
@@ -47,6 +51,10 @@ interface RecordTableProps {
   // 인쇄/보고서 서식 and Excel file of the logs the table shows; shown on the PC toolbar only.
   onPrint?: () => void;
   onExportExcel?: () => void;
+  // 오늘 날씨 및 기상특보 (ConcreteApp에서 1회 조회해 공유)
+  todayWeather?: TodayWeather | null;
+  weatherError?: string;
+  weatherWarnings?: SiteWarnings | null;
 }
 
 // The editable fields of a log, as the edit row holds them.
@@ -75,7 +83,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   site,
   onDeleteLog,
   onQuickAddLog,
-  onQuickUpdateLog, filters, onFiltersChange, sort, onSortChange, busy = false, blocked = false, readOnly = false, onWorkPending, onSaveReportOptions, onPrint, onExportExcel,
+  onQuickUpdateLog, filters, onFiltersChange, sort, onSortChange, busy = false, blocked = false, readOnly = false, onWorkPending, onSaveReportOptions, onPrint, onExportExcel, todayWeather = null, weatherError = '', weatherWarnings = null,
 }) => {
   const searchQuery = filters.search, weatherFilter = filters.weather;
   const setSearchQuery = (search: string) => onFiltersChange({ ...filters, search });
@@ -282,6 +290,37 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         {(['building','floor','member'] as const).map((key, i) => <label key={key} htmlFor={`logs-${key}`}>{['동(구역)','층','구조부위'][i]}<select id={`logs-${key}`} value={filters[key]} onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}><option value="">전체</option>{Array.from(new Set(logs.map(log => log[key === 'member' ? 'member_type' : key]))).filter(Boolean).sort((a,b) => a.localeCompare(b, 'ko', { numeric: true })).map(value => <option key={value}>{value}</option>)}</select></label>)}
         {filters.from && filters.to && filters.from > filters.to && <p className="progress-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
       </div>
+      {/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (PC 새 일지 입력용) */}
+      {!readOnly && (
+        <LogWeatherHelperBar
+          site={site}
+          date={newRowData.date}
+          minTemp={newRowData.min_temp}
+          maxTemp={newRowData.max_temp}
+          weather={newRowData.weather}
+          watering={newRowData.curing_watering}
+          protection={newRowData.curing_protection}
+          todayWeather={todayWeather}
+          weatherError={weatherError}
+          warnings={weatherWarnings}
+          onFillWeather={() => {
+            if (!todayWeather || !canFillTodayWeather(newRowData.date, todayWeather)) return;
+            setNewRowData(current => ({
+              ...current,
+              min_temp: todayWeather.min ?? current.min_temp,
+              max_temp: todayWeather.max ?? current.max_temp,
+              weather: todayWeather.condition ?? current.weather,
+            }));
+          }}
+          onApplyChip={(chip: CuringSuggestion) => {
+            setNewRowData(current => (
+              chip.field === 'watering'
+                ? { ...current, curing_watering: chip.value }
+                : { ...current, curing_protection: appendProtectionText(current.curing_protection, chip.value) }
+            ));
+          }}
+        />
+      )}
       {/* Main Excel-styled Responsive Table */}
       <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
         <table ref={tableRef} style={{ '--log-truck-digits': truckDigits } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">
@@ -794,6 +833,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
       </fieldset>
       {sheetLog !== undefined && <MobileLogSheet key={sheetLog?.id || 'new'} log={sheetLog} logs={logs} site={site}
+        todayWeather={todayWeather} weatherError={weatherError} weatherWarnings={weatherWarnings}
         onAdd={async data => { if (!onQuickAddLog) throw new Error('등록 경로를 확인해주세요.'); await onQuickAddLog(data); }}
         onUpdate={async (id, data) => { if (!onQuickUpdateLog) throw new Error('수정 경로를 확인해주세요.'); await onQuickUpdateLog(id, data); }}
         onDelete={onDeleteLog} onClose={() => setSheetLog(undefined)} />}
