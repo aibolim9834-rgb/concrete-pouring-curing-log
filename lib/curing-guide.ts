@@ -70,6 +70,20 @@ export function appendProtectionText(current: string, addition: string): string 
   return [...items, trimmedAddition].join(', ');
 }
 
+// 추천 보양 칩을 다시 누르면 해당 항목만 제거하고, 없으면 이어 붙인다.
+export function toggleProtectionText(current: string, target: string): string {
+  const trimmed = target.trim();
+  if (!trimmed) return current;
+  const items = current.split(',').map(part => part.trim()).filter(Boolean);
+  if (items.includes(trimmed)) return items.filter(item => item !== trimmed).join(', ');
+  return [...items, trimmed].join(', ');
+}
+
+// 추천 살수 칩을 다시 누르면 선택을 해제(빈 값)하고, 다르면 해당 값으로 설정한다.
+export function toggleWateringValue(current: string, target: string): string {
+  return current.trim() === target.trim() ? '' : target;
+}
+
 export function hasProtectionItem(current: string, item: string): boolean {
   const target = item.trim();
   if (!target) return false;

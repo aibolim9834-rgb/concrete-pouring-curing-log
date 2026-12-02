@@ -15,7 +15,7 @@ import { normalizeWatering } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
-import { appendProtectionText, canFillTodayWeather, CuringSuggestion } from '@/lib/curing-guide';
+import { canFillTodayWeather, CuringSuggestion, toggleProtectionText, toggleWateringValue } from '@/lib/curing-guide';
 import { LogWeatherHelperBar } from './WeatherCuringHelper';
 import { 
   Search, 
@@ -315,8 +315,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           onApplyChip={(chip: CuringSuggestion) => {
             setNewRowData(current => (
               chip.field === 'watering'
-                ? { ...current, curing_watering: chip.value }
-                : { ...current, curing_protection: appendProtectionText(current.curing_protection, chip.value) }
+                ? { ...current, curing_watering: toggleWateringValue(current.curing_watering, chip.value) }
+                : { ...current, curing_protection: toggleProtectionText(current.curing_protection, chip.value) }
             ));
           }}
         />

@@ -251,10 +251,16 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '맑음', todayWeather: rainyToday, warnings: windyWarnings }), null);
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-01', minTemp: 11, maxTemp: 15, weather: '비', todayWeather: baseToday, warnings: null })?.kind, 'rain');
 
-    // 보양 문구 이어 붙이기 및 중복 방지
+    // 보양 문구 이어 붙이기·토글 취소 및 중복 방지
     assert.equal(curing.appendProtectionText('', '비닐 보양'), '비닐 보양');
     assert.equal(curing.appendProtectionText('비닐 보양', '천막 보양'), '비닐 보양, 천막 보양');
     assert.equal(curing.appendProtectionText('비닐 보양, 천막 보양', '비닐 보양'), '비닐 보양, 천막 보양');
+    assert.equal(curing.toggleProtectionText('', '비닐 보양'), '비닐 보양');
+    assert.equal(curing.toggleProtectionText('비닐 보양', '천막 보양'), '비닐 보양, 천막 보양');
+    assert.equal(curing.toggleProtectionText('비닐 보양, 천막 보양', '비닐 보양'), '천막 보양');
+    assert.equal(curing.toggleProtectionText('천막 보양', '천막 보양'), '');
+    assert.equal(curing.toggleWateringValue('', '1일 3회 살수'), '1일 3회 살수');
+    assert.equal(curing.toggleWateringValue('1일 3회 살수', '1일 3회 살수'), '');
     assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '천막 보양'), true);
     assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '양생포'), false);
   });

@@ -9,7 +9,7 @@ import { askConfirm } from './ConfirmDialog';
 import { logEvent } from '@/lib/event-log';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
-import { appendProtectionText, canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeatherSummary } from '@/lib/curing-guide';
+import { canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeatherSummary, toggleProtectionText, toggleWateringValue } from '@/lib/curing-guide';
 import { MobileCuringNotice } from './WeatherCuringHelper';
 
 const memberOptions = ['슬라브', '벽체', '기둥/보', '기초(MAT)', '계단/기타'];
@@ -122,8 +122,8 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
   };
 
   const applyMobileChip = (chip: CuringSuggestion): void => {
-    if (chip.field === 'watering') set({ curing_watering: chip.value });
-    else set({ curing_protection: appendProtectionText(draft.curing_protection, chip.value) });
+    if (chip.field === 'watering') set({ curing_watering: toggleWateringValue(draft.curing_watering, chip.value) });
+    else set({ curing_protection: toggleProtectionText(draft.curing_protection, chip.value) });
   };
 
   return (

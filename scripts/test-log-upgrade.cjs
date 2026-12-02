@@ -763,6 +763,13 @@ function uiHarness(file, name, props, extra = {}) {
     after=find(h.render(),'LogWeatherHelperBar');
     assert.equal(after.props.protection,'보온양생 (열풍기), 천막 보양');
     assert.equal(after.props.watering,'1일 3회 살수');
+    // 같은 칩을 한 번 더 누르면 해당 항목만 취소된다.
+    after.props.onApplyChip({label:'보온양생 (열풍기)',field:'protection',value:'보온양생 (열풍기)'});
+    after=find(h.render(),'LogWeatherHelperBar');
+    after.props.onApplyChip({label:'1일 3회 살수',field:'watering',value:'1일 3회 살수'});
+    after=find(h.render(),'LogWeatherHelperBar');
+    assert.equal(after.props.protection,'천막 보양');
+    assert.equal(after.props.watering,'');
     const ro=uiHarness('components/RecordTable.tsx','RecordTable',{logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,readOnly:true,todayWeather});
     assert.equal(find(ro.render(),'LogWeatherHelperBar'),null);
   });
