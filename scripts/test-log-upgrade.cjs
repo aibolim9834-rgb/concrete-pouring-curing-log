@@ -257,6 +257,21 @@ function uiHarness(file, name, props, extra = {}) {
     const h=appHarness(null);const tree=h.render('photos');find(tree,'SitePhotos').props.onWorkPending(true);find(tree,'Header').props.onOpenHome();assert.equal(h.navigation.length,0);
     find(tree,'SitePhotos').props.onWorkPending(false);find(tree,'Header').props.onOpenHome();assert.equal(h.navigation[0],'/?site='+site.id);
   });
+  await check('initial photo list loading does not block tab navigation',async()=>{
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0,resolveList;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(fn){bucket.effects.push(fn);}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise(yes=>{resolveList=yes;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    let pending=null;
+    const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending:value=>{pending=value;}});};
+    render();bucket.effects[0]();
+    render();bucket.effects[bucket.effects.length-1]();
+    assert.equal(pending,false);
+    resolveList([]);await new Promise(setImmediate);
+    render();bucket.effects[bucket.effects.length-1]();
+    assert.equal(pending,false);
+  });
   await check('individual photo edits report pending through save and refresh, retaining failures',async()=>{
     let bucket,cursor=0,refCursor=0,resolveSave,rejectSave,resolveRefresh;
     const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;const current=bucket;return [current.states[i],v=>{current.states[i]=typeof v==='function'?v(current.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(fn){bucket.effects.push(fn);}};
