@@ -76,23 +76,21 @@ export const LogWeatherHelperBar: React.FC<LogWeatherHelperBarProps> = ({
 
   return (
     <div className={`log-weather-helper${guide ? ` is-${guide.kind}` : ''}`} role="region" aria-label="날씨 자동 채우기 및 양생 안내">
-      <div className="log-weather-helper-row">
-        <button
-          type="button"
-          className="ui-button ui-primary log-weather-fill-btn"
-          disabled={!fillable}
-          onClick={onFillWeather}
-        >
-          {summary ? `오늘 날씨 채우기 (${summary})` : '오늘 날씨 채우기'}
-        </button>
-        <span className="log-weather-helper-hint">{hint}</span>
-      </div>
-      {guide && (
-        <div className="log-curing-guide-row" role="status">
-          <div className="log-curing-guide-text">
+      <button
+        type="button"
+        className="ui-button ui-primary log-weather-fill-btn"
+        disabled={!fillable}
+        title={hint}
+        onClick={onFillWeather}
+      >
+        {summary ? `오늘 날씨 채우기 (${summary})` : '오늘 날씨 채우기'}
+      </button>
+      {guide ? (
+        <>
+          <div className="log-curing-guide-text" role="status">
             <span className={`log-curing-badge is-${guide.kind}`}>{guide.badge}</span>
             <span>{guide.message}</span>
-            <span className="log-curing-ref">(KCS 참고 기준)</span>
+            <span className="log-curing-ref">(KCS 참고)</span>
           </div>
           <div className="log-curing-chips" aria-label="권장 양생 빠른 입력">
             <span className="log-curing-chips-label">빠른 입력:</span>
@@ -111,7 +109,9 @@ export const LogWeatherHelperBar: React.FC<LogWeatherHelperBarProps> = ({
               );
             })}
           </div>
-        </div>
+        </>
+      ) : (
+        <span className="log-weather-helper-hint">{hint}</span>
       )}
     </div>
   );
