@@ -290,10 +290,10 @@
   .concrete-app .record-log-table thead .log-sort-button { min-block-size: 24px; padding: 1px 2px; }
   .concrete-app .record-log-table thead .log-sort-icon { font-size: 10px; }
 
-  /* 타설현황: site name beside the title, unified 1-row controls + selection toolbar on wide PC, notice pill beside heading actions. */
-  .concrete-app .progress-page .progress-heading { margin-block-end: 4px; }
-  .concrete-app .progress-page .progress-site-name { font-size: 12px; }
-  .concrete-app .progress-page .progress-status-notice { display: inline-flex; align-items: center; max-inline-size: 360px; padding: 3px 10px; border: 1px solid #BDD6E4; border-radius: 999px; background: var(--b-info-soft); color: var(--b-info); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 타설현황: unified 1-row controls + selection toolbar on wide PC, notice pill beside heading actions. */
+  .concrete-app .progress-page .progress-heading { margin-block-end: 8px; }
+  .concrete-app .progress-page .progress-heading-actions { gap: 6px; }
+  .concrete-app .progress-page .progress-status-notice { display: inline-flex; align-items: center; max-inline-size: 360px; margin-inline-end: 2px; padding: 3px 10px; border: 1px solid #BDD6E4; border-radius: 999px; background: var(--b-info-soft); color: var(--b-info); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .concrete-app .progress-page .progress-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border-block-start: 1px solid var(--b-line); padding-block: 4px; max-inline-size: 100%; }
   .concrete-app .progress-page .progress-controls { flex: 0 1 auto; margin-block-end: 0; gap: 8px 10px; }
   .concrete-app .progress-page .progress-controls :is(input, select) { min-height: 30px; min-block-size: 30px; padding-block: 2px; }

@@ -236,9 +236,9 @@ body {
 .app-header-site-row { margin-top: .375rem; }
 .app-header-site-row select { max-width: 100%; flex: 1 1 12rem; width: 15rem; min-width: 0; }
 .progress-page { color: #cbd5e1; font-size: .75rem; line-height: 1.125rem; }
-.progress-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
-.progress-heading h2 { margin: .25rem 0; }
-.progress-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.progress-heading { display: flex; align-items: safe center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-block-end: 1rem; }
+.progress-heading h2 { margin: 0; flex: none; white-space: nowrap; }
+.progress-actions { display: flex; align-items: safe center; flex-wrap: wrap; gap: .5rem; }
 .progress-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
 .progress-page label { display: flex; flex-direction: column; gap: .375rem; font-size: .75rem; line-height: 1.125rem; font-weight: 500; }
 .progress-controls label { flex-direction: row; align-items: center; flex-wrap: wrap; }
@@ -412,10 +412,10 @@ body {
 
 /* Selection tools share the header space; the table keeps the full page width. */
 .progress-page .progress-heading { margin-block-end: 8px; }
-.progress-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.progress-title-row { display: flex; flex: 1 1 auto; min-inline-size: 0; flex-wrap: wrap; align-items: safe center; gap: 6px 12px; }
 /* Where the 타설일 rule sits: beside the page title, inside the fixed toolbar block, so it stays in view while entering dates. */
-.concrete-app .progress-page .progress-floor-note { margin: 0; border: 1px solid #E8C766; border-radius: 5px; padding: 3px 10px; background: #FFF6DA; color: #6B4E00; font-weight: 600; font-size: 13px; line-height: 20px; }
-.progress-page .progress-heading-actions { align-items: start; max-inline-size: 100%; }
+.concrete-app .progress-page .progress-floor-note { margin: 0; border: 1px solid #E8C766; border-radius: 5px; padding: 4px 10px; background: #FFF6DA; color: #6B4E00; font-weight: 600; font-size: 13px; line-height: 20px; }
+.progress-page .progress-heading-actions { align-items: safe center; max-inline-size: 100%; }
 .progress-page .progress-error .ui-button { margin-block-start: 8px; }
 .progress-page .progress-toolbar-divider { display: none; }
 .progress-page .progress-controls { gap: 12px; margin-block-end: 8px; min-inline-size: 0; max-inline-size: 100%; }
