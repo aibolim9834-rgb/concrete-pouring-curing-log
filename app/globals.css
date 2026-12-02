@@ -366,13 +366,18 @@ body {
 .progress-page .progress-comparison-wrap::-webkit-scrollbar { display:none; }
 .progress-page .progress-comparison-table {
   --progress-stage-width:72px;
-  --progress-date-width:96px;
-  --progress-gap-width:72px;
-  --progress-edit-width:176px;
+  --progress-floor-width:60px;
+  --progress-date-width:90px;
+  --progress-gap-width:68px;
+  --progress-edit-width:170px;
   --progress-table-width:calc(var(--progress-stage-width) + var(--progress-building-count,1) * (2 * var(--progress-date-width) + var(--progress-gap-width)) + var(--progress-editor-count,0) * (var(--progress-edit-width) - var(--progress-date-width)) + var(--progress-extra-width,0px));
   width:var(--progress-table-width); min-width:var(--progress-table-width);
 }
+.progress-page .progress-elevation-table {
+  --progress-table-width:calc(var(--progress-building-count,1) * (var(--progress-floor-width) + 2 * var(--progress-date-width) + var(--progress-gap-width)) + var(--progress-editor-count,0) * (var(--progress-edit-width) - var(--progress-date-width)) + var(--progress-extra-width,0px));
+}
 .progress-comparison-table .comparison-stage-col { width:var(--progress-stage-width); }
+.progress-comparison-table .comparison-floor-col { width:var(--progress-floor-width); }
 .progress-comparison-table .comparison-date-col { width:var(--progress-date-width); }
 .progress-comparison-table .comparison-date-col.is-editing { width:var(--progress-edit-width); }
 .progress-comparison-table .comparison-gap-col { width:var(--progress-gap-width); }
@@ -418,91 +423,43 @@ body {
 .progress-page .progress-selection-extra { margin-block-end: 12px; }
 .progress-page .progress-selection-tools > fieldset { display: grid; gap: 8px; min-inline-size: 0; max-inline-size: 100%; }
 
-/* Option 3: independent building cards in a responsive grid (no hatched "해당 없음" cells). */
-.progress-page .progress-blocks-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr));
-  gap: 12px;
-  align-items: start;
-}
-.progress-page .progress-block-card {
-  border: 1px solid var(--progress-line);
-  border-radius: 8px;
-  background: var(--progress-surface);
-  min-inline-size: 0;
-  scroll-margin-block-start: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px) + 12px);
-}
-.progress-page .progress-block-card.is-active {
-  border-color: var(--progress-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--progress-accent) 22%, transparent);
-}
-.progress-page .progress-block-header {
-  position: sticky;
-  top: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px));
-  z-index: 6;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 8px;
-  padding: 6px 10px;
-  background: var(--b-head, #E8EDE9);
-  border-block-end: 1px solid var(--progress-line);
-  border-radius: 7px 7px 0 0;
-  cursor: pointer;
-}
-.progress-page .progress-block-header strong {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--progress-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-inline-size: 100%;
-}
-.progress-page .progress-block-header small {
-  font-size: 11px;
-  color: var(--progress-muted);
-  white-space: nowrap;
-}
-.progress-page .progress-block-table-wrap {
-  overflow-x: auto;
-  border-radius: 0 0 7px 7px;
-}
-.progress-page .progress-block-table {
-  --progress-stage-width: 62px;
-  --progress-date-width: 84px;
-  --progress-gap-width: 58px;
-  --progress-edit-width: 148px;
-  width: 100%;
-  min-width: calc(var(--progress-stage-width) + 2 * var(--progress-date-width) + var(--progress-gap-width) + var(--progress-extra-width, 0px));
-}
-.progress-page .progress-block-table.has-inline-edit {
-  min-width: calc(var(--progress-stage-width) + var(--progress-date-width) + var(--progress-edit-width) + var(--progress-gap-width) + var(--progress-extra-width, 0px));
-}
-.progress-page .progress-block-table thead th {
-  position: static;
-  background: var(--b-soft, #F1F1F1);
-  color: var(--progress-muted);
-  font-size: 12px;
-  line-height: 20px;
-  padding: 3px 4px;
-  font-weight: 600;
-  border-block-start: 0;
-}
-.progress-page .progress-block-table tbody th {
+/* Option 1: 1F-anchored elevation table — each building owns its floor column; shorter buildings show clean sky above roof. */
+.progress-page .progress-elevation-table tbody th.progress-floor-cell {
   position: static;
   min-width: 0;
   max-width: none;
-  width: var(--progress-stage-width);
+  width: var(--progress-floor-width, 60px);
   padding: 3px 4px;
+  background: var(--b-soft, #F1F1F1);
+  font-weight: 700;
   white-space: nowrap;
 }
-.progress-page .progress-block-table :is(th, td):first-child { border-inline-start: 0; }
-.progress-page .progress-block-table :is(th, td):last-child { border-inline-end: 0; }
-.progress-page .progress-block-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
-@media(max-width:760px) {
-  .progress-page .progress-block-header { position: static; }
+.progress-page .progress-elevation-table tbody th.progress-floor-cell.is-roof {
+  background: #E8F1EB;
+  color: var(--b-action, #007723);
+}
+.progress-page .progress-elevation-table tbody td.progress-sky {
+  background: linear-gradient(180deg, #F6F8F6 0%, #FBFCFB 100%);
+  border-block-end: 2px solid var(--b-control, #7A8A7D);
+  vertical-align: bottom;
+  padding: 8px 6px;
+}
+.progress-page .progress-elevation-table .progress-sky-label {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--progress-line);
+  color: var(--progress-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.progress-page .progress-elevation-table tbody td.progress-earth {
+  background: #F7F8F7;
+}
+.progress-page .progress-elevation-table tbody tr.is-ground-row > :is(th, td):not(.progress-sky):not(.progress-earth) {
+  border-block-start: 2px solid var(--b-control, #7A8A7D);
 }
 /* 틀 고정: the heading, controls, selection tools and 동 이동 stay under the app header while the table scrolls.
    Phones, and a block taller than half the window (an open 구역 내역), scroll normally instead. */
@@ -540,7 +497,7 @@ body {
 .progress-page .progress-float-grid { display: grid; inline-size: max-content; text-align: center; font-variant-numeric: tabular-nums; }
 .progress-page .progress-float-grid > div { box-sizing: border-box; border-block-end: 1px solid var(--progress-line); border-inline-end: 1px solid var(--progress-line); padding: 5px 3px; white-space: nowrap; overflow: hidden; background: var(--b-soft, #202c3f); color: var(--progress-muted); font-size: 12px; line-height: 18px; }
 .progress-page .progress-float-grid > .progress-float-stage { grid-row: span 2; position: sticky; left: 0; z-index: 1; display: grid; place-items: center; font-weight: 700; color: var(--progress-text); background: var(--b-head, #020617); }
-.progress-page .progress-float-grid > .progress-float-building { grid-column: span 3; display: grid; align-content: center; font-weight: 700; color: var(--progress-text); background: var(--b-head, #020617); border-inline-end: 2px solid var(--b-control, #52627a); font-size: 12px; }
+.progress-page .progress-float-grid > .progress-float-building { grid-column: span 4; display: grid; align-content: center; font-weight: 700; color: var(--progress-text); background: var(--b-head, #020617); border-inline-end: 2px solid var(--b-control, #52627a); font-size: 12px; }
 .progress-page .progress-float-building small { font-weight: 400; color: var(--progress-muted); font-size: 12px; }
 .progress-page .progress-float-grid > .progress-float-end { border-inline-end: 2px solid var(--b-control, #52627a); }
 /* Desktop and tablet keep the bar on one line; the color strip scrolls sideways when it does not fit. */

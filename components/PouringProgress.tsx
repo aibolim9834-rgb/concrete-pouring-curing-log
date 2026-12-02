@@ -8,7 +8,7 @@ import { askConfirm } from './ConfirmDialog';
 import { ProgressPrint } from './ProgressPrint';
 import { ProgressStructure } from './ProgressStructure';
 import { ExportMenu } from './ExportMenu';
-import { NavBuilding, ProgressBuildingNav } from './ProgressBuildingNav';
+import { NavBuilding, ProgressBuildingNav, ProgressFloatingHeader } from './ProgressBuildingNav';
 import { inlineDateRecord } from '@/lib/inline-date';
 import { applyMonthColor, clearProgressColor, fillMonthColors, progressColor, recentProgressColors, setProgressColor } from '@/lib/progress-color';
 import { clsx } from 'clsx';
@@ -436,6 +436,30 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }
 
   const navBuildings: NavBuilding[] = visible.map(b => { const done = completedStages(b, basis); return { id: b.id, label: buildingLabel(b.name), summary: `최고 ${done[0]?.name || '미타설'} · ${done.length}/${b.stages.length}단계 완료` }; });
+  // Option 1: 1F-anchored elevation alignment — each building stacks its own stages upward (roof/penthouse directly on top) and basement downward, leaving clean sky above shorter buildings.
+  const elevationData = visible.map(b => {
+    const sorted = [...b.stages].sort((a, c) => c.order - a.order || a.id.localeCompare(c.id));
+    return { b, above: sorted.filter(s => s.order >= 1), below: sorted.filter(s => s.order < 1) };
+  });
+  const maxAbove = elevationData.reduce((m, e) => Math.max(m, e.above.length), 0);
+  const maxBelow = elevationData.reduce((m, e) => Math.max(m, e.below.length), 0);
+  const totalElevationRows = maxAbove + maxBelow;
+  const elevationSlots = elevationData.map(({ b, above, below }) => {
+    const topPad = maxAbove - above.length;
+    const bottomPad = maxBelow - below.length;
+    return {
+      b,
+      topPad,
+      bottomPad,
+      topStageName: (above[0] || below[0])?.name || '',
+      rows: [
+        ...Array<null>(topPad).fill(null),
+        ...above,
+        ...below,
+        ...Array<null>(bottomPad).fill(null),
+      ],
+    };
+  });
   const statusMessage = saving ? '저장 중…' : notice;
   return <section className="progress-page" aria-label="타설현황">
     {/* Everything above the table stays in view while the table scrolls ("틀 고정"). */}
@@ -462,67 +486,67 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     </div>
     <div className="progress-extra-row">
     {/* The 동·층 관리 panel switches to the building picked here; the cell selection stays as it is. */}
-    <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings} activeId={buildingId} onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
+    <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings} onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
     </div>
+    <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={navBuildings}/>
     <ProgressPrint buildings={visible} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
-      <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·옥상·옥탑을 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-blocks-grid" role="region" aria-label="동별 타설현황 블록 목록">
-        {visible.map(b => {
-          const done = completedStages(b, basis);
-          const stages = [...b.stages].sort((a, c) => c.order - a.order || a.id.localeCompare(c.id));
-          const extraW = actualExtraWidth(b);
-          const isEditingThis = inlineEdit?.bid === b.id;
-          return <article key={b.id} data-building-id={b.id} className={cn('progress-block-card', buildingId === b.id && 'is-active')}>
-            <header className="progress-block-header" onClick={() => { if (b.id !== buildingId) { setBuildingId(b.id); setStageId(''); } }}>
-              <strong title={buildingLabel(b.name)}>{buildingLabel(b.name)}</strong>
-              <small>최고 {done[0]?.name || '미타설'} · {done.length}/{b.stages.length}단계 완료</small>
-            </header>
-            <div className="progress-block-table-wrap">
-              <table className={cn('progress-table progress-comparison-table progress-block-table', isEditingThis && 'has-inline-edit')} style={{ '--progress-extra-width': `${extraW}px` } as React.CSSProperties}>
-                <caption>{site.name} {buildingLabel(b.name)} 타설현황 · {shortDate(basis)} 기준</caption>
-                <colgroup>
-                  <col className="comparison-stage-col"/>
-                  <col className={cn('comparison-date-col', isEditingThis && inlineEdit?.field === 'planned' && 'is-editing')}/>
-                  <col className={cn('comparison-date-col', isEditingThis && inlineEdit?.field === 'actual' && 'is-editing')} style={extraW ? { width: `calc(var(${isEditingThis && inlineEdit?.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${extraW}px)` } : undefined}/>
-                  <col className="comparison-gap-col"/>
-                </colgroup>
-                <thead>
-                  <tr><th scope="col">층</th><th scope="col">예정일</th><th scope="col">타설일</th><th scope="col">차이</th></tr>
-                </thead>
-                <tbody>{stages.map(stage => {
-                  const record = b.records[stage.id], recordKey = `${b.id}:${stage.id}`, background = progressColor(record);
-                  const variance = difference(record?.plannedDate || '', record?.date || '');
-                  return <tr key={stage.id}><th scope="row">{stage.name}</th>{(['planned','actual'] as const).map(field => {
-                    const key = `${recordKey}:${field}`, fieldName = field === 'planned' ? '예정일' : '타설일';
-                    const value = (field === 'planned' ? record?.plannedDate : record?.date) || '', label = field === 'actual' && record?.dates ? pourDatesLabel(record) : value ? shortDate(value,'.') : '';
-                    return <td key={field} data-date-field={field}>{inlineEdit?.key === key ? renderInlineDate() : <button
-                      ref={node => { if (node) cellNodes.current.set(key,node); else cellNodes.current.delete(key); }}
-                      disabled={saving || stale} title={(field === 'actual' ? '타설일(층 바닥 기준)' : fieldName)+' · 더블클릭, Enter 또는 숫자 입력으로 직접 수정'}
-                      onDoubleClick={() => beginInline(b.id,stage.id,field)}
-                      onKeyDown={e => {
-                        const composing = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
-                        if ((e.key === 'Enter' || e.key === 'F2') && !composing) { e.preventDefault(); beginInline(b.id,stage.id,field); }
-                        // A digit starts the date right away; a cell holding several 타설일 keeps Enter/F2, which edits the whole list.
-                        else if (/^[0-9]$/.test(e.key) && !composing && !e.ctrlKey && !e.metaKey && !e.altKey && !(field === 'actual' && record?.dates)) { e.preventDefault(); beginInline(b.id,stage.id,field,false,e.key); }
-                        else moveCell(e,b.id,stage.id,field);
-                      }}
-                      className={cn('progress-cell',selected.includes(recordKey) && 'is-selected')}
-                      style={background ? { background, '--progress-cell-background': background, '--progress-cell-ink': ink(background) } as React.CSSProperties : undefined}
-                      onClick={() => selectCell(b.id,stage.id)} aria-pressed={selected.includes(recordKey)}
-                      aria-label={`${buildingLabel(b.name)} ${stage.name} ${fieldName} ${label || '미입력'}`}>
-                      <span className="progress-cell-date">{label || '—'}</span>{field === 'actual' && !!record?.entries?.length && <span className="progress-cell-detail progress-entry-count">{record.entries.length}구역</span>}
-                    </button>}{field === 'actual' && !inlineEdit && !readOnly && record?.date && selected.length === 1 && selected[0] === recordKey && <button type="button" className="progress-cell-add" disabled={saving || stale}
-                      aria-label={`${buildingLabel(b.name)} ${stage.name} 타설일 추가`} title="타설일 추가" onClick={() => beginInline(b.id,stage.id,'actual',true)}>+</button>}</td>;
-                  })}<td className="comparison-gap" data-variance={variance === null ? 'missing' : variance}>
-                    <span className={cn(variance !== null && variance > 0 && 'is-late',variance !== null && variance < 0 && 'is-early')} title="타설일 − 예정일 · 두 날짜가 있어야 계산됩니다.">{!record?.date && !record?.plannedDate ? '—' : gap(variance)}</span>
-                  </td></tr>;
-                })}</tbody>
-              </table>
-            </div>
-          </article>;
-        })}
-      </div>}
+      <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·옥상·옥탑을 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
+        <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': inlineEdit ? 1 : 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
+          <caption>{site.name} 타설현황 · {shortDate(basis)} 기준 · 동별 입면 정렬(층·예정일·타설일·차이)</caption>
+          {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}
+          <thead>
+            <tr>{visible.map(b => { const done = completedStages(b, basis); return <th scope="colgroup" colSpan={4} key={b.id} className="comparison-building-header"><span>{buildingLabel(b.name)}</span><small>최고 {done[0]?.name || '미타설'} · {done.length}/{b.stages.length}단계 완료</small></th>; })}</tr>
+            <tr>{visible.map(b => <React.Fragment key={b.id}><th scope="col">층</th><th scope="col">예정일</th><th scope="col">타설일</th><th scope="col" className="comparison-group-end">차이</th></React.Fragment>)}</tr>
+          </thead>
+          <tbody>{Array.from({ length: totalElevationRows }, (_, rowIdx) => {
+            const isGroundLine = maxAbove > 0 && maxBelow > 0 && rowIdx === maxAbove;
+            return <tr key={rowIdx} className={isGroundLine ? 'is-ground-row' : undefined}>{elevationSlots.map(({ b, topPad, bottomPad, topStageName, rows: slotRows }) => {
+              if (rowIdx < topPad) {
+                if (rowIdx !== 0) return null;
+                return <td key={b.id} colSpan={4} rowSpan={topPad} className="progress-sky comparison-group-end">{topStageName ? <span className="progress-sky-label">{buildingLabel(b.name)} 최고 {topStageName}</span> : null}</td>;
+              }
+              if (bottomPad > 0 && rowIdx >= totalElevationRows - bottomPad) {
+                if (rowIdx !== totalElevationRows - bottomPad) return null;
+                return <td key={b.id} colSpan={4} rowSpan={bottomPad} className="progress-earth comparison-group-end"/>;
+              }
+              const stage = slotRows[rowIdx];
+              if (!stage) return null;
+              const record = b.records[stage.id], recordKey = `${b.id}:${stage.id}`, background = progressColor(record);
+              const variance = difference(record?.plannedDate || '', record?.date || '');
+              const isRoof = stage.id === 'roof' || stage.id === 'penthouse';
+              return <React.Fragment key={b.id}>
+                <th scope="row" className={cn('progress-floor-cell', isRoof && 'is-roof')}>{stage.name}</th>
+                {(['planned','actual'] as const).map(field => {
+                  const key = `${recordKey}:${field}`, fieldName = field === 'planned' ? '예정일' : '타설일';
+                  const value = (field === 'planned' ? record?.plannedDate : record?.date) || '', label = field === 'actual' && record?.dates ? pourDatesLabel(record) : value ? shortDate(value,'.') : '';
+                  return <td key={field} data-date-field={field}>{inlineEdit?.key === key ? renderInlineDate() : <button
+                    ref={node => { if (node) cellNodes.current.set(key,node); else cellNodes.current.delete(key); }}
+                    disabled={saving || stale} title={(field === 'actual' ? '타설일(층 바닥 기준)' : fieldName)+' · 더블클릭, Enter 또는 숫자 입력으로 직접 수정'}
+                    onDoubleClick={() => beginInline(b.id,stage.id,field)}
+                    onKeyDown={e => {
+                      const composing = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+                      if ((e.key === 'Enter' || e.key === 'F2') && !composing) { e.preventDefault(); beginInline(b.id,stage.id,field); }
+                      // A digit starts the date right away; a cell holding several 타설일 keeps Enter/F2, which edits the whole list.
+                      else if (/^[0-9]$/.test(e.key) && !composing && !e.ctrlKey && !e.metaKey && !e.altKey && !(field === 'actual' && record?.dates)) { e.preventDefault(); beginInline(b.id,stage.id,field,false,e.key); }
+                      else moveCell(e,b.id,stage.id,field);
+                    }}
+                    className={cn('progress-cell',selected.includes(recordKey) && 'is-selected')}
+                    style={background ? { background, '--progress-cell-background': background, '--progress-cell-ink': ink(background) } as React.CSSProperties : undefined}
+                    onClick={() => selectCell(b.id,stage.id)} aria-pressed={selected.includes(recordKey)}
+                    aria-label={`${buildingLabel(b.name)} ${stage.name} ${fieldName} ${label || '미입력'}`}>
+                    <span className="progress-cell-date">{label || '—'}</span>{field === 'actual' && !!record?.entries?.length && <span className="progress-cell-detail progress-entry-count">{record.entries.length}구역</span>}
+                  </button>}{field === 'actual' && !inlineEdit && !readOnly && record?.date && selected.length === 1 && selected[0] === recordKey && <button type="button" className="progress-cell-add" disabled={saving || stale}
+                    aria-label={`${buildingLabel(b.name)} ${stage.name} 타설일 추가`} title="타설일 추가" onClick={() => beginInline(b.id,stage.id,'actual',true)}>+</button>}</td>;
+                })}
+                <td className="comparison-gap comparison-group-end" data-variance={variance === null ? 'missing' : variance}>
+                  <span className={cn(variance !== null && variance > 0 && 'is-late',variance !== null && variance < 0 && 'is-early')} title="타설일 − 예정일 · 두 날짜가 있어야 계산됩니다.">{!record?.date && !record?.plannedDate ? '—' : gap(variance)}</span>
+                </td>
+              </React.Fragment>;
+            })}</tr>;
+          })}</tbody>
+        </table></div>}
       <p className="sr-only">예정일·타설일은 더블클릭, Enter 또는 숫자 입력으로 수정하고, 올바른 날짜 입력 완료 후 자동 저장됩니다. 차이는 타설일에서 예정일을 뺀 일수입니다. 완료 단계는 기준일 기준이며 전체 공정률이 아닙니다.</p></div>
       {panel && <ProgressStructure document={document} buildingId={buildingId} stageId={stageId}
         disabled={saving || !snapshot || stale || readOnly || !!inlineEdit} adding={addingBuilding} onAdding={setAddingBuilding}
