@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { SiteWarnings } from './kma-warning';
 import type { TodayWeather } from './kma-weather';
+import type { DayWeather } from './kma-asos';
 
 export interface TodayWeatherState {
   grid: string;
@@ -91,4 +92,31 @@ export function useWeatherWarnings(code?: string): WeatherWarningsState {
   }, [code]);
 
   return state.code === code ? state : { code: code ?? '', data: null, error: '' };
+}
+
+const dayWeatherCache = new Map<string, DayWeather>();
+
+// 선택한 날짜의 날씨(과거 ASOS 실측 또는 오늘~모레 단기예보)를 조회하고 브라우저 세션 동안 캐시한다.
+export async function fetchSiteDayWeather(
+  nx: number,
+  ny: number,
+  date: string,
+  todayWeather: TodayWeather | null,
+): Promise<DayWeather> {
+  if (todayWeather && date === todayWeather.date && (todayWeather.min !== null || todayWeather.max !== null || todayWeather.condition !== null)) {
+    return { date, min: todayWeather.min, max: todayWeather.max, condition: todayWeather.condition, source: 'forecast', station: '' };
+  }
+  const cacheKey = `${nx},${ny}:${date}`;
+  const cached = dayWeatherCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const response = await fetch(`/api/weather-day?nx=${nx}&ny=${ny}&date=${encodeURIComponent(date)}`);
+    const body = await response.json().catch(() => ({ error: '해당 날짜 날씨를 불러오지 못했습니다.' }));
+    if (!response.ok) throw new Error(body.error || '해당 날짜 날씨를 불러오지 못했습니다.');
+    const result = body as DayWeather;
+    dayWeatherCache.set(cacheKey, result);
+    return result;
+  } catch (e) {
+    throw new Error(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '해당 날짜 날씨를 불러오지 못했습니다. 연결을 확인해주세요.');
+  }
 }

@@ -11,7 +11,7 @@ function load(file, extras = {}, globals = {}) {
   vm.runInNewContext(code, { module, exports: module.exports, require(id) { if (id in extras) return extras[id]; throw new Error(`Unexpected dependency ${id}`); }, Error, ...globals });
   return module.exports;
 }
-const area = load('lib/kma-area.ts'), weather = load('lib/kma-weather.ts'), curing = load('lib/curing-guide.ts'), data = (() => {
+const area = load('lib/kma-area.ts'), weather = load('lib/kma-weather.ts'), asos = load('lib/kma-asos.ts'), curing = load('lib/curing-guide.ts'), data = (() => {
   const strip = { './pouring-progress': { validDate: v => /^\d{4}-\d{2}-\d{2}$/.test(v) }, './remicon': { remiconTrucks: () => 0 }, './daily-report': { validateReportOptions() {} } };
   return load('lib/log-data.ts', strip);
 })();
@@ -263,6 +263,64 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(curing.toggleWateringValue('1일 3회 살수', '1일 3회 살수'), '');
     assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '천막 보양'), true);
     assert.equal(curing.hasProtectionItem('비닐 보양, 천막 보양', '양생포'), false);
+  });
+
+  await check('ASOS station lookup, daily condition parsing, and /api/weather-day routing work for past and future dates', async () => {
+    assert.equal(asos.nearestAsosStations(59, 125, 1)[0].id, 108);
+    assert.equal(asos.nearestAsosStations(103, 93, 1)[0].id, 138);
+    assert.equal(asos.nearestAsosStations(57, 132, 1)[0].id, 99);
+    assert.equal(asos.dayOffsetFrom('2026-11-15', '2026-12-02'), -17);
+    assert.equal(asos.dayOffsetFrom('2026-12-04', '2026-12-02'), 2);
+    assert.equal(asos.dayOffsetFrom('2026-02-30', '2026-12-02'), null);
+    assert.equal(asos.asosCondition({ ddMefs: '1.2', sumRn: '2.0', avgTca: '8.0' }), '눈');
+    assert.equal(asos.asosCondition({ sumRn: '0.5', avgTca: '2.0' }), '비');
+    assert.equal(asos.asosCondition({ sumRn: '', avgTca: '6.0' }), '흐림');
+    assert.equal(asos.asosCondition({ sumRn: '', avgTca: '2.0' }), '맑음');
+    same(asos.parseAsosDaily([{ stnNm: '서울', tm: '2026-11-15', minTa: '8.8', maxTa: '17.1', avgTca: '2.0' }], '2026-11-15'), {
+      date: '2026-11-15', min: 8.8, max: 17.1, condition: '맑음', source: 'asos', station: '서울',
+    });
+
+    const dayNow = KST('2026-12-02T10:00:00');
+    const calls = [];
+    const RealDate = Date;
+    class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [dayNow])); } static now() { return dayNow; } }
+    const dayMod = load('app/api/weather-day/route.ts', {
+      '@/lib/kma-asos': asos,
+      '@/lib/kma-weather': load('lib/kma-weather.ts', {}, { Date: FixedDate }),
+    }, {
+      Date: FixedDate, URL, URLSearchParams, Promise, process: { env: { KMA_SERVICE_KEY: 'test-key' } },
+      AbortSignal: { timeout: () => undefined },
+      Response: { json: (body, init) => ({ body, status: init?.status ?? 200, headers: init?.headers }) },
+      fetch: async (url, init) => {
+        const parsed = new URL(url);
+        calls.push({ url: parsed, init });
+        if (parsed.pathname.includes('AsosDalyInfoService')) {
+          if (parsed.searchParams.get('stnIds') === '108') {
+            return { ok: true, status: 200, text: async () => ok([{ stnNm: '서울', tm: '2026-11-15', minTa: '8.8', maxTa: '17.1', avgTca: '2.0' }]).text };
+          }
+          return { ok: true, status: 200, text: async () => ok([]).text };
+        }
+        return {
+          ok: true, status: 200,
+          text: async () => ok([
+            { category: 'TMN', fcstDate: '20261203', fcstValue: '-1' },
+            { category: 'TMX', fcstDate: '20261203', fcstValue: '7' },
+            { category: 'SKY', fcstDate: '20261203', fcstTime: '1200', fcstValue: '4' },
+          ]).text,
+        };
+      },
+    });
+    const pastRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-11-15' });
+    assert.equal(pastRes.status, 200);
+    same(pastRes.body, { date: '2026-11-15', min: 8.8, max: 17.1, condition: '맑음', source: 'asos', station: '서울' });
+    assert.equal(calls[0].init.next.revalidate, 86400);
+
+    const tomorrowRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-12-03' });
+    assert.equal(tomorrowRes.status, 200);
+    same(tomorrowRes.body, { date: '2026-12-03', min: -1, max: 7, condition: '흐림', source: 'forecast', station: '' });
+
+    const farRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-12-05' });
+    assert.equal(farRes.status, 400);
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
 import { newLog, filterLogs, LogFilters, LogSort, LogSortKey, volumeText } from '@/lib/log-data';
 import { remiconTrucks } from '@/lib/remicon';
-import { shortDateDay } from '@/lib/date-only';
+import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
 import { MobileLogSheet } from './MobileLogSheet';
 import { ShortDateInput } from './ShortDateInput';
@@ -16,6 +16,7 @@ import { normalizeStrength } from '@/lib/strength';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
 import { canFillTodayWeather, CuringSuggestion, toggleProtectionText, toggleWateringValue } from '@/lib/curing-guide';
+import { fetchSiteDayWeather } from '@/lib/use-site-weather';
 import { LogWeatherHelperBar } from './WeatherCuringHelper';
 import { 
   Search, 
@@ -112,6 +113,44 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const [sheetLog, setSheetLog] = useState<PouringLog | null | undefined>(undefined);
   const isPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 760px)').matches;
   const [reportOpen, setReportOpen] = useState(false);
+  const [weatherFill, setWeatherFill] = useState<{ date: string; loading: boolean; notice: string; error: string }>({ date: '', loading: false, notice: '', error: '' });
+  const activeWeatherFill = weatherFill.date === newRowData.date ? weatherFill : { date: newRowData.date, loading: false, notice: '', error: '' };
+
+  // 선택한 일자의 날씨(오늘 예보 또는 과거 ASOS 실측·내일/모레 예보)를 새 일지 행에 채운다.
+  const handleFillRowWeather = (): void => {
+    const targetDate = newRowData.date;
+    if (todayWeather && canFillTodayWeather(targetDate, todayWeather)) {
+      setNewRowData(current => ({
+        ...current,
+        min_temp: todayWeather.min ?? current.min_temp,
+        max_temp: todayWeather.max ?? current.max_temp,
+        weather: todayWeather.condition ?? current.weather,
+      }));
+      setWeatherFill({ date: targetDate, loading: false, notice: '', error: '' });
+      return;
+    }
+    const area = site?.weather_area;
+    if (!area || !validDate(targetDate)) return;
+    setWeatherFill({ date: targetDate, loading: true, notice: '', error: '' });
+    void (async () => {
+      try {
+        const result = await fetchSiteDayWeather(area.nx, area.ny, targetDate, todayWeather);
+        setNewRowData(current => current.date !== targetDate ? current : ({
+          ...current,
+          min_temp: result.min ?? current.min_temp,
+          max_temp: result.max ?? current.max_temp,
+          weather: result.condition ?? current.weather,
+        }));
+        const label = shortDate(targetDate, '.');
+        const tempPart = `${result.min !== null ? `${result.min}°` : '-'} / ${result.max !== null ? `${result.max}°` : '-'}`;
+        const condPart = result.condition ? ` · ${result.condition}` : '';
+        const src = result.source === 'asos' && result.station ? `${result.station} 관측소 실측값` : '기상청 예보';
+        setWeatherFill({ date: targetDate, loading: false, notice: `${label} ${src}(${tempPart}${condPart})을 채웠습니다.`, error: '' });
+      } catch (e) {
+        setWeatherFill({ date: targetDate, loading: false, notice: '', error: e instanceof Error ? e.message : '해당 날짜 날씨를 불러오지 못했습니다.' });
+      }
+    })();
+  };
   const workPending = pending || editingRowId !== null || sheetLog !== undefined;
   useEffect(() => {
     onWorkPending?.(workPending);
@@ -291,7 +330,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         </div>
       </div>
       {filters.from && filters.to && filters.from > filters.to && <p className="progress-error log-filter-date-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
-      {/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (PC 새 일지 입력용) */}
+      {/* 날짜별 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (PC 새 일지 입력용) */}
       {!readOnly && (
         <LogWeatherHelperBar
           site={site}
@@ -304,15 +343,10 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           todayWeather={todayWeather}
           weatherError={weatherError}
           warnings={weatherWarnings}
-          onFillWeather={() => {
-            if (!todayWeather || !canFillTodayWeather(newRowData.date, todayWeather)) return;
-            setNewRowData(current => ({
-              ...current,
-              min_temp: todayWeather.min ?? current.min_temp,
-              max_temp: todayWeather.max ?? current.max_temp,
-              weather: todayWeather.condition ?? current.weather,
-            }));
-          }}
+          fillLoading={activeWeatherFill.loading}
+          fillNotice={activeWeatherFill.notice}
+          fillError={activeWeatherFill.error}
+          onFillWeather={handleFillRowWeather}
           onApplyChip={(chip: CuringSuggestion) => {
             setNewRowData(current => (
               chip.field === 'watering'
