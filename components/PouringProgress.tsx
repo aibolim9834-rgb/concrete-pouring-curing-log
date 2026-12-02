@@ -451,7 +451,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       b,
       topPad,
       bottomPad,
-      topStageName: (above[0] || below[0])?.name || '',
       rows: [
         ...Array<null>(topPad).fill(null),
         ...above,
@@ -492,7 +491,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={navBuildings}/>
     <ProgressPrint buildings={visible} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
-      <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·옥상·옥탑을 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
+      <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
         <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': inlineEdit ? 1 : 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
           <caption>{site.name} 타설현황 · {shortDate(basis)} 기준 · 동별 입면 정렬(층·예정일·타설일·차이)</caption>
           {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}
@@ -502,10 +501,10 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
           </thead>
           <tbody>{Array.from({ length: totalElevationRows }, (_, rowIdx) => {
             const isGroundLine = maxAbove > 0 && maxBelow > 0 && rowIdx === maxAbove;
-            return <tr key={rowIdx} className={isGroundLine ? 'is-ground-row' : undefined}>{elevationSlots.map(({ b, topPad, bottomPad, topStageName, rows: slotRows }) => {
+            return <tr key={rowIdx} className={isGroundLine ? 'is-ground-row' : undefined}>{elevationSlots.map(({ b, topPad, bottomPad, rows: slotRows }) => {
               if (rowIdx < topPad) {
                 if (rowIdx !== 0) return null;
-                return <td key={b.id} colSpan={4} rowSpan={topPad} className="progress-sky comparison-group-end">{topStageName ? <span className="progress-sky-label">{buildingLabel(b.name)} 최고 {topStageName}</span> : null}</td>;
+                return <td key={b.id} colSpan={4} rowSpan={topPad} className="progress-sky comparison-group-end"/>;
               }
               if (bottomPad > 0 && rowIdx >= totalElevationRows - bottomPad) {
                 if (rowIdx !== totalElevationRows - bottomPad) return null;
@@ -515,7 +514,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
               if (!stage) return null;
               const record = b.records[stage.id], recordKey = `${b.id}:${stage.id}`, background = progressColor(record);
               const variance = difference(record?.plannedDate || '', record?.date || '');
-              const isRoof = stage.id === 'roof' || stage.id === 'penthouse';
+              const isRoof = stage.id === 'roof' || stage.id === 'penthouse' || stage.name.trim() === 'PH1' || stage.name.trim() === 'PH2';
               return <React.Fragment key={b.id}>
                 <th scope="row" className={cn('progress-floor-cell', isRoof && 'is-roof')}>{stage.name}</th>
                 {(['planned','actual'] as const).map(field => {

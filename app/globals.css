@@ -441,19 +441,7 @@ body {
 .progress-page .progress-elevation-table tbody td.progress-sky {
   background: linear-gradient(180deg, #F6F8F6 0%, #FBFCFB 100%);
   border-block-end: 2px solid var(--b-control, #7A8A7D);
-  vertical-align: bottom;
-  padding: 8px 6px;
-}
-.progress-page .progress-elevation-table .progress-sky-label {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--progress-line);
-  color: var(--progress-muted);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+  padding: 0;
 }
 .progress-page .progress-elevation-table tbody td.progress-earth {
   background: #F7F8F7;

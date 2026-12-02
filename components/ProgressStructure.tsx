@@ -46,8 +46,8 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
     inputRef.current?.focus();
   },[adding]);
   const closeForm=()=>{onAdding(false);setMode(null);setError('');};
-  // New floors usually go on top of the building, so 추가 위치 starts at the floor right below 옥상.
-  const topFloorPosition=()=>{const sorted=[...(building?.stages||[])].sort((a,b)=>b.order-a.order),roof=sorted.findIndex(s=>s.name.trim()==='옥상');return (roof>=0?sorted[roof+1]?.id:undefined)??stageId;};
+  // New floors usually go on top of the building, so 추가 위치 starts at the floor right below PH1 (legacy 옥상).
+  const topFloorPosition=()=>{const sorted=[...(building?.stages||[])].sort((a,b)=>b.order-a.order),roof=sorted.findIndex(s=>s.id==='roof'||s.name.trim()==='PH1'||s.name.trim()==='옥상');return (roof>=0?sorted[roof+1]?.id:undefined)??stageId;};
   // Cancelling a row rename puts focus back on that row's 수정 button.
   const cancelStageEdit=(id:string)=>{closeForm();requestAnimationFrame(()=>listRef.current?.querySelector<HTMLButtonElement>(`[data-stage-edit="${id}"]`)?.focus());};
   async function save(e: React.FormEvent) {

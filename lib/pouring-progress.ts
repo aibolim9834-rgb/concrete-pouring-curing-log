@@ -12,7 +12,7 @@ export function presetStages(floors: number, basements: number): ProgressStage[]
   return [{ id: 'blinding', name: '버림', order: -102 }, { id: 'foundation', name: '기초', order: -101 },
     ...Array.from({ length: basements }, (_, i) => ({ id: `b${i + 1}`, name: `B${i + 1}F`, order: -(i + 1) })),
     ...Array.from({ length: floors }, (_, i) => ({ id: `f${i + 1}`, name: `${i + 1}F`, order: i + 1 })),
-    { id: 'roof', name: '옥상', order: 1001 }, { id: 'penthouse', name: '옥탑', order: 1002 }];
+    { id: 'roof', name: 'PH1', order: 1001 }, { id: 'penthouse', name: 'PH2', order: 1002 }];
 }
 export function validDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
