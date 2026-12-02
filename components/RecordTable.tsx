@@ -245,8 +245,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               {['동(구역)', '층', '부위'][i]}
               <select
                 id={`logs-${key}`}
-                className={key === 'building' ? 'log-filter-building' : undefined}
-                title={key === 'building' ? (filters.building || '전체') : undefined}
+                className={`log-filter-${key}`}
+                title={filters[key] || '전체'}
                 value={filters[key]}
                 onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}
               >

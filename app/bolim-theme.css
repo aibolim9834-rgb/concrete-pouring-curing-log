@@ -272,7 +272,10 @@
   .concrete-app .log-filter-tilde { color:var(--b-muted); }
   .concrete-app .log-filters :is(input, select, .ui-button) { min-height: 30px; min-block-size: 30px; padding-block: 2px; }
   .concrete-app .log-filters .short-date-field { inline-size: 7.25rem; }
-  .concrete-app .log-filter-building { max-inline-size: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .concrete-app :is(.log-filter-building, .log-filter-floor, .log-filter-member) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .concrete-app .log-filter-building { inline-size: 200px; }
+  .concrete-app .log-filter-floor { inline-size: 115px; }
+  .concrete-app .log-filter-member { inline-size: 98px; }
   .concrete-app .log-toolbar .log-tools { margin-inline-start: auto; gap: 6px; }
   .concrete-app .log-toolbar .log-search { inline-size: 196px; flex: none; }
   .concrete-app .log-filter-date-error { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--b-line); border-radius: 0; }
