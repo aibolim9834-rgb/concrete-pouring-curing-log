@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { difference, days, gap, shortDate } from '@/lib/date-only';
-import { previousStageId, scheduleMetrics } from '@/lib/progress-schedule';
+import { difference, gap, shortDate } from '@/lib/date-only';
+import { previousStageId } from '@/lib/progress-schedule';
 import { ShortDateInput } from './ShortDateInput';
 import { askConfirm } from './ConfirmDialog';
 import { ProgressPrint } from './ProgressPrint';
@@ -14,8 +14,8 @@ import { applyMonthColor, clearProgressColor, fillMonthColors, progressColor, re
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Site } from '@/lib/types';
-import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, progressId, progressRows, validDate } from '@/lib/pouring-progress';
-import { EntryDraft, entryFromDraft, parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, removeProgressEntry, setPourDates, upsertProgressEntry } from '@/lib/progress-entries';
+import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, progressRows, validDate } from '@/lib/pouring-progress';
+import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
 import { loadProgress, ProgressSnapshot, saveProgress } from '@/lib/progress-storage';
 import { describeError, logEvent, tracked } from '@/lib/event-log';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
@@ -40,7 +40,6 @@ const ink = (hex: string) => {
   const luminance = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
   return (luminance + .05) / .05 >= 1.05 / (luminance + .05) ? '#000000' : '#ffffff';
 };
-const blankEntry = (): EntryDraft => ({ member: '슬라브', zone: '', volume: '', remarks: '' });
 const panelKey = 'cp_progress_structure_panel';
 // onPrint: the app checks that the data loaded and nothing is mid-edit, then prints this table.
 interface Props { site: Site; readOnly?: boolean; onWorkPending?: (pending: boolean) => void; onPrint?: () => void }
@@ -51,7 +50,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const [saving, setSaving] = useState(false);
   const [imaging, setImaging] = useState(false);
   const [stale, setStale] = useState(false);
-  const [entryDraft, setEntryDraft] = useState<EntryDraft>(blankEntry);
   const lock = useRef(false);
   const [basis, setBasis] = useState(today);
   const [filter, setFilter] = useState('all');
@@ -61,10 +59,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   useEffect(() => { try { if (panel) localStorage.removeItem(panelKey); else localStorage.setItem(panelKey, 'closed'); } catch { /* the panel still works without storage */ } }, [panel]);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const [date, setDate] = useState('');
   const [pourDraft, setPourDraft] = useState('');
-  const [plannedDate, setPlannedDate] = useState('');
-  const [comparisonStage, setComparisonStage] = useState('');
   const [inlineEdit, setInlineEdit] = useState<{key:string;bid:string;sid:string;field:'actual'|'planned';value:string;error:string;add?:boolean;list?:boolean}|null>(null);
   const workPending = saving || !!inlineEdit;
   useEffect(() => {
@@ -96,7 +91,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const selectedBuilding = document.buildings.find(b => b.id === selectedBuildingId);
   const selectedStage = selectedBuilding?.stages.find(s => s.id === selectedStageId);
   const selectedRecord = selectedBuilding?.records[selectedStageId];
-  const {plannedDays,actualDays} = selectedBuilding ? scheduleMetrics(selectedBuilding,selectedStageId,{date,plannedDate,comparisonStage}) : {plannedDays:null,actualDays:null};
   const previousStage = (next: ProgressDocument,bid:string,sid:string) => { const b=next.buildings.find(b=>b.id===bid); return b ? previousStageId(b,sid) : ''; };
   const entryReport = visible.flatMap(b => b.stages.flatMap(s => {
     const r = b.records[s.id];
@@ -164,7 +158,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const editor = progressEditor(next, preferredId);
     setBuildingId(editor.buildingId);
     setStageId(editor.stageId); setSelected([]);
-    setEntryDraft(blankEntry()); setInlineEdit(null);
+    setInlineEdit(null);
   }
 
   async function commit(next: ProgressDocument, remember = true) {
@@ -187,8 +181,8 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   function selectRecord(next: ProgressDocument, bid: string, sid: string) {
     setBuildingId(bid); setStageId(sid);
     const record = next.buildings.find(b => b.id === bid)?.records[sid];
-    setDate(record?.date || ''); setPlannedDate(record?.plannedDate || ''); setComparisonStage(record?.comparisonStage ?? previousStage(next,bid,sid)); setColor(record?.color || defaultColor);
-    setSelected([`${bid}:${sid}`]); setEntryDraft(blankEntry());
+    setColor(record?.color || defaultColor);
+    setSelected([`${bid}:${sid}`]);
   }
   function selectCell(bid: string, sid: string) {
     clearInlineAutoSave();inlineKeyRef.current=null;
@@ -199,7 +193,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const [editBuilding, editStage] = nextSelection.length === 1 ? nextSelection[0].split(':') : [bid, sid];
     setBuildingId(editBuilding); setStageId(editStage);
     const record = document.buildings.find(b => b.id === editBuilding)?.records[editStage];
-    setDate(record?.date || ''); setPlannedDate(record?.plannedDate || ''); setComparisonStage(record?.comparisonStage ?? previousStage(document,editBuilding,editStage)); setColor(record?.color || defaultColor); setEntryDraft(blankEntry());
+    setColor(record?.color || defaultColor);
     setError('');
   }
   // `typed` is the digit that started the edit from a selected cell; it replaces the old date like a spreadsheet does.
@@ -218,7 +212,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     clearInlineAutoSave();
     if (!inlineEdit || inlineSavingRef.current) return;
     setInlineEdit({...inlineEdit,value,error:''});
-    if(inlineEdit.field==='planned')setPlannedDate(value);else setDate(value);
   }
   function focusCell(key:string) { requestAnimationFrame(()=>cellNodes.current.get(key)?.focus({preventScroll:true})); }
   // On opening, the latest poured floor is selected but sits below the first screen in a tall table (roof rows come first).
@@ -314,17 +307,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     if (!snapshot || lock.current || stale || !selected.length) return;
     if (await applyRecords('color', nextColor)) setColor(nextColor);
   }
-  async function chooseComparisonStage(nextStageId: string) {
-    if (!snapshot || lock.current || stale || selected.length !== 1 || !selectedBuilding || !selectedStage) return;
-    const targets = visibleSelection(document, selected, filter);
-    if (targets.length !== 1) { setError('표에서 비교 기준을 바꿀 칸을 다시 선택해주세요.'); return; }
-    if (nextStageId && (nextStageId === selectedStageId || !selectedBuilding.stages.some(s => s.id === nextStageId))) {
-      setError('같은 동의 다른 층·단계를 선택해주세요.'); return;
-    }
-    const next = structuredClone(document), target = next.buildings.find(b => b.id === selectedBuildingId)!;
-    target.records[selectedStageId] = { ...(target.records[selectedStageId] || { date: '', status: 'none', color }), comparisonStage: nextStageId };
-    if (await commit(next)) { setComparisonStage(nextStageId); setNotice('작업일 비교 단계를 저장했습니다.'); }
-  }
   async function applyRecords(action: 'color' | 'clear-color' | 'clear', selectedColor = color) {
     const targets = visibleSelection(document, selected, filter);
     if (targets.length !== selected.length) { setSelected(targets); setError('표시 범위가 바뀌었습니다. 칸을 다시 선택해주세요.'); return; }
@@ -351,27 +333,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const next = structuredClone(document), changed = fillMonthColors(next);
     if (!changed) { setNotice('채울 칸이 없습니다.'); return; }
     if (await commit(next)) setNotice(`${changed}칸을 월별 색으로 채웠습니다.`);
-  }
-  async function saveEntry(e: React.FormEvent) {
-    e.preventDefault();
-    if (selected.length !== 1 || !selectedBuilding || !selectedStage) return;
-    try {
-      const entry = entryFromDraft(entryDraft, progressId());
-      const next = structuredClone(document);
-      const b = next.buildings.find(b => b.id === selectedBuildingId)!;
-      const before = b.records[selectedStageId];
-      b.records[selectedStageId] = upsertProgressEntry(before, entry, date, color);
-      applyMonthColor(next, selectedBuildingId, selectedStageId, before);
-      if (await commit(next)) { setEntryDraft(blankEntry()); setNotice('같은 날의 구역 내역을 저장했습니다.'); }
-    } catch (e) { setError(e instanceof Error ? e.message : '구역 내역을 확인해주세요.'); }
-  }
-  async function deleteEntry(id: string) {
-    if (!selectedRecord || !await askConfirm({ title: '구역 내역 삭제', message: '이 구역 내역을 삭제하시겠습니까? 공통 타설일과 다른 구역은 유지됩니다.', confirmLabel: '삭제', danger: true })) return;
-    try {
-      const next = structuredClone(document);
-      next.buildings.find(b => b.id === selectedBuildingId)!.records[selectedStageId] = removeProgressEntry(selectedRecord, id);
-      if (await commit(next)) setEntryDraft(blankEntry());
-    } catch (e) { setError(e instanceof Error ? e.message : '구역 내역을 삭제하지 못했습니다.'); }
   }
   // Below 1200px the panel sits under the table, so opening it brings it into view.
   function showPanel() {
@@ -426,11 +387,11 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       if (await commit(doc)) { selectRecord(doc, selectedBuildingId, selectedStageId); setPourDraft(''); setNotice(`${buildingLabel(selectedBuilding.name)} ${selectedStage.name} 타설일을 저장했습니다.`); }
     } catch (e) { setError(e instanceof Error ? e.message : '타설일을 확인해주세요.'); }
   }
-  function renderCellEditor(part: 'bar' | 'details') {
+  function renderCellEditor() {
     const single = selected.length === 1;
     const recentColors = recentProgressColors(document, standardColors.map(c => c.value));
     const swatch = (value: string, label: string, title: string) => <button key={value} type="button" disabled={!selected.length} style={{ background: value }} aria-label={label} title={title} aria-pressed={!!selected.length && selected.every(key => { const [bid,sid] = key.split(':'); return progressColor(document.buildings.find(b=>b.id===bid)?.records[sid])?.toUpperCase() === value; })} onClick={() => { void chooseColor(value); }} />;
-    const bar = <>
+    return <>
       <div className="progress-selection-row">
         <h3 className="ui-label">선택 항목</h3><span className="progress-selection-name">{single ? `${buildingLabel(selectedBuilding?.name || '')} · ${selectedStage?.name}` : selected.length ? `${selected.length}칸 선택` : '선택한 칸 없음'}</span>
         <div ref={colorToolsRef} className="progress-color-tools" role="group" aria-label="칸 배경색">
@@ -452,32 +413,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         {(selectedRecord?.dates?.length || 0) > 1 && <span className="ui-note">차이·작업일은 마지막 날짜 기준</span>}
       </div>}
     </>;
-    const details = <>
-      <div className="progress-selection-details">
-      {single && <details className="inline-basis"><summary>작업일·계산 기준</summary>
-        <div className="inline-work-results" aria-live="polite"><div><span>예정 작업일</span><strong data-result="planned">{days(plannedDays)}</strong></div><div><span>실시 작업일</span><strong data-result="actual">{days(actualDays)}</strong></div></div>
-        <label htmlFor="progress-comparison-stage">작업일 비교 단계<select id="progress-comparison-stage" value={comparisonStage} aria-describedby="progress-comparison-help" onChange={e=>{ void chooseComparisonStage(e.target.value); }}><option value="">미지정</option>{[...(selectedBuilding?.stages || [])].sort((a,b)=>b.order-a.order).filter(s=>s.id!==selectedStageId).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <p id="progress-comparison-help" className="sr-only">비교 단계는 즉시 저장됩니다. 휴일을 포함하고 시작일은 제외합니다.</p>
-      </details>}
-      {single && <details className="progress-details" key={selected[0]}>
-        <summary>구역 내역 ({selectedRecord?.entries?.length || 0}건)</summary>
-        <p className="ui-note">공통 타설일 {shortDate(selectedRecord?.date || date) || '미입력'}</p>
-        {!!selectedRecord?.entries?.length && <ul className="progress-entry-list">{selectedRecord.entries.map(entry => <li key={entry.id}>
-          <strong>{entry.member} · {entry.zone}</strong><p className="ui-note">{entry.volume === null ? '물량 미입력' : `${entry.volume.toLocaleString('ko-KR')} m³`}{entry.remarks ? ` · ${entry.remarks}` : ''}</p>
-          <div className="progress-actions"><button type="button" className="ui-button" onClick={() => setEntryDraft({ ...entry, volume: entry.volume === null ? '' : String(entry.volume) })}>수정</button><button type="button" className="ui-button ui-danger" onClick={() => deleteEntry(entry.id)}>삭제</button></div>
-        </li>)}</ul>}
-        <form className="progress-entry-form" onSubmit={saveEntry}>
-          <h4 className="ui-label">{entryDraft.id ? '구역 내역 수정' : '구역 내역 추가'}</h4>
-          <label>구조부위<select value={entryDraft.member} onChange={e => setEntryDraft(d => ({ ...d, member: e.target.value }))}>{['슬라브', '벽체', '벽체·슬라브', '기둥', '보', '기초', '계단', '기타'].map(member => <option key={member}>{member}</option>)}</select></label>
-          <label>구역<input value={entryDraft.zone} maxLength={80} required placeholder="예: A구역" onChange={e => setEntryDraft(d => ({ ...d, zone: e.target.value }))} /></label>
-          <label>물량(m³) · 선택<input type="number" min={0} step="any" value={entryDraft.volume} placeholder="미입력" onChange={e => setEntryDraft(d => ({ ...d, volume: e.target.value }))} /></label>
-          <label>비고 · 선택<textarea value={entryDraft.remarks} maxLength={1000} rows={2} placeholder="필요한 작업 내용" onChange={e => setEntryDraft(d => ({ ...d, remarks: e.target.value }))} /></label>
-          <div className="progress-actions"><button className="ui-button ui-primary" type="submit">{entryDraft.id ? '내역 수정 저장' : '구역 내역 저장'}</button>{entryDraft.id && <button className="ui-button" type="button" onClick={() => setEntryDraft(blankEntry())}>수정 취소</button>}</div>
-        </form>
-      </details>}
-      </div>
-    </>;
-    return part === 'bar' ? bar : details;
   }
 
   const navBuildings: NavBuilding[] = visible.map(b => { const done = completedStages(b, basis); return { id: b.id, label: buildingLabel(b.name), summary: `최고 ${done[0]?.name || '미타설'} · ${done.length}/${b.stages.length}단계 완료` }; });
@@ -498,10 +433,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving || !!inlineEdit} onClick={reload}>새로 불러오기</button>}{stale && inlineEdit && <p className="ui-note">셀 입력을 취소한 뒤 다시 불러와주세요.</p>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
-    <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls print:hidden"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setEntryDraft(blankEntry()); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span><span role="status" className="ui-note">{saving ? '저장 중…' : notice}</span></fieldset>
-    <section className="progress-selection-tools print:hidden" aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor('bar')}</fieldset></section>
+    <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls print:hidden"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span><span role="status" className="ui-note">{saving ? '저장 중…' : notice}</span></fieldset>
+    <section className="progress-selection-tools print:hidden" aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
     <div className="progress-extra-row">
-    <section className="progress-selection-extra print:hidden" aria-label="선택 항목 상세"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor('details')}</fieldset></section>
     {/* The 동·층 관리 panel switches to the building picked here; the cell selection stays as it is. */}
     <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings} onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
