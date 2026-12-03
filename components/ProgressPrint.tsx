@@ -1,6 +1,6 @@
 import React from 'react';
-import { ProgressBuilding, buildingLabel } from '@/lib/pouring-progress';
-import { progressPrintLayout } from '@/lib/progress-print';
+import { ProgressBuilding } from '@/lib/pouring-progress';
+import { PRINT_PAGE, progressPrintLayout, splitPrintBuildingName } from '@/lib/progress-print';
 import { progressColor } from '@/lib/progress-color';
 import { pourDatesLabel } from '@/lib/progress-entries';
 import { shortDate } from '@/lib/date-only';
@@ -10,27 +10,40 @@ export function ProgressPrint({ buildings, siteName, basis, ink }: {
 }) {
   const layout = progressPrintLayout(buildings);
   if (!layout) return null;
-  const { groups } = layout;
-  const lines = groups.reduce((sum, group) => sum + Math.max(...group.map(block => block.stages.length)) + 3, 0);
-  // Sizes are set in page units in CSS, so the sheet fills the paper whatever scale or margins the print dialog uses.
-  return <div className="progress-print-only"><section className="progress-print-sheet" style={{ '--print-per-row': groups[0].length, '--print-groups': groups.length, '--print-lines': lines } as React.CSSProperties}>
+  const { groupMeta, floorFactor, effectiveLines, blockWidth, perRow } = layout;
+  const blockWidthVw = Number(((blockWidth / PRINT_PAGE.width) * 100).toFixed(3));
+  // Sizes are set in page units in CSS so the A4 portrait sheet fills the paper cleanly regardless of print scale.
+  return <div className="progress-print-only"><section className="progress-print-sheet" style={{
+    '--print-per-row': perRow,
+    '--print-groups': groupMeta.length,
+    '--print-lines': effectiveLines,
+    '--print-floor-em': floorFactor,
+    '--print-block-vw': blockWidthVw,
+  } as React.CSSProperties}>
     <h2>{siteName} · 동별 타설현황</h2>
     <p>{shortDate(basis)} 기준 · {buildings.length}개 동</p>
-    {groups.map((group, index) => {
-      // Blocks in a row share a height; shorter buildings leave the top empty so 버림·기초·1F line up.
-      const height = Math.max(...group.map(block => block.stages.length));
-      return <div className="progress-print-row" key={index}>{group.map(({ building: b, stages }) => <table className="progress-print-block" key={b.id}>
-        <colgroup><col className="progress-print-floor"/><col/></colgroup>
-        <thead><tr><th colSpan={2}>{buildingLabel(b.name)}</th></tr><tr><th>층</th><th>타설일</th></tr></thead>
-        <tbody>
-          {Array.from({ length: height - stages.length }, (_, i) => <tr key={`pad-${i}`} className="is-pad"><th/><td/></tr>)}
-          {stages.map(s => {
-            const record = b.records[s.id], background = progressColor(record);
-            return <tr key={s.id}><th>{s.name}</th>
-              <td className={record?.dates && record.dates.length > 1 ? 'is-multi' : undefined} style={background ? { backgroundColor: background, color: ink(background) } : undefined}>{record?.date ? pourDatesLabel(record) : ''}</td></tr>;
-          })}
-        </tbody>
-      </table>)}</div>;
-    })}
+    {groupMeta.map((group, index) => (
+      <div className="progress-print-row" key={index} style={{ '--print-name-factor': group.nameLineFactor } as React.CSSProperties}>
+        {group.blocks.map(({ building: b, stages, topPad, bottomPad, groundIndex }) => {
+          const { main, sub } = splitPrintBuildingName(b.name);
+          return <table className="progress-print-block" key={b.id}>
+            <colgroup><col className="progress-print-floor"/><col/></colgroup>
+            <tbody>
+              {Array.from({ length: topPad }, (_, i) => <tr key={`pad-top-${i}`} className="is-pad"><th/><td/></tr>)}
+              <tr className="is-head-name"><th colSpan={2}>{sub ? <><span className="print-name-main">{main}</span><small className="print-name-sub">{sub}</small></> : main}</th></tr>
+              <tr className="is-head-cols"><th>층</th><th>타설일</th></tr>
+              {stages.map((s, sIdx) => {
+                const record = b.records[s.id], background = progressColor(record);
+                return <tr key={s.id} className={sIdx === groundIndex ? 'is-ground' : undefined}>
+                  <th>{s.name}</th>
+                  <td className={record?.dates && record.dates.length > 1 ? 'is-multi' : undefined} style={background ? { backgroundColor: background, color: ink(background) } : undefined}>{record?.date ? pourDatesLabel(record) : ''}</td>
+                </tr>;
+              })}
+              {Array.from({ length: bottomPad }, (_, i) => <tr key={`pad-bot-${i}`} className="is-pad"><th/><td/></tr>)}
+            </tbody>
+          </table>;
+        })}
+      </div>
+    ))}
   </section></div>;
 }

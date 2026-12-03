@@ -1,16 +1,16 @@
 import { buildingLabel, ProgressBuilding } from './pouring-progress';
-import { progressPrintLayout } from './progress-print';
+import { PRINT_PAGE, progressPrintLayout, splitPrintBuildingName } from './progress-print';
 import { progressColor } from './progress-color';
 import { pourDatesLabel } from './progress-entries';
 import { shortDate } from './date-only';
 
-// The JPG is the printed 타설현황 sheet: A4 portrait with 10mm margins, drawn with the sizes the print CSS in globals.css
-// gives (there vw and vh measure the 190 x 277mm page area). 3 pixels per CSS px is about 290 dpi.
+// The JPG is always the A4 portrait 타설현황 sheet (10mm margins, 190 x 277mm), matching ProgressPrint.tsx.
+// 3 pixels per CSS px is about 290 dpi.
 const MM = 96 / 25.4, MARGIN = 10 * MM, PAGE_W = 210 * MM, PAGE_H = 297 * MM, SCALE = 3;
 const FONT = '"Pretendard Variable", Pretendard, sans-serif';
 
 // Breaks text where the printed table does: at spaces, and inside a word only when the word alone is too wide.
-function wrap(ctx: CanvasRenderingContext2D, text: string, width: number) {
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
   for (const word of text.split(' ').filter(Boolean)) {
     const last = lines[lines.length - 1];
@@ -26,21 +26,21 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number) {
   return lines.length ? lines : [''];
 }
 
-export async function progressImage(buildings: ProgressBuilding[], siteName: string, basis: string, ink: (color: string) => string) {
+export async function progressImage(buildings: ProgressBuilding[], siteName: string, basis: string, ink: (color: string) => string): Promise<Blob> {
   const layout = progressPrintLayout(buildings);
   if (!layout) throw new Error('JPG로 저장할 동이 없습니다.');
-  const { groups } = layout;
+  const { groupMeta, floorFactor, effectiveLines, blockWidth: layoutBlockW } = layout;
   const title = `${siteName} · 동별 타설현황`, subtitle = `${shortDate(basis)} 기준 · ${buildings.length}개 동`;
   // Pretendard is split by character range, so the characters on the sheet are fetched before drawing.
   const text = [title, subtitle, '층타설일', ...buildings.flatMap(b => [buildingLabel(b.name), ...b.stages.map(s => s.name), ...Object.values(b.records).map(pourDatesLabel)])].join('');
   await Promise.all([400, 600, 700].map(weight => document.fonts.load(`${weight} 16px ${FONT}`, text)));
 
   const W = PAGE_W - 2 * MARGIN, H = PAGE_H - 2 * MARGIN, vw = W / 100, vh = H / 100;
-  const perRow = groups[0].length, lines = groups.reduce((sum, group) => sum + Math.max(...group.map(block => block.stages.length)) + 3, 0);
-  const row = (97 * vh - 6.8 * vw - (groups.length - 1) * 1.7 * vw) / lines;
-  const blockWidth = (W - (perRow - 1) * 1.4 * vw) / perRow;
-  const font = Math.min(1.81 * vw, row * 0.62, (blockWidth - 1.35 * vw) / 9);
-  const floorWidth = 4.2 * font + 0.8 * vw, dateWidth = blockWidth - floorWidth;
+  const colGap = 1.4 * vw, rowGap = 1.25 * vw, titleY = 5.4 * vw;
+  const row = Math.min(24, (98.5 * vh - titleY - (groupMeta.length - 1) * rowGap) / effectiveLines);
+  const blockWidth = (layoutBlockW / PRINT_PAGE.width) * W;
+  const font = Math.min(1.81 * vw, row * 0.66, (blockWidth - 1.35 * vw) / (floorFactor + 4.8));
+  const floorWidth = floorFactor * font + 0.8 * vw, dateWidth = blockWidth - floorWidth;
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(PAGE_W * SCALE); canvas.height = Math.round(PAGE_H * SCALE);
@@ -51,9 +51,9 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, PAGE_W, PAGE_H); // JPG has no transparency
   ctx.translate(MARGIN, MARGIN);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  setFont(700, 2.2 * vw); ctx.fillStyle = '#111'; ctx.fillText(title, W / 2, 1.5 * vw, W);
-  setFont(400, 1.5 * vw); ctx.fillStyle = '#333'; ctx.fillText(subtitle, W / 2, 4.6 * vw, W);
-  let y = 6.75 * vw;
+  setFont(700, 2.05 * vw); ctx.fillStyle = '#111'; ctx.fillText(title, W / 2, 1.35 * vw, W);
+  setFont(400, 1.35 * vw); ctx.fillStyle = '#333'; ctx.fillText(subtitle, W / 2, 3.85 * vw, W);
+  let y = titleY;
 
   // A table cell: 1px #7b8780 border, 2px side padding, text centered and cut at the cell edge.
   const cell = (x: number, top: number, w: number, h: number, background: string | undefined, color: string, weight: number, textLines: string[], size: number, lineHeight: number) => {
@@ -64,32 +64,59 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
     textLines.forEach((line, i) => ctx.fillText(line, x + w / 2, top + h / 2 + (i - (textLines.length - 1) / 2) * lineHeight));
     ctx.restore();
   };
-  for (const group of groups) {
-    const height = Math.max(...group.map(block => block.stages.length));
-    setFont(700, font);
-    const names = group.map(({ building }) => wrap(ctx, buildingLabel(building.name), blockWidth - 4));
-    const nameHeight = Math.max(row, ...names.map(name => name.length * font * 1.15 + 2));
-    group.forEach(({ building, stages }, index) => {
-      const x = index * (blockWidth + 1.4 * vw);
-      cell(x, y, blockWidth, nameHeight, '#e8efea', '#111', 700, names[index], font, font * 1.15);
-      cell(x, y + nameHeight, floorWidth, row, '#e8efea', '#111', 700, ['층'], font, row);
-      cell(x + floorWidth, y + nameHeight, dateWidth, row, '#e8efea', '#111', 700, ['타설일'], font, row);
-      // Shorter buildings leave the top empty so 버림·기초·1F line up across the row.
-      let top = y + nameHeight + (height - stages.length + 1) * row;
-      for (const stage of stages) {
+
+  const drawBuildingHeader = (x: number, top: number, w: number, h: number, rawName: string) => {
+    ctx.fillStyle = '#e8efea'; ctx.fillRect(x, top, w, h);
+    ctx.strokeStyle = '#7b8780'; ctx.lineWidth = 1; ctx.strokeRect(x, top, w, h);
+    const { main, sub } = splitPrintBuildingName(rawName);
+    ctx.save(); ctx.beginPath(); ctx.rect(x + 2, top, w - 4, h); ctx.clip();
+    if (sub) {
+      const mainSize = Math.min(font, h * 0.44);
+      const subSize = Math.max(6, Math.min(font * 0.78, h * 0.34));
+      setFont(700, mainSize); ctx.fillStyle = '#111'; ctx.fillText(main, x + w / 2, top + h * 0.34, w - 4);
+      setFont(500, subSize); ctx.fillStyle = '#46544a'; ctx.fillText(sub, x + w / 2, top + h * 0.73, w - 4);
+    } else {
+      setFont(700, font); ctx.fillStyle = '#111';
+      const lines = wrap(ctx, main, w - 4);
+      lines.forEach((line, i) => ctx.fillText(line, x + w / 2, top + h / 2 + (i - (lines.length - 1) / 2) * (font * 1.15)));
+    }
+    ctx.restore();
+  };
+
+  for (const group of groupMeta) {
+    const nameHeight = group.nameLineFactor * row;
+    const totalGroupW = group.blocks.length * blockWidth + (group.blocks.length - 1) * colGap;
+    const startX = Math.max(0, (W - totalGroupW) / 2);
+
+    group.blocks.forEach(({ building, stages, topPad, groundIndex }, index) => {
+      const x = startX + index * (blockWidth + colGap);
+      // Shorter buildings drop their headers right above their own highest stage so 1F and 버림 line up.
+      const headerY = y + topPad * row;
+      drawBuildingHeader(x, headerY, blockWidth, nameHeight, building.name);
+      cell(x, headerY + nameHeight, floorWidth, row, '#e8efea', '#111', 700, ['층'], font, row);
+      cell(x + floorWidth, headerY + nameHeight, dateWidth, row, '#e8efea', '#111', 700, ['타설일'], font, row);
+
+      let top = headerY + nameHeight + row;
+      stages.forEach((stage, sIdx) => {
         const record = building.records[stage.id], background = progressColor(record), color = background ? ink(background) : '#111';
         const label = record?.date ? pourDatesLabel(record) : '';
         cell(x, top, floorWidth, row, '#f1f4f1', '#111', 600, [stage.name], font, row);
         // Several pour dates (25.09.26, 10.10) take two half-height lines inside the same row.
         if (record?.dates && record.dates.length > 1) {
-          const half = (row - 2) / 2, size = Math.min(font, half);
+          const half = Math.max(5.5, (row - 2) / 2), size = Math.min(font * 0.92, half);
           setFont(600, size);
           cell(x + floorWidth, top, dateWidth, row, background, color, 600, wrap(ctx, label, dateWidth - 4), size, half);
         } else cell(x + floorWidth, top, dateWidth, row, background, color, 600, [label], font, row);
+        if (sIdx === groundIndex) {
+          ctx.save();
+          ctx.strokeStyle = '#1b3824'; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + blockWidth, top); ctx.stroke();
+          ctx.restore();
+        }
         top += row;
-      }
+      });
     });
-    y += nameHeight + (height + 1) * row + 1.7 * vw;
+    y += nameHeight + (group.height + 1) * row + rowGap;
   }
   return new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('JPG 이미지를 만들지 못했습니다.')), 'image/jpeg', 0.92));
 }

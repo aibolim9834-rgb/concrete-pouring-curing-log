@@ -86,26 +86,28 @@ body {
   .progress-print-sheet { break-before: page; }
   .progress-print-sheet:first-child { break-before: auto; }
   /* One A4 portrait sheet. In print, vw and vh measure the page area, so every size below follows the paper even when the
-     print dialog scales the page or changes margins. Per-row count, block rows and line count come from progressPrintLayout;
-     the text is the largest that fits both the row height and the block width (floor ≈ 4.2em, date ≈ 4.8em). */
+     print dialog scales the page or changes margins. Per-row count, block width, floor factor and line count come from progressPrintLayout. */
   .progress-print-sheet {
-    --print-row: calc((97vh - 6.8vw - (var(--print-groups, 1) - 1) * 1.7vw) / var(--print-lines, 40));
-    --print-font: min(1.81vw, calc(var(--print-row) * 0.62), calc(((100vw - (var(--print-per-row, 1) - 1) * 1.4vw) / var(--print-per-row, 1) - 1.35vw) / 9));
+    --print-row: min(24px, calc((98.5vh - 5.4vw - (var(--print-groups, 1) - 1) * 1.25vw) / var(--print-lines, 40)));
+    --print-font: min(1.81vw, calc(var(--print-row) * 0.66), calc((var(--print-block-vw, 100) * 1vw - 1.35vw) / (var(--print-floor-em, 4.2) + 4.8)));
   }
-  .progress-print-only .progress-print-sheet h2 { color: #111; margin: 0 0 .55vw; font-size: 2.2vw; line-height: 3vw; text-align: center; }
-  .progress-print-only .progress-print-sheet p { color: #333; margin: 0 0 1.1vw; font-size: 1.5vw; line-height: 2.1vw; text-align: center; }
-  .progress-print-row { display: flex; gap: 1.4vw; align-items: flex-start; }
-  .progress-print-row + .progress-print-row { margin-top: 1.7vw; }
-  .progress-print-block { flex: none; inline-size: calc((100% - (var(--print-per-row, 1) - 1) * 1.4vw) / var(--print-per-row, 1)); table-layout: fixed; border-collapse: collapse; font-size: var(--print-font, 12px); color: #111; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .progress-print-only .progress-print-sheet h2 { color: #111; margin: 0 0 .45vw; font-size: 2.05vw; line-height: 2.6vw; text-align: center; }
+  .progress-print-only .progress-print-sheet p { color: #333; margin: 0 0 .85vw; font-size: 1.35vw; line-height: 1.8vw; text-align: center; }
+  .progress-print-row { display: flex; justify-content: center; gap: 1.4vw; align-items: flex-start; }
+  .progress-print-row + .progress-print-row { margin-top: 1.25vw; }
+  .progress-print-block { flex: none; inline-size: calc(var(--print-block-vw, 100) * 1vw); table-layout: fixed; border-collapse: collapse; font-size: var(--print-font, 12px); color: #111; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .progress-print-block :is(th,td) { block-size: var(--print-row, 20px); border: 1px solid #7b8780; padding: 0 2px; line-height: calc(var(--print-row, 20px) - 2px); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: clip; }
-  .progress-print-block col.progress-print-floor { inline-size: calc(4.2em + .8vw); }
-  .progress-print-block thead tr:first-child th { white-space: normal; line-height: 1.15; word-break: keep-all; overflow-wrap: anywhere; }
+  .progress-print-block col.progress-print-floor { inline-size: calc(var(--print-floor-em, 4.2) * 1em + .8vw); }
+  .progress-print-block tr.is-head-name th { block-size: calc(var(--print-row, 20px) * var(--print-name-factor, 1.05)); background: #e8efea; color: #111; font-weight: 700; white-space: normal; line-height: 1.15; word-break: keep-all; overflow-wrap: anywhere; }
+  .progress-print-block .print-name-main { display: block; font-weight: 700; line-height: 1.15; }
+  .progress-print-block .print-name-sub { display: block; font-size: 0.78em; font-weight: 500; color: #46544a; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress-print-block tr.is-head-cols th { background: #e8efea; color: #111; font-weight: 700; }
   /* Several pour dates (25.09.26, 10.10) take two half-height lines inside the same row instead of being cut off. */
-  .progress-print-block td.is-multi { white-space: normal; line-height: calc((var(--print-row, 20px) - 2px) / 2); font-size: min(var(--print-font, 12px), calc((var(--print-row, 20px) - 2px) / 2)); }
-  .progress-print-block thead th { background: #e8efea; color: #111; }
+  .progress-print-block td.is-multi { white-space: normal; line-height: calc((var(--print-row, 20px) - 2px) / 2); font-size: min(calc(var(--print-font, 12px) * 0.92), calc((var(--print-row, 20px) - 2px) / 2)); }
   .progress-print-block tbody th { background: #f1f4f1; color: #111; font-weight: 600; }
   .progress-print-block td { font-weight: 600; }
-  /* "none" loses every border conflict, so the empty area stays blank and the first real row keeps its top line. */
+  .progress-print-block tr.is-ground > :is(th, td) { border-top: 2px solid #1b3824; }
+  /* "none" loses every border conflict, so the empty area above shorter buildings stays blank while headers sit on each roof. */
   .progress-print-block tr.is-pad :is(th,td) { border-style: none; background: none; }
 }
 .log-print-table { table-layout: fixed; }
