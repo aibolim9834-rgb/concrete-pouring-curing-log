@@ -287,7 +287,7 @@
   .concrete-app .record-log-table .log-quick-add-row :is(input, select, button) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }
   /* Header rows one step smaller: 11px text and lower sort buttons take the two rows from 65px to 49px. */
   .concrete-app .record-log-table thead th { font-size: 11px; padding-block: 1px; }
-  .concrete-app .record-log-table thead .log-sort-button { min-block-size: 24px; padding: 1px 2px; }
+  .concrete-app .record-log-table thead .log-sort-button { font-size: inherit; gap: 0 2px; min-block-size: 24px; padding: 1px 2px; }
   .concrete-app .record-log-table thead .log-sort-icon { font-size: 10px; }
 
   /* 타설현황: unified 1-row controls + selection toolbar on wide PC, notice pill beside heading actions. */
