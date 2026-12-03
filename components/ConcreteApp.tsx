@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { Site, PouringLog, PouringLogInput } from '@/lib/types';
 import type { WeatherArea } from '@/lib/kma-area';
 import { supabase, checkSupabaseHealth } from '@/lib/supabase';
+import type { DbResult, TableRowMap } from '@/lib/neon-client';
 import { dbError } from '@/lib/db-error';
-import { describeError, isPageLeaving, logEvent, markPageLeaving, noteAction, startEventLog, tracked } from '@/lib/event-log';
+import { describeError, isPageLeaving, logEvent, markPageLeaving, noteAction, resetPageLeaving, startEventLog, tracked } from '@/lib/event-log';
 import { RequestTimeoutError, timed, WRITE_TIMEOUT_MESSAGE } from '@/lib/request-timeout';
 import { Header } from '@/components/Header';
 import { SummaryCards } from '@/components/SummaryCards';
@@ -59,16 +61,28 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   const photoWorkPending = useRef(false);
   const logWorkPending = useRef(false);
   const progressWorkPending = useRef(false);
+  const router = useRouter();
+  const needLogs = initialView === 'logs';
   // A timed-out insert may still have landed. Resending the same input reuses its id, so the retry meets 23505 and
   // adopts the stored row instead of adding a twin; any definite answer from the server forgets the id.
   const pendingInserts = useRef(new Map<string, string>());
-  async function insertOnce(key: string, table: 'pouring_logs' | 'sites', row: Record<string, unknown>) {
+  async function insertOnce<T extends 'pouring_logs' | 'sites'>(
+    key: string,
+    table: T,
+    row: Record<string, unknown>,
+  ): Promise<DbResult<TableRowMap[T]>> {
     const id = pendingInserts.current.get(key) ?? crypto.randomUUID();
     pendingInserts.current.set(key, id);
     try {
-      let result: { data: any; error: { code: string; message: string } | null } = await timed(signal => supabase.from(table).insert({ ...row, id }).abortSignal(signal).select('*').single(), WRITE_TIMEOUT_MESSAGE);
+      let result: DbResult<TableRowMap[T]> = await timed(
+        signal => supabase.from(table).insert({ ...row, id }).abortSignal(signal).select('*').single(),
+        WRITE_TIMEOUT_MESSAGE,
+      );
       if (result.error?.code === '23505') {
-        const stored = await timed(signal => supabase.from(table).select('*').eq('id', id).abortSignal(signal).maybeSingle(), WRITE_TIMEOUT_MESSAGE);
+        const stored = await timed(
+          signal => supabase.from(table).select('*').eq('id', id).abortSignal(signal).maybeSingle(),
+          WRITE_TIMEOUT_MESSAGE,
+        );
         if (stored.data) result = stored;
       }
       pendingInserts.current.delete(key);
@@ -93,6 +107,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   function openSiteManager() { if (!canLeavePhotos()) return; refreshArchives(); setIsSiteModalOpen(true); }
 
   useEffect(() => {
+    resetPageLeaving?.();
     startEventLog(); // once per load; later calls do nothing
     let active = true;
     async function initData() {
@@ -102,11 +117,11 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         let healthy = combinedCloud;
         let loaded;
         if (combinedCloud) {
-          loaded = await loadCloudLogData();
+          loaded = await loadCloudLogData(needLogs ? undefined : { sitesOnly: true });
         } else {
           healthy = await checkSupabaseHealth();
           if (!active) return;
-          loaded = healthy ? await loadCloudLogData() : readLocalData(localStorage);
+          loaded = healthy ? await loadCloudLogData(needLogs ? undefined : { sitesOnly: true }) : readLocalData(localStorage);
         }
         if (!active) return;
         setIsSupabase(healthy);
@@ -154,6 +169,10 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   // A 종료 site is shown read-only: viewing, printing and Excel export still work, every edit path is closed.
   const readOnly = isClosedSite(currentSite);
   const assertOpenSite = () => { if (readOnly) throw new Error('종료된 현장은 읽기 전용입니다. 고치려면 먼저 "다시 진행"으로 바꿔주세요.'); };
+  const navigateTo = (url: string): void => {
+    markPageLeaving();
+    router.push(url);
+  };
   const openPage = (view: 'logs' | 'progress' | 'photos'): void => {
     if (!canLeavePhotos()) return;
     const path = view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/';
@@ -161,12 +180,11 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     const urlSiteId = loading ? new URLSearchParams(window.location.search).get('site')?.trim() || '' : '';
     const siteId = currentSite?.id || urlSiteId;
     if (!siteId) {
-      if (loading) { markPageLeaving(); window.location.assign(path); return; }
+      if (loading) { navigateTo(path); return; }
       alert('현장을 먼저 선택하거나 추가해주세요.');
       return;
     }
-    markPageLeaving();
-    window.location.assign(`${path}?site=${encodeURIComponent(siteId)}`);
+    navigateTo(`${path}?site=${encodeURIComponent(siteId)}`);
   };
 
   // Logs filtered by selected site
@@ -357,7 +375,8 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     const target = sites.find(site => site.id === id);
     if (!target) throw new Error('삭제할 현장을 다시 선택해주세요.');
     const progress = localStorage.getItem(`cp_pouring_progress_v1:${id}`);
-    if (!await askConfirm({ title: '현장 삭제', confirmLabel: '삭제', danger: true, message: `'${target.name}'${target.code ? ` (${target.code})` : ''} 현장을 삭제하시겠습니까?\n현장 ID: ${target.id}\n기존 일지 ${logs.filter(log => log.site_id === id).length}건 · 타설현황 ${progress ? '있음' : '없음'}\n이 브라우저에 복구용 보관본을 먼저 저장한 뒤 현장 목록과 연결 기록에서 제거합니다.${isSupabase ? '\nDB 현장 복원은 추후 DB 연결 작업에서 진행해야 합니다.' : '\n현장 관리의 보관된 현장에서 복원할 수 있습니다.'}` })) return;
+    const logSummary = !isSupabase || needLogs ? `기존 일지 ${logs.filter(log => log.site_id === id).length}건` : '기존 일지 (일지 탭에서 확인)';
+    if (!await askConfirm({ title: '현장 삭제', confirmLabel: '삭제', danger: true, message: `'${target.name}'${target.code ? ` (${target.code})` : ''} 현장을 삭제하시겠습니까?\n현장 ID: ${target.id}\n${logSummary} · 타설현황 ${progress ? '있음' : '없음'}\n이 브라우저에 복구용 보관본을 먼저 저장한 뒤 현장 목록과 연결 기록에서 제거합니다.${isSupabase ? '\nDB 현장 복원은 추후 DB 연결 작업에서 진행해야 합니다.' : '\n현장 관리의 보관된 현장에서 복원할 수 있습니다.'}` })) return;
     if (siteLock.current) throw new Error('현장 처리 중입니다. 잠시 후 다시 시도해주세요.');
     return tracked({ page: appPage, action: '현장 삭제', siteId: id, target: `${target.code ?? ''} ${id}`.trim() }, async () => {
     siteLock.current = true;
@@ -435,7 +454,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         selectedSiteId={selectedSiteId}
         onSelectSite={id => { if (!siteLock.current && canLeavePhotos()) { setSelectedSiteId(id); setFilters(emptyLogFilters()); setNotice(''); } }}
         onOpenAddSite={openSiteManager}
-        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) { markPageLeaving(); window.location.assign('/'); } } }}
+        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) { navigateTo('/'); } } }}
         isSupabase={isSupabase}
         current={initialView}
         onNavigate={openPage}

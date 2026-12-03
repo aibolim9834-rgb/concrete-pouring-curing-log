@@ -150,6 +150,10 @@ export function markPageLeaving(): void {
   pageLeaving = true;
   if (leaveResetTimer) { clearTimeout(leaveResetTimer); leaveResetTimer = null; }
 }
+export function resetPageLeaving(): void {
+  pageLeaving = false;
+  if (leaveResetTimer) { clearTimeout(leaveResetTimer); leaveResetTimer = null; }
+}
 export function isPageLeaving(): boolean { return pageLeaving; }
 
 let started = false;

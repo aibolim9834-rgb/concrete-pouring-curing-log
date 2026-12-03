@@ -11,7 +11,9 @@ export const supabase = {
   from: <K extends DbTableName>(table: K) => createTableQuery(table, localOnly),
   rpc: (name: string, args?: Record<string, unknown>) => createNeonRpc(name, args, localOnly),
   storage: createNeonStorage(localOnly),
-  loadLogData: localOnly ? undefined : (signal?: AbortSignal) => fetchCombinedLogData(false, signal),
+  loadLogData: localOnly
+    ? undefined
+    : (signal?: AbortSignal, options?: { sitesOnly?: boolean }) => fetchCombinedLogData(false, signal, options),
 };
 
 export const checkSupabaseHealth = async (): Promise<boolean> => {

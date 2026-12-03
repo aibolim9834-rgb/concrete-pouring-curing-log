@@ -2,15 +2,24 @@ import { dbErrorResponse, getNeonSql, normalizeLogRow, normalizeSiteRow, noStore
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   try {
     const sql = getNeonSql();
+    const sitesOnly = new URL(request.url).searchParams.get('sitesOnly') === '1';
+    const siteQuery = sql.query(
+      `SELECT id, name, code, address, created_at, status, closed_at::text AS closed_at, report_options, weather_area
+         FROM public.sites
+        ORDER BY name ASC, id ASC`,
+    );
+    if (sitesOnly) {
+      const siteRows = await siteQuery;
+      return noStoreJson({
+        sites: siteRows.map(row => normalizeSiteRow(row as Record<string, unknown>)),
+        logs: [],
+      });
+    }
     const [siteRows, logRows] = await Promise.all([
-      sql.query(
-        `SELECT id, name, code, address, created_at, status, closed_at::text AS closed_at, report_options, weather_area
-           FROM public.sites
-          ORDER BY name ASC, id ASC`,
-      ),
+      siteQuery,
       sql.query(
         `SELECT id, site_id, category, date::text AS date, building, floor, member_type,
                 min_temp, max_temp, weather, remicon_company, strength, volume,

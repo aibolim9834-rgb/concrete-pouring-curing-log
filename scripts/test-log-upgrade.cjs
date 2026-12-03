@@ -31,7 +31,7 @@ function find(node,type) { if (!node || typeof node !== 'object') return null; i
 // 작업 기록 stub: records what the app reports, runs tracked work as is.
 const events=[];
 let pageLeaving=false;
-const eventLogStub={logEvent:e=>events.push(e),noteAction(){},startEventLog(){},markPageLeaving(){pageLeaving=true;},isPageLeaving:()=>pageLeaving,describeError:e=>({message:e instanceof Error?e.message:String(e),unexpected:!(e instanceof Error&&e.name==='Error')}),
+const eventLogStub={logEvent:e=>events.push(e),noteAction(){},startEventLog(){},markPageLeaving(){pageLeaving=true;},resetPageLeaving(){pageLeaving=false;},isPageLeaving:()=>pageLeaving,describeError:e=>({message:e instanceof Error?e.message:String(e),unexpected:!(e instanceof Error&&e.name==='Error')}),
   tracked:async(info,run,okTarget)=>{try{const v=await run();events.push({...info,outcome:'ok',target:okTarget?okTarget(v)??info.target:info.target});return v;}catch(e){events.push({...info,outcome:'error',message:e&&e.message});throw e;}}};
 function appHarness(result, local = false, overrides = {}) {
   pageLeaving=false;
@@ -40,7 +40,7 @@ function appHarness(result, local = false, overrides = {}) {
   const react = {useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect){effects.push(effect);},useRef(value){const i=refCursor++;return refs[i] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const supabase={from(){const q={update(){return q;},insert(){return q;},delete(){return q;},eq(){return q;},select(){return q;},abortSignal(){return q;},single:async()=>result,maybeSingle:async()=>result,then:(resolve,reject)=>Promise.resolve(result).then(resolve,reject)};return q;}};
-  const deps = {react,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/supabase':{supabase,checkSupabaseHealth:async()=>false},'@/lib/log-data':data,'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/pouring-progress':model,'./BackupManager':{BackupManager:'BackupManager'}};
+  const deps = {react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({push:url=>navigation.push(url)})},'@/lib/supabase':{supabase,checkSupabaseHealth:async()=>false},'@/lib/log-data':data,'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/pouring-progress':model,'./BackupManager':{BackupManager:'BackupManager'}};
   deps['@/lib/site-code']=load('lib/site-code.ts');
   deps['@/lib/cloud-log-data']={loadCloudLogData:async()=>({sites:[site],logs:[log]})};
   deps['@/lib/xlsx']=load('lib/xlsx.ts',{},{TextEncoder});deps['@/lib/log-export']=load('lib/log-export.ts',{'./xlsx':deps['@/lib/xlsx'],'./strength':load('lib/strength.ts'),'./watering':load('lib/watering.ts')});deps['@/lib/pouring-progress']={...model,downloadFile:(name,content)=>{assert(name.endsWith('.xlsx'));csv=Buffer.from(content).toString('utf8');}};
@@ -1080,6 +1080,41 @@ function uiHarness(file, name, props, extra = {}) {
     winListeners.get('keydown')({key:'Escape',preventDefault(){}});
     tree=render();
     assert.equal(all(tree,n=>n.type==='form'&&n.props?.className==='inline-cell-edit').length,0);
+  });
+  await check('progress and photos views request sitesOnly while logs view loads all logs, and client router resets pageLeaving',async()=>{
+    const calls=[];
+    const navCalls=[];
+    const assignCalls=[];
+    const h=appHarness(null,false,{
+      '@/lib/cloud-log-data':{loadCloudLogData:async opts=>{calls.push(opts??null);return {sites:[site],logs:opts?.sitesOnly?[]:[log]};}},
+      '@/lib/supabase':{supabase:{from:()=>{throw new Error('unexpected table query');},loadLogData:async()=>{}},checkSupabaseHealth:async()=>true},
+      'next/navigation':{useRouter:()=>({push:url=>navCalls.push(url)})},
+    });
+    h.location.assign=url=>assignCalls.push(url);
+    // /progress calls loadCloudLogData({ sitesOnly: true })
+    h.render('progress');
+    h.effects[0]();
+    await new Promise(setImmediate);
+    same(calls[0],{sitesOnly:true});
+    // /photos calls loadCloudLogData({ sitesOnly: true })
+    h.render('photos');
+    h.effects[0]();
+    await new Promise(setImmediate);
+    same(calls[1],{sitesOnly:true});
+    // / (logs) calls loadCloudLogData without sitesOnly
+    h.render('logs');
+    h.effects[0]();
+    await new Promise(setImmediate);
+    assert.equal(calls[2],null);
+    // Tab navigation uses Next.js router.push (not window.location.assign) and next mount resets pageLeaving
+    const tree=h.render('logs');
+    find(tree,'Header').props.onNavigate('progress');
+    same(navCalls,[`/progress?site=${encodeURIComponent(site.id)}`]);
+    assert.equal(assignCalls.length,0);
+    assert.equal(eventLogStub.isPageLeaving(),true);
+    h.render('progress');
+    h.effects[0]();
+    assert.equal(eventLogStub.isPageLeaving(),false);
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

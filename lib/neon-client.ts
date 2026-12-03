@@ -235,11 +235,13 @@ export function createTableQuery<K extends DbTableName>(table: K, localOnly: boo
 export async function fetchCombinedLogData(
   localOnly: boolean,
   signal?: AbortSignal,
+  options?: { sitesOnly?: boolean },
 ): Promise<DbResult<{ sites: Site[]; logs: PouringLog[] }>> {
   if (localOnly) {
     return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
   }
-  return callApi<{ sites: Site[]; logs: PouringLog[] }>('/api/db/log-data', { method: 'GET' }, signal);
+  const url = options?.sitesOnly ? '/api/db/log-data?sitesOnly=1' : '/api/db/log-data';
+  return callApi<{ sites: Site[]; logs: PouringLog[] }>(url, { method: 'GET' }, signal);
 }
 
 /** Neon DB/Storage RPC(update_site_photo_metadata, photo_storage_usage)를 API 경로로 실행합니다. */
