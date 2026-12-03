@@ -134,7 +134,11 @@ const pageName = (path = typeof location === 'undefined' ? '/' : location.pathna
 // Once per app load: send what earlier visits left, send again when the connection returns, and record unexpected script errors.
 // 페이지 이탈(탭 전환·새로고침·창 닫기) 중 브라우저가 중단한 조회 요청은 가짜 오류로 남기지 않는다.
 let pageLeaving = false;
-export function markPageLeaving(): void { pageLeaving = true; }
+let leaveResetTimer: ReturnType<typeof setTimeout> | null = null;
+export function markPageLeaving(): void {
+  pageLeaving = true;
+  if (leaveResetTimer) { clearTimeout(leaveResetTimer); leaveResetTimer = null; }
+}
 export function isPageLeaving(): boolean { return pageLeaving; }
 
 let started = false;
@@ -143,8 +147,20 @@ export function startEventLog() {
   started = true;
   void flushEvents();
   window.addEventListener('online', () => void flushEvents());
+  window.addEventListener('beforeunload', () => {
+    pageLeaving = true;
+    if (leaveResetTimer) clearTimeout(leaveResetTimer);
+    // 이탈 확인창에서 사용자가 취소를 눌러 머무른 경우 1초 뒤 기록 상태를 복구한다.
+    leaveResetTimer = setTimeout(() => {
+      leaveResetTimer = null;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') pageLeaving = false;
+    }, 1000);
+  });
   window.addEventListener('pagehide', markPageLeaving);
-  window.addEventListener('pageshow', () => { pageLeaving = false; });
+  window.addEventListener('pageshow', () => {
+    if (leaveResetTimer) { clearTimeout(leaveResetTimer); leaveResetTimer = null; }
+    pageLeaving = false;
+  });
   window.addEventListener('error', e => { const d = describeError(e.error ?? e.message); logEvent({ page: pageName(), action: '예상하지 못한 오류', outcome: 'error', message: d.message, code: d.code, detail: d.detail ?? `${e.filename}:${e.lineno}` }); });
   window.addEventListener('unhandledrejection', e => { const d = describeError(e.reason); logEvent({ page: pageName(), action: '처리되지 않은 오류', outcome: 'error', message: d.message, code: d.code, detail: d.detail }); });
 }

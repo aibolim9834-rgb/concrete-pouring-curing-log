@@ -118,17 +118,31 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert(q[0].duration_ms >= 0); assert.equal(q[1].trail.at(-1).a, '일지 수정');
   });
 
-  await check('page leaving tracks markPageLeaving, pagehide, and bfcache pageshow', () => {
+  await check('page leaving tracks beforeunload (with cancel recovery), markPageLeaving, pagehide, and bfcache pageshow', () => {
     const listeners = new Map();
+    let pendingTimer = null;
     const { storage, nav } = setup();
     const supabase = { from() { return { insert() { return { abortSignal: async () => ({ error: null }) }; } }; } };
     const mod = load('lib/event-log.ts', { './supabase': { supabase }, './cloud-storage': { cloudStorageEnabled: () => true }, './request-timeout': timeout }, {
-      localStorage: storage, navigator: nav, process: { env: {} }, setTimeout: () => 0, AbortSignal: { timeout: () => undefined }, Date, Math, JSON,
+      localStorage: storage, navigator: nav, process: { env: {} },
+      setTimeout: fn => { pendingTimer = fn; return 1; },
+      clearTimeout: () => { pendingTimer = null; },
+      document: { visibilityState: 'visible' },
+      AbortSignal: { timeout: () => undefined }, Date, Math, JSON,
       window: { addEventListener(type, fn) { listeners.set(type, fn); } },
     });
     assert.equal(mod.isPageLeaving(), false);
     mod.startEventLog();
+    // beforeunload marks leaving immediately, then recovers if the user stays visible after 1s.
+    listeners.get('beforeunload')();
+    assert.equal(mod.isPageLeaving(), true);
+    assert(typeof pendingTimer === 'function');
+    pendingTimer();
+    assert.equal(mod.isPageLeaving(), false);
+    // If pagehide follows beforeunload, the reset timer is cancelled and leaving stays true.
+    listeners.get('beforeunload')();
     listeners.get('pagehide')();
+    assert.equal(pendingTimer, null);
     assert.equal(mod.isPageLeaving(), true);
     listeners.get('pageshow')();
     assert.equal(mod.isPageLeaving(), false);
