@@ -200,11 +200,13 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick, onRe
     scrollRafRef.current = requestAnimationFrame(step);
   }
 
+  const finishDragRef = useRef(finishDrag);
+  finishDragRef.current = finishDrag;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && dragRef.current) {
         e.preventDefault();
-        finishDrag(false);
+        finishDragRef.current(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);

@@ -96,13 +96,15 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
 function PhotoImage({ photo, original = false }: { photo: SitePhoto; original?: boolean }) {
   const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
+  const photoRef = useRef(photo);
+  photoRef.current = photo;
 
   useEffect(() => {
     let active = true;
     let objectUrl = '';
     setUrl('');
     setFailed(false);
-    photoBlob(photo, original)
+    photoBlob(photoRef.current, original)
       .then(blob => {
         if (active) {
           objectUrl = URL.createObjectURL(blob);

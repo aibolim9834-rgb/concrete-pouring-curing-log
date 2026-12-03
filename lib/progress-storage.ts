@@ -22,8 +22,9 @@ export async function loadProgress(site: string, connected: boolean): Promise<Pr
     const markerKey = `cp_progress_cloud_import:${site}`, source = canonical(local.document);
     const marker = localStorage.getItem(markerKey);
     if (marker && marker !== source) throw new Error('서버 이전 후 브라우저 자료가 변경되었습니다. 원본을 보존했으니 두 자료를 비교해주세요.');
-    let { data, error } = await timed(signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(), READ_TIMEOUT_MESSAGE);
-    if (error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', error);
+    const initial = await timed(signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(), READ_TIMEOUT_MESSAGE);
+    if (initial.error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', initial.error);
+    let data = initial.data;
     if (!data && local.revision > 0) {
       const result = await timed(signal => supabase.from('pouring_progress').insert({site_id:site,document:local.document,revision:1}).abortSignal(signal).select('document,revision').single(), WRITE_TIMEOUT_MESSAGE);
       if (result.error?.code === '23505') return loadProgress(site, true);

@@ -116,11 +116,13 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
                 weather.popTomorrow != null && <div key="pop-next" className="flex items-center justify-between text-xs" title="내일 0시~23시 시간별 강수확률 중 가장 높은 값"><span className="text-slate-400">내일 강수확률</span><span className={`today-weather-pop ${popClass(weather.popTomorrow, 'text-slate-100')}`}>{`${weather.popTomorrow}%`}</span></div>,
                 weather.rainTomorrow && <p key="rain-next" className="summary-compact-alert is-advisory text-xs">{`내일 ${weather.rainTomorrow.hours} ${weather.rainTomorrow.kind} 예보${weather.rainTomorrow.amount ? ` · ${weather.rainTomorrow.amount}` : ''}`}</p>,
               ].filter(Boolean);
-              const cell = (side: string) => (el: React.ReactNode, i: number) => <div key={`${side}${i}`} className={`today-weather-cell is-${side}`} style={{ '--row': i + 1 } as React.CSSProperties}>{el}</div>;
+              const renderWeatherCell = (side: string, el: React.ReactNode, i: number) => (
+                <div key={`${side}${i}`} className={`today-weather-cell is-${side}`} style={{ '--row': i + 1 } as React.CSSProperties}>{el}</div>
+              );
               return <div className={`today-weather-grid${right.length ? ' has-rain' : ''}`} style={{ '--rows': Math.max(left.length, right.length) } as React.CSSProperties}>
-                {left.map(cell('left'))}
+                {left.map((el, i) => renderWeatherCell('left', el, i))}
                 {right.length > 0 && <div className="today-weather-divider" aria-hidden="true" />}
-                {right.map(cell('right'))}
+                {right.map((el, i) => renderWeatherCell('right', el, i))}
               </div>;
             })()}
             {today.error && <p className="ui-note today-weather-stale mt-2">{`${clock(today.at)} 값 · 새로 불러오지 못해 이전 값을 보여 줍니다. ${today.error}`}</p>}

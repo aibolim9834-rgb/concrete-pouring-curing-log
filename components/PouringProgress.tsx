@@ -79,7 +79,13 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const colorToolsRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null), tableWrapRef = useRef<HTMLDivElement>(null);
   // The caret goes to the end, so a typed first digit is followed by the next one and F2 edits from the end as in a spreadsheet.
-  useEffect(()=>{const field=inlineDateRef.current;if(!inlineEdit || !field)return;field.focus();field.setSelectionRange(field.value.length,field.value.length);},[inlineEdit?.key]);
+  const inlineEditKey = inlineEdit?.key;
+  useEffect(() => {
+    const field = inlineDateRef.current;
+    if (!inlineEditKey || !field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [inlineEditKey]);
   const [color, setColor] = useState(defaultColor);
   const [history, setHistory] = useState<ProgressDocument[]>([]);
   const [buildingId, setBuildingId] = useState('');
@@ -175,12 +181,22 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     return () => strip.removeEventListener('wheel', wheel);
   }, []);
 
+  function resetEditor(next: ProgressDocument, preferredId?: string) {
+    clearInlineAutoSave(); inlineKeyRef.current = null;
+    const editor = progressEditor(next, preferredId);
+    setBuildingId(editor.buildingId);
+    setStageId(editor.stageId); setSelected([]);
+    setInlineEdit(null);
+  }
+  const resetEditorRef = useRef(resetEditor);
+  resetEditorRef.current = resetEditor;
+
   useEffect(() => {
     let active = true;
     // Preserve local originals when importing existing records into cloud storage.
     loadProgress(site.id, cloudStorageEnabled()).then(value => { if (active) {
       lastSyncAtRef.current = Date.now();
-      setSnapshot(value); setStale(false); resetEditor(value.document);
+      setSnapshot(value); setStale(false); resetEditorRef.current(value.document);
       const first = value.document.buildings[0];
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(value.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
     } }).catch(e => { if (!active || isPageLeaving()) return; const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 불러오기', outcome: 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '현황을 불러오지 못했습니다. 원본은 유지됩니다. 새로 불러오기를 눌러주세요.'); });
@@ -222,7 +238,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
             setBuildingId(bid); setStageId(sid);
           }
         } else if (!doc.buildings.some(b => b.id === buildingIdRef.current)) {
-          resetEditor(doc);
+          resetEditorRef.current(doc);
         } else {
           setSelected([]);
           if (!doc.buildings.find(b => b.id === buildingIdRef.current)?.stages.some(s => s.id === stageIdRef.current)) setStageId('');
@@ -238,14 +254,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       window.removeEventListener('focus', refreshOnReturn);
     };
   }, [site.id]);
-
-  function resetEditor(next: ProgressDocument, preferredId?: string) {
-    clearInlineAutoSave();inlineKeyRef.current=null;
-    const editor = progressEditor(next, preferredId);
-    setBuildingId(editor.buildingId);
-    setStageId(editor.stageId); setSelected([]);
-    setInlineEdit(null);
-  }
 
   async function commitDoc(
     next: ProgressDocument,

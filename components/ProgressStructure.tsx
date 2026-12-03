@@ -47,12 +47,14 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
       else if(top+row.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top+row.offsetHeight-list.clientHeight;
     }
   },[buildingId,stageId]);
+  const buildingsRef = useRef(document.buildings);
+  buildingsRef.current = document.buildings;
   useEffect(() => {
     if (!adding) return;
-    const numbers=document.buildings.flatMap(b=>{const m=buildingLabel(b.name).match(/^(\d+)동$/);return m?[Number(m[1])]:[];});
-    setNewName(`${Math.max(100,...numbers)+1}동`);setMode(null);setError('');
+    const numbers = buildingsRef.current.flatMap(b => { const m = buildingLabel(b.name).match(/^(\d+)동$/); return m ? [Number(m[1])] : []; });
+    setNewName(`${Math.max(100, ...numbers) + 1}동`); setMode(null); setError('');
     inputRef.current?.focus();
-  },[adding]);
+  }, [adding]);
   const closeForm=()=>{onAdding(false);setMode(null);setError('');};
   // New floors usually go on top of the building, so 추가 위치 starts at the floor right below PH1 (legacy 옥상).
   const topFloorPosition=()=>{const sorted=[...(building?.stages||[])].sort((a,b)=>b.order-a.order),roof=sorted.findIndex(s=>s.id==='roof'||s.name.trim()==='PH1'||s.name.trim()==='옥상');return (roof>=0?sorted[roof+1]?.id:undefined)??stageId;};

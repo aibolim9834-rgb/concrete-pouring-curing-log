@@ -4,7 +4,8 @@ function parts(value: string): number[] | null {
   return y>=1 && m>=1 && m<=12 && d>=1 && d<=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][m-1] ? [y,m,d] : null;
 }
 function ordinal(value: string) {
-  let [y,m,d]=parts(value)!; y-=Number(m<=2); const era=Math.floor(y/400),yo=y-era*400;
+  const [rawYear, m, d] = parts(value)!;
+  const y = rawYear - Number(m <= 2), era = Math.floor(y / 400), yo = y - era * 400;
   return era*146097+yo*365+Math.floor(yo/4)-Math.floor(yo/100)+Math.floor((153*(m+(m>2?-3:9))+2)/5)+d-1;
 }
 export function difference(from: string,to: string): number | null {

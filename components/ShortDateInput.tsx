@@ -15,9 +15,10 @@ export function ShortDateInput({value,onChange,label,disabled,id,inputRef,descri
   const generated=useId(),nativeRef=useRef<HTMLInputElement>(null),ownRef=useRef<HTMLInputElement>(null);
   const fieldRef=inputRef || ownRef,fieldId=id || generated;
   const [text,setText]=useState(()=>shortDate(value,separator)),[touched,setTouched]=useState(false);
+  const textRef = useRef(text); textRef.current = text;
   const preserveDraft=!!onCommit;
   // While typing, a value that only echoes the text (26-09-1 → 2026-09-01) must not rewrite it, or the next digit lands after a padded 0.
-  useEffect(()=>{if(fieldRef.current===document.activeElement && (preserveDraft || normalizeShortDate(text)===value))return;setText(shortDate(value,separator));setTouched(false);},[value,preserveDraft,fieldRef,separator]);
+  useEffect(()=>{if(fieldRef.current===document.activeElement && (preserveDraft || normalizeShortDate(textRef.current)===value))return;setText(shortDate(value,separator));setTouched(false);},[value,preserveDraft,fieldRef,separator]);
   const parsed=normalizeShortDate(text),error=touched && !!text && parsed===null;
   // Only text typed at the end is reformatted, so deleting or fixing a middle digit behaves as typed.
   function typed(field:HTMLInputElement,event:Event){
