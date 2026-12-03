@@ -162,9 +162,10 @@ export async function markPhotosDeleted(photos:SitePhoto[],deleted:boolean){
  const deletedAt=Date.now(),deletionBatchId=crypto.randomUUID();
  return changePhotos(photos,p=>{if(deleted?!!p.deletedAt:!p.deletedAt)throw Error('삭제 상태가 바뀌었습니다. 새로고침해주세요.');const next={...p};if(deleted){next.deletedAt=deletedAt;next.deletionBatchId=deletionBatchId;}else{delete next.deletedAt;delete next.deletionBatchId;}return next;});
 }
-export async function updatePhotoLocations(photos:SitePhoto[],building:string,floor:string){
- if(!cloudStorageEnabled())return local.updatePhotoLocations(photos,building,floor);
+export async function updatePhotoLocations(photos:SitePhoto[],building:string,floor:string,detail?:string){
+ if(!cloudStorageEnabled())return local.updatePhotoLocations(photos,building,floor,detail);
  building=normalizePhotoBuilding(building);floor=normalizePhotoFloor(floor);if(!building||!floor)throw Error('동·구역과 층을 모두 입력해주세요.');
- return changePhotos(photos,p=>{if(p.deletedAt)throw Error('삭제된 사진입니다.');return {...p,building,floor};});
+ const trimmedDetail=detail===undefined?undefined:detail.trim();
+ return changePhotos(photos,p=>{if(p.deletedAt)throw Error('삭제된 사진입니다.');const next:SitePhoto={...p,building,floor};if(trimmedDetail!==undefined){if(trimmedDetail)next.detail=trimmedDetail;else delete next.detail;}return next;});
 }
-export const updatePhotoLocation=(photo:SitePhoto,building:string,floor:string)=>updatePhotoLocations([photo],building,floor);
+export const updatePhotoLocation=(photo:SitePhoto,building:string,floor:string,detail?:string)=>updatePhotoLocations([photo],building,floor,detail);

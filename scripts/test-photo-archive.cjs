@@ -10,6 +10,12 @@ const check = async (name, run) => { await run(); count++; console.log(`PASS ${n
     assert.deepEqual(archiveParts('신반포 22차 현대ENG', { id: 'x', date: '2026-11-04', building: '102동', floor: '23F', name: 'KakaoTalk_20261104_092626558.jpg' }),
       { dir: ['신반포 22차 현대ENG', '2026-11-04'], file: '102동 23F_KakaoTalk_20261104_092626558.jpg' });
   });
+  await check('non-default photo vaults get their own subfolder and optional detail prefix while alform stays unchanged', () => {
+    assert.deepEqual(archiveParts('평촌 자이', { id: 'a', date: '2026-12-03', building: '103동', floor: '15F', category: 'alform', name: 'a.jpg' }),
+      { dir: ['평촌 자이', '2026-12-03'], file: '103동 15F_a.jpg' });
+    assert.deepEqual(archiveParts('평촌 자이', { id: 'r', date: '2026-12-03', building: '103동', floor: '15F', category: 'rebar', detail: '슬라브', name: 'b.jpg' }),
+      { dir: ['평촌 자이', '철근 배근', '2026-12-03'], file: '103동 15F_슬라브_b.jpg' });
+  });
   await check('characters Windows refuses become _, and trailing dots or spaces go', () => {
     assert.equal(safeName('A/B:C*D?"E<F>G|H\\I', 'x'), 'A_B_C_D__E_F_G_H_I');
     assert.equal(safeName('현장명. ', 'x'), '현장명');

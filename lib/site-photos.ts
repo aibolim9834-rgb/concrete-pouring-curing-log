@@ -1,8 +1,10 @@
 import { normalizePhotoBuilding, normalizePhotoFloor } from './floor';
+import type { PhotoCategory } from './photo-vaults';
 
-// A photo with logId is a 타설 사진 attached to that 타설일지 row; one without it is an 알폼핀 체결 사진.
+// A photo with logId is a 타설 사진 attached to that 타설일지 row; one without it belongs to a 현장 사진 vault (default: alform).
 export interface SitePhoto {
   id: string; siteId: string; logId?: string; date: string; building: string; floor: string;
+  category?: PhotoCategory; detail?: string;
   name: string; size: number; createdAt: number; deletedAt?: number; deletionBatchId?: string;
 }
 const request = <T>(r: IDBRequest<T>) => new Promise<T>((resolve,reject) => { r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); });
@@ -64,14 +66,18 @@ export function latestDeletedBatch(photos: SitePhoto[]) {
   if(!latest)return [];
   return latest.deletionBatchId?photos.filter(p=>p.deletedAt&&p.siteId===latest.siteId&&p.deletionBatchId===latest.deletionBatchId):[latest];
 }
-export async function updatePhotoLocations(photos: SitePhoto[], building: string, floor: string) {
+export async function updatePhotoLocations(photos: SitePhoto[], building: string, floor: string, detail?: string) {
   building=normalizePhotoBuilding(building);floor=normalizePhotoFloor(floor);
   if(!building||!floor)throw Error('동·구역과 층을 모두 입력해주세요.');
   if(!photos.length||photos.some(p=>p.siteId!==photos[0].siteId))throw Error('같은 현장의 사진을 선택해주세요.');
+  const trimmedDetail = detail === undefined ? undefined : detail.trim();
   await write(['metadata'],tx=>{
     const store=tx.objectStore('metadata');
     for(const photo of photos){const r=store.get(photo.id);
-      r.onsuccess=()=>{const current=r.result;if(!current||current.siteId!==photo.siteId||current.deletedAt){tx.abort();return;}store.put({...current,building,floor});};
+      r.onsuccess=()=>{const current=r.result;if(!current||current.siteId!==photo.siteId||current.deletedAt){tx.abort();return;}
+        const next: SitePhoto = {...current,building,floor};
+        if(trimmedDetail!==undefined){if(trimmedDetail)next.detail=trimmedDetail;else delete next.detail;}
+        store.put(next);};
     }
   });
 }

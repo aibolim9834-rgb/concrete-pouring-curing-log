@@ -6,7 +6,7 @@ import { Building2, Database } from 'lucide-react';
 
 type AppPage = 'logs' | 'progress' | 'photos';
 // One tab per page, in the same place on every page; the current one is marked with aria-current.
-const PAGES: [AppPage, string, string][] = [['logs', '타설일지', '/'], ['progress', '타설현황', '/progress'], ['photos', '기준층 알폼 사진', '/photos']];
+const PAGES: [AppPage, string, string][] = [['logs', '타설일지', '/'], ['progress', '타설현황', '/progress'], ['photos', '현장 사진', '/photos']];
 
 interface HeaderProps {
   sites: Site[];
