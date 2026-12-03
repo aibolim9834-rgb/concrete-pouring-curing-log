@@ -68,7 +68,7 @@ function uiHarness(file, name, props, extra = {}) {
   const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
-  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
+  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
   return {states,events,get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return exports[name](props);}};
 }
 (async()=>{
@@ -676,6 +676,21 @@ function uiHarness(file, name, props, extra = {}) {
     // Conflict state shows reload guidance instead of blaming network connection.
     const staleTree=JSON.stringify(uiHarness('components/ProgressStructure.tsx','ProgressStructure',{...props,disabled:true,stale:true}).render());
     assert(staleTree.includes('새로 불러오기'));assert(!staleTree.includes('연결 상태'));
+    // Add building/stage passes a rebase callback and selects the resolved stageId; rename/delete pass undefined.
+    const base2={version:1,buildings:[{id:'b1',name:'101동',stages:progressModel.presetStages(3,1),records:{}},{id:'b2',name:'102동',stages:progressModel.presetStages(3,1),records:{}}]};
+    const structureMod=load('lib/progress-structure.ts');
+    const seen=[];let pickedStage='';
+    const addProps={document:base2,buildingId:'b1',stageId:'f2',disabled:false,adding:false,onAdding(){},onClose(){},onSelect(_doc,_bid,sid){pickedStage=sid||'';},commit:async(next,rebase)=>{seen.push(typeof rebase);if(rebase){const latest=structureMod.changeStage(base2,'b2','add','shared-f4','4F','f3');const merged=rebase(base2,latest);assert.ok(merged);return merged;}return next;},canUndo:false,onUndo:async()=>{}};
+    const addH=uiHarness('components/ProgressStructure.tsx','ProgressStructure',addProps);
+    one(addH.render(),n=>n.type==='button'&&n.props.children==='+ 층 추가').props.onClick();
+    one(addH.render(),n=>n.props?.['aria-label']==='층·단계 이름').props.onChange({target:{value:'4F'}});
+    await one(addH.render(),n=>n.props?.className==='structure-form').props.onSubmit({preventDefault(){}});
+    assert.equal(seen[0],'function');assert.equal(pickedStage,'shared-f4');
+    // Delete building does not pass a rebase callback.
+    one(addH.render(),n=>n.type==='button'&&n.props.children==='동 삭제').props.onClick();
+    const delModal=one(addH.render(),n=>n.type==='Modal');
+    await one(delModal,n=>n.type==='button'&&n.props.children==='삭제').props.onClick();
+    assert.equal(seen[1],'undefined');
   });
   await check('site rename saves the trimmed name, keeps the id and rejects failures and duplicates',async()=>{
     const ok=appHarness({data:{id:site.id},error:null});await find(ok.render(),'SiteModal').props.onRenameSite(site.id,'  새 현장명 ');
@@ -849,6 +864,124 @@ function uiHarness(file, name, props, extra = {}) {
     assert(!rendered.includes('기상 필터'),'weather filter dropdown removed');
     assert(rendered.includes('log-filter-building'),'building filter keeps max-width class');
     assert(rendered.includes('log-toolbar-divider'),'toolbar integrates filters in one row');
+  });
+  await check('PouringProgress refreshes on visibilitychange and focus after cooldown, pauses while editing, and keeps 새로 불러오기 clickable on inline conflict',async()=>{
+    let now=10_000,fetchCount=0,visibility='visible';
+    const docListeners=new Map(),winListeners=new Map();
+    const doc1={version:1,buildings:[{id:'b1',name:'101동',stages:model.presetStages(3,1),records:{}}]};
+    const doc2=structuredClone(doc1);doc2.buildings[0].records.f2={date:'',status:'none',color:'#ffffff',plannedDate:'2026-06-01'};
+    const doc3=structuredClone(doc2);doc3.buildings[0].records.f3={date:'',status:'none',color:'#ffffff',plannedDate:'2026-06-05'};
+    let server={document:doc1,revision:1,mode:'cloud'};
+    const conflictErr=Object.assign(new Error('다른 화면에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.'),{isProgressConflict:true});
+    const states=[],refs=[],prevDeps=[];let cursor=0,refCursor=0,effectCursor=0,effects=[];
+    const react={
+      Fragment:'Fragment',
+      useState(init){const i=cursor++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
+      useEffect(fn,deps){const i=effectCursor++;const prev=prevDeps[i];const changed=!deps||!prev||deps.length!==prev.length||deps.some((d,k)=>!Object.is(d,prev[k]));prevDeps[i]=deps;if(changed)effects.push({fn,deps});},
+      useCallback(fn){return fn;},
+      useRef(v){return refs[refCursor++] ||= {current:v};},
+    };
+    react.default=react;
+    const jsx=(type,props)=>({type,props});
+    const progressEntries=load('lib/progress-entries.ts');
+    const deps={
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      clsx:{clsx:(...a)=>a.filter(Boolean).join(' ')},
+      'tailwind-merge':{twMerge:s=>s},
+      './ShortDateInput':{ShortDateInput:'ShortDateInput'},
+      './ConfirmDialog':{askConfirm:async()=>true},
+      './ProgressPrint':{ProgressPrint:'ProgressPrint'},
+      './ProgressStructure':{ProgressStructure:'ProgressStructure'},
+      './ExportMenu':{ExportMenu:'ExportMenu'},
+      './ProgressBuildingNav':{ProgressBuildingNav:'ProgressBuildingNav',ProgressFloatingHeader:'ProgressFloatingHeader'},
+      '@/lib/date-only':load('lib/date-only.ts'),
+      '@/lib/progress-schedule':load('lib/progress-schedule.ts'),
+      '@/lib/inline-date':load('lib/inline-date.ts'),
+      '@/lib/progress-color':load('lib/progress-color.ts'),
+      '@/lib/pouring-progress':model,
+      '@/lib/progress-entries':progressEntries,
+      '@/lib/progress-storage':{
+        loadProgress:async()=>server,
+        fetchCloudProgress:async()=>{fetchCount++;return server;},
+        saveProgressWithRebase:async()=>{throw conflictErr;},
+        isProgressConflictError:e=>Boolean(e&&e.isProgressConflict),
+      },
+      '@/lib/progress-rebase':load('lib/progress-rebase.ts'),
+      '@/lib/event-log':eventLogStub,
+      '@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
+      '@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>''},
+      '@/lib/progress-image':{progressImage:async()=>''},
+      '@/lib/progress-editor':load('lib/progress-editor.ts'),
+    };
+    const win={
+      document:{
+        get visibilityState(){return visibility;},
+        documentElement:{style:{setProperty(){}}},
+        querySelector:()=>null,
+        addEventListener:(t,fn)=>docListeners.set(t,fn),
+        removeEventListener:(t)=>docListeners.delete(t),
+      },
+      addEventListener:(t,fn)=>winListeners.set(t,fn),
+      removeEventListener:(t)=>winListeners.delete(t),
+      setTimeout,clearTimeout,
+    };
+    const FakeDate=class extends Date{static now(){return now;}};
+    const {PouringProgress}=load('components/PouringProgress.tsx',deps,{window:win,Date:FakeDate,ResizeObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>fn(),setTimeout,clearTimeout});
+    const render=()=>{cursor=0;refCursor=0;effectCursor=0;effects=[];return PouringProgress({site});};
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    // Mount & run initial effects (loadProgress + visibilitychange/focus listeners)
+    render();
+    effects.forEach(e=>e.fn());
+    await new Promise(setImmediate);
+    let tree=render();
+    assert.equal(fetchCount,0);
+    // Within 5s cooldown -> visibilitychange does not fetch
+    server={document:doc2,revision:2,mode:'cloud'};
+    now+=3000;
+    docListeners.get('visibilitychange')();
+    await new Promise(setImmediate);
+    assert.equal(fetchCount,0);
+    // Past 5s cooldown -> visibilitychange fetches rev 2 and notifies
+    now+=3000;
+    docListeners.get('visibilitychange')();
+    await new Promise(setImmediate);
+    assert.equal(fetchCount,1);
+    tree=render();
+    assert(JSON.stringify(tree).includes('다른 화면의 최신 변경을 반영했습니다.'));
+    assert(JSON.stringify(tree).includes('26.06.01'));
+    // Past 5s cooldown -> window focus fetches rev 3
+    server={document:doc3,revision:3,mode:'cloud'};
+    now+=6000;
+    winListeners.get('focus')();
+    await new Promise(setImmediate);
+    assert.equal(fetchCount,2);
+    tree=render();
+    assert(JSON.stringify(tree).includes('26.06.05'));
+    // While ProgressStructure form is editing -> focus skips refresh
+    find(tree,'ProgressStructure').props.onEditingChange(true);
+    server={document:doc3,revision:4,mode:'cloud'};
+    now+=6000;
+    winListeners.get('focus')();
+    await new Promise(setImmediate);
+    assert.equal(fetchCount,2);
+    find(tree,'ProgressStructure').props.onEditingChange(false);
+    // Inline edit hitting conflict keeps 새로 불러오기 clickable (not deadlocked) and Esc closes inline edit
+    const cellBtn=all(tree,n=>n.type==='button'&&n.props?.['aria-label']?.includes('101동 1F 예정일'))[0];
+    cellBtn.props.onDoubleClick();
+    tree=render();
+    effects.forEach(e=>e.fn());
+    const form=all(tree,n=>n.type==='form'&&n.props?.className==='inline-cell-edit')[0];
+    await form.props.onSubmit({preventDefault(){}});
+    await new Promise(setImmediate);
+    tree=render();
+    const reloadBtn=all(tree,n=>n.type==='button'&&n.props?.children==='새로 불러오기')[0];
+    assert.ok(reloadBtn,'새로 불러오기 button rendered on conflict');
+    assert.equal(reloadBtn.props.disabled,false,'새로 불러오기 must stay enabled during inline conflict');
+    assert(JSON.stringify(tree).includes('다른 화면에서 변경되었습니다. 위쪽 ‘새로 불러오기’를 눌러주세요.'));
+    // Pressing Escape on window closes the inline edit even when the input is disabled
+    winListeners.get('keydown')({key:'Escape',preventDefault(){}});
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='form'&&n.props?.className==='inline-cell-edit').length,0);
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

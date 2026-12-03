@@ -65,3 +65,37 @@ export async function saveProgress(site: string, current: ProgressSnapshot, docu
   }
   return { document, revision, mode: current.mode };
 }
+
+/** 이미 클라우드 모드로 열린 화면에서 로컬 마이그레이션 검사를 생략하고 서버 최신본만 조회합니다. */
+export async function fetchCloudProgress(site: string): Promise<ProgressSnapshot> {
+  const { data, error } = await timed(
+    signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(),
+    READ_TIMEOUT_MESSAGE,
+  );
+  if (error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', error);
+  if (data) validateProgress(data.document);
+  return { document: data?.document || emptyProgress(), revision: data?.revision || 0, mode: 'cloud' };
+}
+
+/**
+ * 저장 시 버전 충돌이 나면 rebase 콜백이 허용한 안전한 변경에 한해
+ * 서버 최신본을 불러와 최대 1회 자동 재적용·재저장합니다.
+ */
+export async function saveProgressWithRebase(
+  site: string,
+  current: ProgressSnapshot,
+  document: ProgressDocument,
+  rebase?: (base: ProgressDocument, latest: ProgressDocument) => ProgressDocument | null,
+): Promise<{ snapshot: ProgressSnapshot; rebased: boolean }> {
+  try {
+    const snapshot = await saveProgress(site, current, document);
+    return { snapshot, rebased: false };
+  } catch (error) {
+    if (!isProgressConflictError(error) || !rebase || current.mode !== 'cloud') throw error;
+    const latest = await fetchCloudProgress(site);
+    const merged = rebase(current.document, latest.document);
+    if (!merged) throw error;
+    const snapshot = await saveProgress(site, latest, merged);
+    return { snapshot, rebased: true };
+  }
+}

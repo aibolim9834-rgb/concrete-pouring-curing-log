@@ -3,17 +3,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { buildingLabel, presetStages, ProgressDocument, progressId, validateProgress } from '@/lib/pouring-progress';
 import { changeStage, floorName, sameNameRow } from '@/lib/progress-structure';
+import { rebaseAddBuilding, rebaseAddStage } from '@/lib/progress-rebase';
 import { shortDate } from '@/lib/date-only';
 import { Modal } from './Modal';
 
+type ProgressRebase = (base: ProgressDocument, latest: ProgressDocument) => ProgressDocument | null;
+
 interface Props {
   document: ProgressDocument; buildingId: string; stageId: string; disabled: boolean; stale?: boolean;
-  adding: boolean; onAdding: (value: boolean) => void; onClose: () => void;
+  adding: boolean; onAdding: (value: boolean) => void; onEditingChange?: (editing: boolean) => void; onClose: () => void;
   onSelect: (document: ProgressDocument, bid: string, sid?: string) => void;
-  commit: (document: ProgressDocument) => Promise<boolean>;
+  commit: (document: ProgressDocument, rebase?: ProgressRebase) => Promise<boolean | ProgressDocument>;
   canUndo: boolean; onUndo: () => Promise<void>;
 }
-export function ProgressStructure({document,buildingId,stageId,disabled,stale=false,adding,onAdding,onClose,onSelect,commit,canUndo,onUndo}: Props) {
+export function ProgressStructure({document,buildingId,stageId,disabled,stale=false,adding,onAdding,onEditingChange,onClose,onSelect,commit,canUndo,onUndo}: Props) {
   const building = document.buildings.find(b => b.id === buildingId);
   const selectedStage = building?.stages.find(s => s.id === stageId);
   const [mode,setMode] = useState<'rename-building'|'add-stage'|'rename-stage'|null>(null);
@@ -33,6 +36,10 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
   useEffect(() => { if(actionStage.current!==stageId){setMode(null);setError('');setDialog(null);} },[stageId]);
   useEffect(() => { if (!stale) setError(''); }, [stale]);
   useEffect(() => {
+    onEditingChange?.(adding || mode !== null || dialog !== null);
+    return () => { onEditingChange?.(false); };
+  }, [adding, mode, dialog, onEditingChange]);
+  useEffect(() => {
     const list = listRef.current, row = list?.querySelector<HTMLElement>('[aria-current="true"]');
     if (list && row) {
       const top=row.offsetTop-list.offsetTop;
@@ -51,29 +58,43 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
   const topFloorPosition=()=>{const sorted=[...(building?.stages||[])].sort((a,b)=>b.order-a.order),roof=sorted.findIndex(s=>s.id==='roof'||s.name.trim()==='PH1'||s.name.trim()==='옥상');return (roof>=0?sorted[roof+1]?.id:undefined)??stageId;};
   // Cancelling a row rename puts focus back on that row's 수정 button.
   const cancelStageEdit=(id:string)=>{closeForm();requestAnimationFrame(()=>listRef.current?.querySelector<HTMLButtonElement>(`[data-stage-edit="${id}"]`)?.focus());};
-  async function save(e: React.FormEvent) {
+  async function save(e: React.FormEvent): Promise<void> {
     e.preventDefault();if(disabled)return;setError('');
     try {
       let next:ProgressDocument, bid=buildingId, sid=stageId;
+      let rebase: ProgressRebase | undefined;
       if(adding) {
         const label=buildingLabel(newName.trim());
         if(!label || document.buildings.some(b=>buildingLabel(b.name).trim()===label))throw Error('중복되지 않는 동 이름을 입력해주세요.');
         if(!floors.trim()||!basements.trim()||!Number.isInteger(+floors)||+floors<0||+floors>200||!Number.isInteger(+basements)||+basements<0||+basements>20)throw Error('지상층은 0~200, 지하층은 0~20의 정수로 입력해주세요.');
-        bid=progressId();sid='';next={...document,buildings:[...document.buildings,{id:bid,name:label,stages:presetStages(+floors,+basements),records:{}}]};
+        bid=progressId();sid='';
+        const created={id:bid,name:label,stages:presetStages(+floors,+basements),records:{}};
+        next={...document,buildings:[...document.buildings,created]};
+        rebase=(_base,latest)=>rebaseAddBuilding(latest,created);
       } else if(mode==='rename-building') {
         const label=buildingLabel(name.trim());
         if(!building||!label||document.buildings.some(b=>b.id!==buildingId&&buildingLabel(b.name).trim()===label))throw Error('중복되지 않는 동 이름을 입력해주세요.');
         next={...document,buildings:document.buildings.map(b=>b.id===buildingId?{...b,name:label}:b)};
+      } else if(mode==='add-stage') {
+        const fallbackId=progressId();
+        sid=sameNameRow(document,buildingId,name)?.id??fallbackId;
+        next=changeStage(document,buildingId,'add',sid,name,position);
+        rebase=(base,latest)=>{
+          const out=rebaseAddStage(base,latest,buildingId,fallbackId,name,position);
+          if(!out)return null;
+          sid=out.stageId;
+          return out.document;
+        };
       } else {
-        sid=mode==='add-stage'?sameNameRow(document,buildingId,name)?.id??progressId():stageId;
-        next=changeStage(document,buildingId,mode==='add-stage'?'add':'rename',sid,name,position);
+        next=changeStage(document,buildingId,'rename',sid,name,position);
       }
       validateProgress(next);
-      if(await commit(next)){closeForm();onSelect(next,bid,sid);}
+      const committed=await commit(next,rebase);
+      if(committed){const finalDoc=typeof committed==='object'?committed:next;closeForm();onSelect(finalDoc,bid,sid);}
       else setError('저장하지 못했습니다. 화면 위쪽 안내를 확인해주세요. 입력 내용은 유지됩니다.');
     } catch(e){setError(e instanceof Error?e.message:'입력 내용을 확인해주세요.');}
   }
-  async function confirmAction() {
+  async function confirmAction(): Promise<void> {
     if(disabled||!building)return;
     try {
       let next:ProgressDocument,bid=buildingId,sid=stageId;
@@ -89,7 +110,8 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
         }
         validateProgress(next);
       }
-      if(await commit(next)){setDialog(null);closeForm();onSelect(next,bid,sid);}
+      const committed=await commit(next);
+      if(committed){const finalDoc=typeof committed==='object'?committed:next;setDialog(null);closeForm();onSelect(finalDoc,bid,sid);}
       else setError('저장하지 못했습니다. 화면 위쪽 안내를 확인해주세요. 기존 자료는 유지됩니다.');
     } catch(e){setError(e instanceof Error?e.message:'저장하지 못했습니다.');}
   }

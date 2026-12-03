@@ -7,7 +7,7 @@ const ts = require('typescript');
 function load(file, dependencies = {}) {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(code, { module, exports: module.exports, require(id) { if (id in dependencies) return dependencies[id]; throw new Error(`Unexpected dependency: ${id}`); }, process: { env: {} }, console: { error() {} }, localStorage: storage, TextEncoder, crypto: require('node:crypto').webcrypto, AbortSignal, AbortController, setTimeout, clearTimeout });
+  vm.runInNewContext(code, { module, exports: module.exports, require(id) { if (id in dependencies) return dependencies[id]; throw new Error(`Unexpected dependency: ${id}`); }, process: { env: {} }, console: { error() {} }, localStorage: storage, TextEncoder, crypto: require('node:crypto').webcrypto, AbortSignal, AbortController, setTimeout, clearTimeout, structuredClone });
   return module.exports;
 }
 const entries = new Map();
@@ -141,6 +141,158 @@ const document = () => ({ version: 1, buildings: [{ id: 'b1', name: '101동', st
     await assert.rejects(netMod.saveProgress('site-a', current, document()), e => /연결 상태/.test(e.message) && !netMod.isProgressConflictError(e) && e.dbCode === 'DB' && /Failed to fetch/.test(e.dbDetail));
     await assert.rejects(withResult({ data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }).saveProgress('site-a', current, document()), e => /서버가 이 저장을 받지 않았습니다.*\(오류 코드 42501\)/.test(e.message) && !/연결 상태/.test(e.message) && e.dbCode === '42501' && /row-level security/.test(e.dbDetail));
     assert.equal((await withResult({ data: { revision: 4 }, error: null }).saveProgress('site-a', current, document())).revision, 4);
+  });
+  const cloudStorage = load('lib/cloud-storage.ts');
+  const structure = load('lib/progress-structure.ts', { './pouring-progress': model });
+  const schedule = load('lib/progress-schedule.ts', { './pouring-progress': model, './date-only': load('lib/date-only.ts') });
+  const rebaseMod = load('lib/progress-rebase.ts', { './cloud-storage': cloudStorage, './pouring-progress': model, './progress-structure': structure });
+  await check('rebaseCellChanges merges non-overlapping cell edits and rejects overlap, rename, or deleted stages', () => {
+    const base = document();
+    const latest = structuredClone(base);
+    latest.buildings[0].records.f3 = { date: '2026-08-15', status: 'done', color: '#FFC000' };
+    const merged = rebaseMod.rebaseCellChanges(base, latest, ['b1:f1'], doc => {
+      const b = doc.buildings.find(x => x.id === 'b1');
+      b.records.f1 = { date: '2026-08-01', status: 'done', color: '#92D050', comparisonStage: schedule.previousStageId(b, 'f1') };
+    });
+    assert.ok(merged);
+    assert.equal(merged.buildings[0].records.f1.date, '2026-08-01');
+    assert.equal(merged.buildings[0].records.f3.date, '2026-08-15');
+    // Same cell edited elsewhere -> reject
+    const overlap = structuredClone(base);
+    overlap.buildings[0].records.f2 = { date: '2026-08-09', status: 'done', color: '#284654' };
+    assert.equal(rebaseMod.rebaseCellChanges(base, overlap, ['b1:f2'], () => {}), null);
+    // Building renamed -> reject
+    const renamedB = structuredClone(base); renamedB.buildings[0].name = '102동';
+    assert.equal(rebaseMod.rebaseCellChanges(base, renamedB, ['b1:f1'], () => {}), null);
+    // Stage renamed -> reject
+    const renamedS = structuredClone(base); renamedS.buildings[0].stages.find(s => s.id === 'f1').name = '기준층';
+    assert.equal(rebaseMod.rebaseCellChanges(base, renamedS, ['b1:f1'], () => {}), null);
+    // Previous stage deleted in latest -> comparisonStage recomputed cleanly on latest without throwing
+    const deletedPrev = structure.changeStage(base, 'b1', 'delete', 'f1');
+    const mergedAfterDelete = rebaseMod.rebaseCellChanges(base, deletedPrev, ['b1:f3'], doc => {
+      const b = doc.buildings.find(x => x.id === 'b1');
+      b.records.f3 = { date: '2026-08-20', status: 'done', color: '#FFC000', comparisonStage: schedule.previousStageId(b, 'f3') };
+    });
+    assert.ok(mergedAfterDelete);
+    assert.equal(mergedAfterDelete.buildings[0].records.f3.comparisonStage, 'f2');
+    model.validateProgress(mergedAfterDelete);
+  });
+  await check('rebaseAddBuilding and rebaseAddStage safely merge additions and block duplicates or moved references', () => {
+    const base = document();
+    const latest = structuredClone(base);
+    latest.buildings[0].records.f3 = { date: '2026-08-15', status: 'done', color: '#FFC000' };
+    const newB = { id: 'b2', name: '102동', stages: model.presetStages(2, 1), records: {} };
+    const addedB = rebaseMod.rebaseAddBuilding(latest, newB);
+    assert.ok(addedB);
+    assert.equal(addedB.buildings.length, 2);
+    assert.equal(addedB.buildings[0].records.f3.date, '2026-08-15');
+    // Duplicate building name -> reject
+    assert.equal(rebaseMod.rebaseAddBuilding(addedB, { id: 'b3', name: '102', stages: model.presetStages(1, 0), records: {} }), null);
+    // Add stage on unique name
+    const addedS = rebaseMod.rebaseAddStage(base, latest, 'b1', 'new-s1', '4F', 'f3');
+    assert.ok(addedS);
+    assert.equal(addedS.stageId, 'new-s1');
+    assert.ok(addedS.document.buildings[0].stages.some(s => s.id === 'new-s1' && s.name === '4F'));
+    assert.equal(addedS.document.buildings[0].records.f3.date, '2026-08-15');
+    // Another building concurrently added 4F -> join that shared row id
+    const withB2 = structuredClone(base);
+    withB2.buildings.push({ id: 'b2', name: '102동', stages: model.presetStages(3, 1), records: {} });
+    const latestWithShared = structure.changeStage(withB2, 'b2', 'add', 'shared-f4', '4F', 'f3');
+    const joined = rebaseMod.rebaseAddStage(withB2, latestWithShared, 'b1', 'fallback-f4', '4F', 'f3');
+    assert.ok(joined);
+    assert.equal(joined.stageId, 'shared-f4');
+    assert.ok(joined.document.buildings[0].stages.some(s => s.id === 'shared-f4' && s.name === '4F'));
+    // Expected join row disappeared in latest -> reject
+    assert.equal(rebaseMod.rebaseAddStage(latestWithShared, withB2, 'b1', 'fallback-f4', '4F', 'f3'), null);
+    // Duplicate stage in same building -> reject
+    assert.equal(rebaseMod.rebaseAddStage(base, addedS.document, 'b1', 'new-s2', '4F', 'f3'), null);
+    // Reference `above` stage deleted or renamed -> reject
+    const deletedRef = structure.changeStage(base, 'b1', 'delete', 'f3');
+    assert.equal(rebaseMod.rebaseAddStage(base, deletedRef, 'b1', 'new-s3', '4F', 'f3'), null);
+    const renamedRef = structure.changeStage(base, 'b1', 'rename', 'f3', '최상층');
+    assert.equal(rebaseMod.rebaseAddStage(base, renamedRef, 'b1', 'new-s4', '4F', 'f3'), null);
+  });
+  await check('saveProgressWithRebase retries at most once on conflict and preserves ProgressConflictError on rejection', async () => {
+    const makeStore = (updates, selects) => {
+      let updateCalls = 0, selectCalls = 0, savedPayloads = [];
+      const mod = load('lib/progress-storage.ts', {
+        './supabase': {
+          supabase: {
+            from() {
+              let op = 'select', payload = null;
+              const q = {
+                update(v) { op = 'update'; payload = v; return q; },
+                insert(v) { op = 'insert'; payload = v; return q; },
+                eq() { return q; },
+                select() { return q; },
+                abortSignal() { return q; },
+                single: async () => updates[updateCalls++] ?? { data: null, error: null },
+                maybeSingle: async () => {
+                  if (op === 'update') { savedPayloads.push(payload); return updates[updateCalls++] ?? { data: null, error: null }; }
+                  return selects[selectCalls++] ?? { data: null, error: null };
+                },
+              };
+              return q;
+            },
+          },
+        },
+        './pouring-progress': model, './request-timeout': requestTimeout, './cloud-storage': cloudStorage, './db-error': load('lib/db-error.ts'),
+      });
+      return { mod, stats: () => ({ updateCalls, selectCalls, savedPayloads }) };
+    };
+    const base = document();
+    const latestDoc = structuredClone(base);
+    latestDoc.buildings[0].records.f3 = { date: '2026-08-15', status: 'done', color: '#FFC000' };
+    const ourDoc = structuredClone(base);
+    ourDoc.buildings[0].records.f1 = { date: '2026-08-01', status: 'done', color: '#92D050' };
+    const current = { document: base, revision: 3, mode: 'cloud' };
+    // 1) Conflict -> fetch latest -> rebase -> 2nd save succeeds
+    const ok = makeStore(
+      [{ data: null, error: null }, { data: { revision: 5 }, error: null }],
+      [{ data: { document: latestDoc, revision: 4 }, error: null }],
+    );
+    const res = await ok.mod.saveProgressWithRebase('site-a', current, ourDoc, (b, l) =>
+      rebaseMod.rebaseCellChanges(b, l, ['b1:f1'], doc => {
+        doc.buildings[0].records.f1 = { date: '2026-08-01', status: 'done', color: '#92D050' };
+      }),
+    );
+    assert.equal(res.rebased, true);
+    assert.equal(res.snapshot.revision, 5);
+    assert.equal(res.snapshot.document.buildings[0].records.f1.date, '2026-08-01');
+    assert.equal(res.snapshot.document.buildings[0].records.f3.date, '2026-08-15');
+    assert.equal(ok.stats().updateCalls, 2);
+    assert.equal(ok.stats().selectCalls, 1);
+    // 2) Rebase returns null -> throws ProgressConflictError without 2nd update
+    const rej = makeStore([{ data: null, error: null }], [{ data: { document: latestDoc, revision: 4 }, error: null }]);
+    await assert.rejects(
+      rej.mod.saveProgressWithRebase('site-a', current, ourDoc, () => null),
+      e => rej.mod.isProgressConflictError(e) && e.name === 'Error' && e.dbCode === undefined,
+    );
+    assert.equal(rej.stats().updateCalls, 1);
+    assert.equal(rej.stats().selectCalls, 1);
+    // 3) 2nd save also conflicts -> stops after 1 retry
+    const dbl = makeStore(
+      [{ data: null, error: null }, { data: null, error: null }],
+      [{ data: { document: latestDoc, revision: 4 }, error: null }],
+    );
+    await assert.rejects(
+      dbl.mod.saveProgressWithRebase('site-a', current, ourDoc, (b, l) =>
+        rebaseMod.rebaseCellChanges(b, l, ['b1:f1'], doc => {
+          doc.buildings[0].records.f1 = { date: '2026-08-01', status: 'done', color: '#92D050' };
+        }),
+      ),
+      e => dbl.mod.isProgressConflictError(e) && e.name === 'Error' && e.dbCode === undefined,
+    );
+    assert.equal(dbl.stats().updateCalls, 2);
+    assert.equal(dbl.stats().selectCalls, 1);
+    // 4) Excluded operation (no rebase callback) -> fails immediately without select
+    const noRebase = makeStore([{ data: null, error: null }], []);
+    await assert.rejects(
+      noRebase.mod.saveProgressWithRebase('site-a', current, ourDoc),
+      e => noRebase.mod.isProgressConflictError(e),
+    );
+    assert.equal(noRebase.stats().updateCalls, 1);
+    assert.equal(noRebase.stats().selectCalls, 0);
   });
   console.log(`${count} checks passed; no network calls.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

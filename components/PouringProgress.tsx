@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { difference, gap, shortDate } from '@/lib/date-only';
 import { previousStageId } from '@/lib/progress-schedule';
 import { ShortDateInput } from './ShortDateInput';
@@ -16,7 +16,8 @@ import { twMerge } from 'tailwind-merge';
 import { Site } from '@/lib/types';
 import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
-import { isProgressConflictError, loadProgress, ProgressSnapshot, saveProgress } from '@/lib/progress-storage';
+import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, saveProgressWithRebase } from '@/lib/progress-storage';
+import { rebaseCellChanges } from '@/lib/progress-rebase';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
 import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
@@ -84,6 +85,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const [buildingId, setBuildingId] = useState('');
   const [addingBuilding, setAddingBuilding] = useState(false);
   const [stageId, setStageId] = useState('');
+  const structureEditingRef = useRef(false);
+  const handleStructureEditing = useCallback((editing: boolean) => { structureEditingRef.current = editing; }, []);
+  const lastSyncAtRef = useRef(0);
+  const snapshotRef = useRef<ProgressSnapshot | null>(null); snapshotRef.current = snapshot;
+  const staleRef = useRef(false); staleRef.current = stale;
+  const filterRef = useRef('all'); filterRef.current = filter;
+  const selectedRef = useRef<string[]>([]); selectedRef.current = selected;
+  const buildingIdRef = useRef(''); buildingIdRef.current = buildingId;
+  const stageIdRef = useRef(''); stageIdRef.current = stageId;
   const document = snapshot?.document || emptyProgress();
   const visible = document.buildings.filter(b => filter === 'all' || b.id === filter);
   const [selectedBuildingId, selectedStageId] = selected.length === 1 ? selected[0].split(':') : [];
@@ -123,8 +133,20 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       window.document.addEventListener('click', swallow, { capture: true, once: true });
       window.setTimeout(() => window.document.removeEventListener('click', swallow, true), 1000);
     };
+    // 입력란이 비활성화(충돌 등)되거나 포커스가 빠져도 Esc로 인라인 입력을 닫을 수 있게 한다.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || lock.current) return;
+      e.preventDefault();
+      clearInlineAutoSave(); inlineKeyRef.current = null;
+      setInlineEdit(null);
+      setNotice('셀 입력을 취소했습니다.');
+    };
     window.document.addEventListener('pointerdown', press, true);
-    return () => window.document.removeEventListener('pointerdown', press, true);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.document.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('keydown', esc);
+    };
   }, [editingCell]);
   useEffect(() => {
     // When the one-row color strip overflows, a plain mouse wheel scrolls it sideways; at either end the page scrolls as usual.
@@ -143,6 +165,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     let active = true;
     // Preserve local originals when importing existing records into cloud storage.
     loadProgress(site.id, cloudStorageEnabled()).then(value => { if (active) {
+      lastSyncAtRef.current = Date.now();
       setSnapshot(value); setStale(false); resetEditor(value.document);
       const first = value.document.buildings[0];
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(value.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
@@ -150,6 +173,56 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const changed = (e: StorageEvent) => { if (e.key === null || e.key === `cp_pouring_progress_v1:${site.id}`) { setStale(true); setError('다른 탭에서 현황을 변경했습니다. 새로 불러온 뒤 다시 입력해주세요.'); } };
     window.addEventListener('storage', changed);
     return () => { active = false; clearInlineAutoSave(); inlineKeyRef.current=null; window.removeEventListener('storage', changed); };
+  }, [site.id]);
+
+  // 다른 창·탭에서 돌아왔을 때 편집 중이 아니면 서버 최신본을 조용히 확인해 반영한다.
+  useEffect(() => {
+    if (!cloudStorageEnabled()) return;
+    let active = true;
+    const refreshOnReturn = () => {
+      if (window.document.visibilityState === 'hidden') return;
+      const current = snapshotRef.current;
+      if (!current || current.mode !== 'cloud' || lock.current || staleRef.current || inlineKeyRef.current || structureEditingRef.current) return;
+      if (Date.now() - lastSyncAtRef.current < 5000) return;
+      lastSyncAtRef.current = Date.now();
+      void fetchCloudProgress(site.id).then(latest => {
+        if (!active || lock.current || staleRef.current || inlineKeyRef.current || structureEditingRef.current) return;
+        const now = snapshotRef.current;
+        if (!now || latest.revision <= now.revision) return;
+        lastSyncAtRef.current = Date.now();
+        setSnapshot(latest); setHistory([]); setError('');
+        const doc = latest.document;
+        if (filterRef.current !== 'all' && !doc.buildings.some(b => b.id === filterRef.current)) setFilter('all');
+        const keptSelected = selectedRef.current.filter(key => {
+          const [bid, sid] = key.split(':');
+          return doc.buildings.some(b => b.id === bid && b.stages.some(s => s.id === sid));
+        });
+        if (keptSelected.length) {
+          setSelected(keptSelected);
+          if (keptSelected.length === 1) {
+            const [bid, sid] = keptSelected[0].split(':');
+            setBuildingId(bid); setStageId(sid);
+            setColor(doc.buildings.find(b => b.id === bid)?.records[sid]?.color || defaultColor);
+          } else if (!doc.buildings.some(b => b.id === buildingIdRef.current)) {
+            const [bid, sid] = keptSelected[0].split(':');
+            setBuildingId(bid); setStageId(sid);
+          }
+        } else if (!doc.buildings.some(b => b.id === buildingIdRef.current)) {
+          resetEditor(doc);
+        } else {
+          setSelected([]);
+          if (!doc.buildings.find(b => b.id === buildingIdRef.current)?.stages.some(s => s.id === stageIdRef.current)) setStageId('');
+        }
+        setNotice('다른 화면의 최신 변경을 반영했습니다.');
+      }).catch(() => { /* 백그라운드 복귀 확인 실패는 무시하고 실제 저장 시점에 검증한다. */ });
+    };
+    window.document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('focus', refreshOnReturn);
+    return () => {
+      active = false;
+      window.document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('focus', refreshOnReturn);
+    };
   }, [site.id]);
 
   function resetEditor(next: ProgressDocument, preferredId?: string) {
@@ -160,25 +233,38 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     setInlineEdit(null);
   }
 
-  async function commit(next: ProgressDocument, remember = true) {
-    if (!snapshot || lock.current) return false;
-    if (readOnly) { setError('종료된 현장은 읽기 전용입니다. 고치려면 먼저 "다시 진행"으로 바꿔주세요.'); return false; }
-    if (stale) { logEvent({ page: '타설현황', action: '타설현황 저장', outcome: 'warn', siteId: site.id, message: '다른 탭에서 변경되어 저장을 막음' }); setError('다른 탭에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.'); return false; }
+  async function commitDoc(
+    next: ProgressDocument,
+    remember = true,
+    rebase?: (base: ProgressDocument, latest: ProgressDocument) => ProgressDocument | null,
+  ): Promise<{ document: ProgressDocument; rebased: boolean } | null> {
+    if (!snapshot || lock.current) return null;
+    if (readOnly) { setError('종료된 현장은 읽기 전용입니다. 고치려면 먼저 "다시 진행"으로 바꿔주세요.'); return null; }
+    if (stale) { logEvent({ page: '타설현황', action: '타설현황 저장', outcome: 'warn', siteId: site.id, message: '다른 탭에서 변경되어 저장을 막음' }); setError('다른 탭에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.'); return null; }
     lock.current = true; setSaving(true); setError(''); setNotice('');
     try {
-      const saved = await tracked({ page: '타설현황', action: '타설현황 저장', siteId: site.id, target: `revision ${snapshot.revision ?? '-'}` }, () => saveProgress(site.id, snapshot, next));
-      if (remember) setHistory(h => [...h.slice(-19), snapshot.document]);
-      setSnapshot(saved); setNotice('저장했습니다.'); return true;
+      const { snapshot: saved, rebased } = await tracked(
+        { page: '타설현황', action: '타설현황 저장', siteId: site.id, target: `revision ${snapshot.revision ?? '-'}` },
+        () => saveProgressWithRebase(site.id, snapshot, next, rebase),
+        value => `revision ${value.snapshot.revision}${value.rebased ? ' (재적용)' : ''}`,
+      );
+      lastSyncAtRef.current = Date.now();
+      if (remember) setHistory(h => rebased ? [] : [...h.slice(-19), snapshot.document]);
+      setSnapshot(saved);
+      setNotice(rebased ? '최신 현황에 반영해 저장했습니다.' : '저장했습니다.');
+      return { document: saved.document, rebased };
     } catch (e) {
-      if (isProgressConflictError(e)) setStale(true);
+      if (isProgressConflictError(e)) {
+        setStale(true);
+        setInlineEdit(cur => cur ? { ...cur, error: '다른 화면에서 변경되었습니다. 위쪽 ‘새로 불러오기’를 눌러주세요.' } : null);
+      }
       setError(e instanceof Error ? e.message : '저장에 실패했습니다. 브라우저 저장 공간과 연결 상태를 확인해주세요.');
-      return false;
-    }
-    finally { lock.current = false; setSaving(false); }
+      return null;
+    } finally { lock.current = false; setSaving(false); }
   }
   async function reload() {
     if (lock.current) return;
-    try { const value = await loadProgress(site.id, cloudStorageEnabled()); setSnapshot(value); setStale(false); setHistory([]); setSelected([]); setFilter('all'); resetEditor(value.document); setError(''); setNotice('최신 현황을 불러왔습니다.'); }
+    try { const value = await (snapshot?.mode === 'cloud' ? fetchCloudProgress(site.id) : loadProgress(site.id, cloudStorageEnabled())); lastSyncAtRef.current = Date.now(); setSnapshot(value); setStale(false); setHistory([]); setSelected([]); setFilter('all'); resetEditor(value.document); setError(''); setNotice('최신 현황을 불러왔습니다.'); }
     catch(e) { const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 새로 불러오기', outcome: 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '불러오기에 실패했습니다. 연결 또는 저장 데이터를 확인해주세요.'); }
   }
   function selectRecord(next: ProgressDocument, bid: string, sid: string) {
@@ -287,32 +373,51 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     if(source==='input'){inlineAutoSaveRef.current=setTimeout(()=>{inlineAutoSaveRef.current=null;void saveInline(value);},400);}
     else void saveInline(value);
   }
-  async function saveInline(value?:string) {
+  async function saveInline(value?: string): Promise<void> {
     clearInlineAutoSave();
-    if(!inlineEdit || inlineKeyRef.current!==inlineEdit.key || inlineSavingRef.current || lock.current)return;
-    const edit={...inlineEdit,value:value??inlineEdit.value},b=document.buildings.find(b=>b.id===edit.bid),record=b?.records[edit.sid];
-    if(!b)return;
-    inlineSavingRef.current=true;
+    if (!inlineEdit || inlineKeyRef.current !== inlineEdit.key || inlineSavingRef.current || lock.current) return;
+    const edit = { ...inlineEdit, value: value ?? inlineEdit.value }, b = document.buildings.find(b => b.id === edit.bid), record = b?.records[edit.sid];
+    if (!b) return;
+    inlineSavingRef.current = true;
     try {
-      const next=structuredClone(document),target=next.buildings.find(b=>b.id===edit.bid)!;
-      if(edit.list){
-        const dates=parsePourDateList(edit.value);
-        if(dates.join()===pourDates(record).join()){inlineKeyRef.current=null;setInlineEdit(null);focusCell(edit.key);return;}
-        const updated=setPourDates(record,dates,record?.color || defaultColor);
-        if(record?.entries?.length && record.date!==updated.date && !await askConfirm({title:'타설일 변경',message:'마지막 타설일이 바뀌어 구역 내역의 공통 타설일도 함께 바뀝니다. 계속하시겠습니까?',confirmLabel:'변경'}))return;
-        target.records[edit.sid]={...updated,comparisonStage:updated.comparisonStage ?? previousStage(document,edit.bid,edit.sid)};
-      } else if(edit.add){
-        if(!validDate(edit.value))throw Error('추가할 타설일을 올바르게 입력해주세요.');
-        if(pourDates(record).includes(edit.value))throw Error('이미 넣은 타설일입니다.');
-        const updated=setPourDates(record,[...pourDates(record),edit.value],record?.color || defaultColor);
-        if(record?.entries?.length && record.date!==updated.date && !await askConfirm({title:'타설일 변경',message:'마지막 타설일이 바뀌어 구역 내역의 공통 타설일도 함께 바뀝니다. 계속하시겠습니까?',confirmLabel:'변경'}))return;
-        target.records[edit.sid]={...updated,comparisonStage:updated.comparisonStage ?? previousStage(document,edit.bid,edit.sid)};
-      } else target.records[edit.sid]=inlineDateRecord(record,edit.field,edit.value,record?.color || defaultColor,previousStage(document,edit.bid,edit.sid));
-      applyMonthColor(next,edit.bid,edit.sid,record);
-      if(!edit.add && !edit.list && edit.field==='actual' && record?.entries?.length && record.date!==edit.value && !await askConfirm({title:'타설일 변경',message:'이 층·단계의 모든 구역에 공통으로 적용되는 타설일을 변경하시겠습니까?',confirmLabel:'변경'}))return;
-      if(await commit(next)){inlineKeyRef.current=null;setInlineEdit(null);selectRecord(next,edit.bid,edit.sid);setNotice(buildingLabel(b.name)+' '+(b.stages.find(s=>s.id===edit.sid)?.name || '')+' '+(edit.list?'타설일을 저장했습니다.':edit.add?'타설일 '+shortDate(edit.value,'.')+'을 추가했습니다.':(edit.field==='planned'?'예정일':'타설일')+'을 저장했습니다.'));focusCell(edit.key);}
-    } catch(e) {setInlineEdit(current=>current ? {...current,error:e instanceof Error?e.message:'날짜를 확인해주세요.'}:null);}
-    finally {inlineSavingRef.current=false;}
+      const parsedDates = edit.list ? parsePourDateList(edit.value) : null;
+      if (parsedDates && parsedDates.join() === pourDates(record).join()) { inlineKeyRef.current = null; setInlineEdit(null); focusCell(edit.key); return; }
+      if (edit.add) {
+        if (!validDate(edit.value)) throw Error('추가할 타설일을 올바르게 입력해주세요.');
+        if (pourDates(record).includes(edit.value)) throw Error('이미 넣은 타설일입니다.');
+      }
+      const applyInline = (doc: ProgressDocument): void => {
+        const target = doc.buildings.find(x => x.id === edit.bid);
+        if (!target) throw Error('동을 찾을 수 없습니다.');
+        const cur = target.records[edit.sid];
+        if (edit.list && parsedDates) {
+          const updated = setPourDates(cur, parsedDates, cur?.color || defaultColor);
+          target.records[edit.sid] = { ...updated, comparisonStage: updated.comparisonStage ?? previousStage(doc, edit.bid, edit.sid) };
+        } else if (edit.add) {
+          const updated = setPourDates(cur, [...pourDates(cur), edit.value], cur?.color || defaultColor);
+          target.records[edit.sid] = { ...updated, comparisonStage: updated.comparisonStage ?? previousStage(doc, edit.bid, edit.sid) };
+        } else {
+          target.records[edit.sid] = inlineDateRecord(cur, edit.field, edit.value, cur?.color || defaultColor, previousStage(doc, edit.bid, edit.sid));
+        }
+        applyMonthColor(doc, edit.bid, edit.sid, cur);
+      };
+      const next = structuredClone(document);
+      applyInline(next);
+      const nextDate = next.buildings.find(x => x.id === edit.bid)?.records[edit.sid]?.date;
+      if (record?.entries?.length && ((edit.list || edit.add) ? record.date !== nextDate : edit.field === 'actual' && record.date !== edit.value)) {
+        const message = edit.add || edit.list
+          ? '마지막 타설일이 바뀌어 구역 내역의 공통 타설일도 함께 바뀝니다. 계속하시겠습니까?'
+          : '이 층·단계의 모든 구역에 공통으로 적용되는 타설일을 변경하시겠습니까?';
+        if (!await askConfirm({ title: '타설일 변경', message, confirmLabel: '변경' })) return;
+      }
+      const res = await commitDoc(next, true, (base, latest) => rebaseCellChanges(base, latest, [`${edit.bid}:${edit.sid}`], applyInline));
+      if (res) {
+        inlineKeyRef.current = null; setInlineEdit(null); selectRecord(res.document, edit.bid, edit.sid);
+        if (!res.rebased) setNotice(buildingLabel(b.name) + ' ' + (b.stages.find(s => s.id === edit.sid)?.name || '') + ' ' + (edit.list ? '타설일을 저장했습니다.' : edit.add ? '타설일 ' + shortDate(edit.value, '.') + '을 추가했습니다.' : (edit.field === 'planned' ? '예정일' : '타설일') + '을 저장했습니다.'));
+        focusCell(edit.key);
+      }
+    } catch (e) { setInlineEdit(current => current ? { ...current, error: e instanceof Error ? e.message : '날짜를 확인해주세요.' } : null); }
+    finally { inlineSavingRef.current = false; }
   }
   function renderInlineDate() {
     if(!inlineEdit)return null;
@@ -331,32 +436,38 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     if (!snapshot || lock.current || stale || !selected.length) return;
     if (await applyRecords('color', nextColor)) setColor(nextColor);
   }
-  async function applyRecords(action: 'color' | 'clear-color' | 'clear', selectedColor = color) {
+  async function applyRecords(action: 'color' | 'clear-color' | 'clear', selectedColor = color): Promise<boolean> {
     const targets = visibleSelection(document, selected, filter);
-    if (targets.length !== selected.length) { setSelected(targets); setError('표시 범위가 바뀌었습니다. 칸을 다시 선택해주세요.'); return; }
-    if (!targets.length) { setError('표에서 입력할 칸을 선택해주세요.'); return; }
-    const next = structuredClone(document);
-    let changed = 0;
-    for (const key of targets) {
-      const [bid, sid] = key.split(':'); const b = next.buildings.find(x => x.id === bid);
-      if (!b || !b.stages.some(s => s.id === sid)) continue;
-      if (action === 'clear') { if (b.records[sid]) { delete b.records[sid]; changed++; } }
-      else if (action === 'clear-color') {
-        const record = b.records[sid], cleared = clearProgressColor(record);
-        if (cleared && cleared !== record) { b.records[sid] = cleared; changed++; }
+    if (targets.length !== selected.length) { setSelected(targets); setError('표시 범위가 바뀌었습니다. 칸을 다시 선택해주세요.'); return false; }
+    if (!targets.length) { setError('표에서 입력할 칸을 선택해주세요.'); return false; }
+    const applyAction = (doc: ProgressDocument): number => {
+      let count = 0;
+      for (const key of targets) {
+        const [bid, sid] = key.split(':'); const b = doc.buildings.find(x => x.id === bid);
+        if (!b || !b.stages.some(s => s.id === sid)) continue;
+        if (action === 'clear') { if (b.records[sid]) { delete b.records[sid]; count++; } }
+        else if (action === 'clear-color') {
+          const rec = b.records[sid], cleared = clearProgressColor(rec);
+          if (cleared && cleared !== rec) { b.records[sid] = cleared; count++; }
+        }
+        else { b.records[sid] = setProgressColor(b.records[sid], selectedColor); count++; }
       }
-      else { b.records[sid] = setProgressColor(b.records[sid], selectedColor); changed++; }
-    }
-    if (!changed) { setNotice(action === 'clear-color' ? '지울 색상이 없습니다.' : '변경할 기록이 없습니다.'); return; }
-    if (action === 'clear' && !await askConfirm({ title: '타설 기록 지우기', message: `선택한 ${changed}개 타설 기록을 지우시겠습니까? 동과 층은 유지됩니다.`, confirmLabel: '지우기', danger: true })) return;
-    const saved = await commit(next);
-    if (saved && action === 'clear-color') setNotice(`${changed}칸의 색상만 지웠습니다.`);
-    return saved;
+      return count;
+    };
+    const next = structuredClone(document);
+    const changed = applyAction(next);
+    if (!changed) { setNotice(action === 'clear-color' ? '지울 색상이 없습니다.' : '변경할 기록이 없습니다.'); return false; }
+    if (action === 'clear' && !await askConfirm({ title: '타설 기록 지우기', message: `선택한 ${changed}개 타설 기록을 지우시겠습니까? 동과 층은 유지됩니다.`, confirmLabel: '지우기', danger: true })) return false;
+    const rebase = action === 'clear' ? undefined : (base: ProgressDocument, latest: ProgressDocument): ProgressDocument | null =>
+      rebaseCellChanges(base, latest, targets, doc => { applyAction(doc); });
+    const res = await commitDoc(next, true, rebase);
+    if (res && !res.rebased && action === 'clear-color') setNotice(`${changed}칸의 색상만 지웠습니다.`);
+    return !!res;
   }
-  async function fillMonths() {
+  async function fillMonths(): Promise<void> {
     const next = structuredClone(document), changed = fillMonthColors(next);
     if (!changed) { setNotice('채울 칸이 없습니다.'); return; }
-    if (await commit(next)) setNotice(`${changed}칸을 월별 색으로 채웠습니다.`);
+    if (await commitDoc(next)) setNotice(`${changed}칸을 월별 색으로 채웠습니다.`);
   }
   // Below 1200px the panel sits under the table, so opening it brings it into view.
   function showPanel() {
@@ -371,9 +482,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     if (sid) { setMultiple(false); selectRecord(next,bid,sid); }
     else resetEditor(next,bid);
   }
-  async function undo() {
+  async function undo(): Promise<void> {
     const previous = history[history.length - 1];
-    if (previous && await commit(previous,false)) {
+    if (previous && await commitDoc(previous, false)) {
       setHistory(h => h.slice(0,-1)); setFilter('all'); resetEditor(previous);
       setAddingBuilding(false); setPanel('structure'); setNotice('이전 상태로 되돌렸습니다.');
     }
@@ -400,15 +511,27 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   function actualExtraWidth(b: ProgressDocument['buildings'][number]) {
     return inlineEdit?.add && inlineEdit.bid === b.id ? pourDates(b.records[inlineEdit.sid]).length * 50 + 8 : extraDateWidth(b);
   }
-  async function changePourDates(next: string[]) {
+  async function changePourDates(next: string[]): Promise<void> {
     if (!snapshot || lock.current || stale || inlineEdit || !selectedBuilding || !selectedStage) return;
     try {
       const record = selectedBuilding.records[selectedStageId], updated = setPourDates(record, next, color);
       if (record?.entries?.length && record.date !== updated.date && !await askConfirm({title:'타설일 변경',message:'마지막 타설일이 바뀌어 구역 내역의 공통 타설일도 함께 바뀝니다. 계속하시겠습니까?',confirmLabel:'변경'})) return;
-      const doc = structuredClone(document), target = doc.buildings.find(b => b.id === selectedBuildingId)!;
-      target.records[selectedStageId] = { ...updated, comparisonStage: updated.comparisonStage ?? previousStage(document, selectedBuildingId, selectedStageId) };
-      applyMonthColor(doc, selectedBuildingId, selectedStageId, record);
-      if (await commit(doc)) { selectRecord(doc, selectedBuildingId, selectedStageId); setPourDraft(''); setNotice(`${buildingLabel(selectedBuilding.name)} ${selectedStage.name} 타설일을 저장했습니다.`); }
+      const applyDates = (doc: ProgressDocument): void => {
+        const target = doc.buildings.find(b => b.id === selectedBuildingId);
+        if (!target) throw Error('동을 찾을 수 없습니다.');
+        const cur = target.records[selectedStageId];
+        const nextRec = setPourDates(cur, next, color);
+        target.records[selectedStageId] = { ...nextRec, comparisonStage: nextRec.comparisonStage ?? previousStage(doc, selectedBuildingId, selectedStageId) };
+        applyMonthColor(doc, selectedBuildingId, selectedStageId, cur);
+      };
+      const doc = structuredClone(document);
+      applyDates(doc);
+      const res = await commitDoc(doc, true, (base, latest) => rebaseCellChanges(base, latest, [`${selectedBuildingId}:${selectedStageId}`], applyDates));
+      if (res) {
+        selectRecord(res.document, selectedBuildingId, selectedStageId);
+        setPourDraft('');
+        if (!res.rebased) setNotice(`${buildingLabel(selectedBuilding.name)} ${selectedStage.name} 타설일을 저장했습니다.`);
+      }
     } catch (e) { setError(e instanceof Error ? e.message : '타설일을 확인해주세요.'); }
   }
   function renderCellEditor() {
@@ -481,7 +604,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <button className="ui-button" disabled={!snapshot || saving || !!inlineEdit} onClick={() => { setPanel('structure'); setAddingBuilding(false); showPanel(); }}>동·층 관리</button>
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
       </div></div>
-    {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving || !!inlineEdit} onClick={reload}>새로 불러오기</button>}{stale && inlineEdit && <p className="ui-note">셀 입력을 취소한 뒤 다시 불러와주세요.</p>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
+    {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving} onClick={reload}>새로 불러오기</button>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
     <div className="progress-toolbar-row print:hidden">
       <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span></fieldset>
       <span className="progress-toolbar-divider" aria-hidden="true" />
@@ -553,8 +676,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       <p className="sr-only">예정일·타설일은 더블클릭, Enter 또는 숫자 입력으로 수정하고, 올바른 날짜 입력 완료 후 자동 저장됩니다. 차이는 타설일에서 예정일을 뺀 일수입니다. 완료 단계는 기준일 기준이며 전체 공정률이 아닙니다.</p></div>
       {panel && <ProgressStructure document={document} buildingId={buildingId} stageId={stageId}
         disabled={saving || !snapshot || stale || readOnly || !!inlineEdit} stale={stale} adding={addingBuilding} onAdding={setAddingBuilding}
+        onEditingChange={handleStructureEditing}
         onClose={() => {setPanel(null);setAddingBuilding(false);}} onSelect={selectStructure}
-        commit={commit} canUndo={!!history.length} onUndo={undo}/>}
+        commit={(next, rebase) => commitDoc(next, true, rebase).then(res => (res ? res.document : false))} canUndo={!!history.length} onUndo={undo}/>}
 
     </div>
     {!!entryReport.length && <section className="progress-entry-report" aria-label="구역별 타설 내역 출력"><h3 className="ui-section-title">같은 날 부위·구역별 타설 내역</h3><table className="progress-table"><thead><tr>{['동', '층·단계', '공통 타설일', '구조부위', '구역', '물량(m³)', '비고'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead><tbody>{entryReport.map(({ b, s, date, entry }) => <tr key={`${b}:${s}:${entry.id}`}><td>{b}</td><td>{s}</td><td>{date}</td><td>{entry.member}</td><td>{entry.zone}</td><td>{entry.volume ?? '미입력'}</td><td>{entry.remarks}</td></tr>)}</tbody></table></section>}
