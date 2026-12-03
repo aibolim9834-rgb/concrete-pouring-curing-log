@@ -5,7 +5,7 @@ import { normalizePhotoBuilding, normalizePhotoFloor } from '@/lib/floor';
 import { normalizeShortDate, shortDate } from '@/lib/date-only';
 import { listPhotos, makePhotoThumbnail, markPhotosDeleted, latestDeletedBatch, photoBlob, photoPurgeLabel, archiveDelay, pendingArchive, PendingArchive, photoArchive, photoStorageUsage, savePhoto, storageUsageLabel, updatePhotoLocation, updatePhotoLocations, SitePhoto, StorageUsage } from '@/lib/site-photos-cloud';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
-import { describeError, logEvent, tracked } from '@/lib/event-log';
+import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
 import { askConfirm } from './ConfirmDialog';
 
 function today() {const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -55,7 +55,7 @@ export function SitePhotos({site,blocked=false,onWorkPending}:{site:Site;blocked
   const photoBusy=busy||locationSaving||downloading;
   const alive=useRef(true),lock=useRef(false),input=useRef<HTMLInputElement>(null),cameraInput=useRef<HTMLInputElement>(null),dialog=useRef<HTMLDialogElement>(null),outsideDown=useRef(false);
   const fieldRefs={date:useRef<HTMLInputElement>(null),building:useRef<HTMLInputElement>(null),floor:useRef<HTMLInputElement>(null)};
-  useEffect(()=>{alive.current=true;setLoading(true);setMessage(cloudStorageEnabled()?'서버 사진 확인 중입니다. 기존 브라우저 사진이 있으면 원본을 보존하며 이전합니다.':'사진을 불러오는 중입니다.');listPhotos(site.id).then(rows=>{if(alive.current){setPhotos(rows);setReady(true);setMessage('');}}).catch(e=>{const d=describeError(e);logEvent({page:'사진',action:'사진 불러오기',outcome:'error',siteId:site.id,message:d.message,code:d.code,detail:d.detail});if(alive.current)setMessage(e instanceof Error?e.message:'사진 저장소를 열지 못했습니다. 기존 자료는 유지됩니다.');}).finally(()=>{if(alive.current)setLoading(false);});return()=>{alive.current=false;};},[site.id]);
+  useEffect(()=>{alive.current=true;setLoading(true);setMessage(cloudStorageEnabled()?'서버 사진 확인 중입니다. 기존 브라우저 사진이 있으면 원본을 보존하며 이전합니다.':'사진을 불러오는 중입니다.');listPhotos(site.id).then(rows=>{if(alive.current){setPhotos(rows);setReady(true);setMessage('');}}).catch(e=>{if(!alive.current||isPageLeaving())return;const d=describeError(e);logEvent({page:'사진',action:'사진 불러오기',outcome:'error',siteId:site.id,message:d.message,code:d.code,detail:d.detail});setMessage(e instanceof Error?e.message:'사진 저장소를 열지 못했습니다. 기존 자료는 유지됩니다.');}).finally(()=>{if(alive.current)setLoading(false);});return()=>{alive.current=false;};},[site.id]);
   useEffect(()=>{if(!photoBusy)return;const prevent=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent);},[photoBusy]);
   useEffect(()=>{if(viewId&&!dialog.current?.open)dialog.current?.showModal();},[viewId]);
   // 저장 공간 of the shared photo storage: read on open and again whenever a photo is added (deletes only free space at the purge).

@@ -30,9 +30,11 @@ async function check(name,run) { await run(); count++; console.log(`PASS ${name}
 function find(node,type) { if (!node || typeof node !== 'object') return null; if(Array.isArray(node)){for(const child of node){const match=find(child,type);if(match)return match;}return null;} if(node.type===type)return node;return find(node.props?.children,type); }
 // 작업 기록 stub: records what the app reports, runs tracked work as is.
 const events=[];
-const eventLogStub={logEvent:e=>events.push(e),noteAction(){},startEventLog(){},describeError:e=>({message:e instanceof Error?e.message:String(e),unexpected:!(e instanceof Error&&e.name==='Error')}),
+let pageLeaving=false;
+const eventLogStub={logEvent:e=>events.push(e),noteAction(){},startEventLog(){},markPageLeaving(){pageLeaving=true;},isPageLeaving:()=>pageLeaving,describeError:e=>({message:e instanceof Error?e.message:String(e),unexpected:!(e instanceof Error&&e.name==='Error')}),
   tracked:async(info,run,okTarget)=>{try{const v=await run();events.push({...info,outcome:'ok',target:okTarget?okTarget(v)??info.target:info.target});return v;}catch(e){events.push({...info,outcome:'error',message:e&&e.message});throw e;}}};
 function appHarness(result, local = false, overrides = {}) {
+  pageLeaving=false;
   const states = [], refs = []; let cursor=0, refCursor=0, effects=[], csv='';const navigation=[],alerts=[];
   states[0]=[site];states[1]=site.id;states[2]=[log];states[5]=!local;states[6]=false;states[7]='';states[8]=true;
   const react = {useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect){effects.push(effect);},useRef(value){const i=refCursor++;return refs[i] ||= {current:value};}};
@@ -291,6 +293,28 @@ function uiHarness(file, name, props, extra = {}) {
     resolveList([]);await new Promise(setImmediate);
     render();bucket.effects[bucket.effects.length-1]();
     assert.equal(pending,false);
+  });
+  await check('aborted photo list read while leaving page does not log a fake error event',async()=>{
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0,rejectList;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(fn){bucket.effects.push(fn);}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise((_,no)=>{rejectList=no;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    // Leaving the page suppresses the aborted fetch error.
+    const before=events.length;pageLeaving=false;
+    render();bucket.effects[0]();
+    eventLogStub.markPageLeaving();
+    rejectList(new TypeError('Failed to fetch'));await new Promise(setImmediate);
+    assert.equal(events.length,before);
+    // Staying on the page still records genuine load failures.
+    pageLeaving=false;bucket={states:[],refs:[],effects:[]};
+    render();bucket.effects[0]();
+    rejectList(new TypeError('Failed to fetch'));await new Promise(setImmediate);
+    assert.equal(events.length,before+1);
+    assert.equal(events[before].outcome,'error');
+    assert.equal(events[before].action,'사진 불러오기');
+    pageLeaving=false;
   });
   await check('individual photo edits report pending through save and refresh, retaining failures',async()=>{
     let bucket,cursor=0,refCursor=0,resolveSave,rejectSave,resolveRefresh;

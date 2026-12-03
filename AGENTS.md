@@ -9,7 +9,7 @@
 - `npm test`의 `scripts/test-write-guard.cjs`가 `dbError()` 없는 서버 저장 코드를 찾아 실패시킨다. 다른 방식으로 처리해야 하면 그 파일의 `ALLOWED`에 이유와 함께 적는다.
 
 ## 저장 실패 진단 절차
-- 원인은 작업 기록(`client_events`의 code·detail·보낸 값 형태·app_version)과 Supabase 서버 기록(`edge_logs` 4xx·5xx, `postgres_logs` 중 `PostgREST` 오류)을 함께 보고 판단한다.
+- 원인은 작업 기록(Neon `client_events`의 code·detail·보낸 값 형태·app_version)과 서버 기록(Vercel 런타임 로그·오류의 `/api/db/*`·`/api/storage/*` 4xx·5xx, Neon PostgreSQL 오류)을 함께 보고 판단한다.
 - 같은 실패를 시험 코드로 재현해 같은 오류 코드가 나와야 원인을 확정한다. 재현하지 못하면 "확인 못 함"으로 보고하고, 고치지 않고 기록 항목을 보강한다.
 - 보고에서는 확인한 사실과 추정을 나눠 적는다.
 - 고친 뒤에는 고친 커밋 이후 `app_version`에서 같은 오류가 다시 나는지 확인한다. 고치기 전 버전(새로고침하지 않은 화면)에서 난 실패는 재발로 보지 않는다.

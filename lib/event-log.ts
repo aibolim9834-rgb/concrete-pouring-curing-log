@@ -132,12 +132,19 @@ export async function tracked<T>(info: Omit<EventInput, 'outcome' | 'message' | 
 const pageName = (path = typeof location === 'undefined' ? '/' : location.pathname) => path.startsWith('/progress') ? '타설현황' : path.startsWith('/photos') ? '사진' : '일지';
 
 // Once per app load: send what earlier visits left, send again when the connection returns, and record unexpected script errors.
+// 페이지 이탈(탭 전환·새로고침·창 닫기) 중 브라우저가 중단한 조회 요청은 가짜 오류로 남기지 않는다.
+let pageLeaving = false;
+export function markPageLeaving(): void { pageLeaving = true; }
+export function isPageLeaving(): boolean { return pageLeaving; }
+
 let started = false;
 export function startEventLog() {
   if (started || typeof window === 'undefined') return;
   started = true;
   void flushEvents();
   window.addEventListener('online', () => void flushEvents());
+  window.addEventListener('pagehide', markPageLeaving);
+  window.addEventListener('pageshow', () => { pageLeaving = false; });
   window.addEventListener('error', e => { const d = describeError(e.error ?? e.message); logEvent({ page: pageName(), action: '예상하지 못한 오류', outcome: 'error', message: d.message, code: d.code, detail: d.detail ?? `${e.filename}:${e.lineno}` }); });
   window.addEventListener('unhandledrejection', e => { const d = describeError(e.reason); logEvent({ page: pageName(), action: '처리되지 않은 오류', outcome: 'error', message: d.message, code: d.code, detail: d.detail }); });
 }

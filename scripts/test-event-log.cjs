@@ -118,5 +118,33 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert(q[0].duration_ms >= 0); assert.equal(q[1].trail.at(-1).a, '일지 수정');
   });
 
+  await check('page leaving tracks markPageLeaving, pagehide, and bfcache pageshow', () => {
+    const listeners = new Map();
+    const { storage, nav } = setup();
+    const supabase = { from() { return { insert() { return { abortSignal: async () => ({ error: null }) }; } }; } };
+    const mod = load('lib/event-log.ts', { './supabase': { supabase }, './cloud-storage': { cloudStorageEnabled: () => true }, './request-timeout': timeout }, {
+      localStorage: storage, navigator: nav, process: { env: {} }, setTimeout: () => 0, AbortSignal: { timeout: () => undefined }, Date, Math, JSON,
+      window: { addEventListener(type, fn) { listeners.set(type, fn); } },
+    });
+    assert.equal(mod.isPageLeaving(), false);
+    mod.startEventLog();
+    listeners.get('pagehide')();
+    assert.equal(mod.isPageLeaving(), true);
+    listeners.get('pageshow')();
+    assert.equal(mod.isPageLeaving(), false);
+    mod.markPageLeaving();
+    assert.equal(mod.isPageLeaving(), true);
+  });
+
+  await check('aborted 200 response body returns a network error instead of a false NO_ROW null', async () => {
+    const neonClient = load('lib/neon-client.ts', {}, {
+      fetch: async () => ({ ok: true, status: 200, json: async () => { throw new TypeError('Failed to fetch'); } }),
+      URLSearchParams,
+    });
+    const res = await neonClient.fetchCombinedLogData(false);
+    assert.equal(res.data, null);
+    assert(res.error && res.error.code === '' && /Failed to fetch/.test(res.error.message));
+  });
+
   console.log(`${count} event log checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

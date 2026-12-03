@@ -5,7 +5,7 @@ import { Site, PouringLog, PouringLogInput } from '@/lib/types';
 import type { WeatherArea } from '@/lib/kma-area';
 import { supabase, checkSupabaseHealth } from '@/lib/supabase';
 import { dbError } from '@/lib/db-error';
-import { describeError, logEvent, noteAction, startEventLog, tracked } from '@/lib/event-log';
+import { describeError, isPageLeaving, logEvent, markPageLeaving, noteAction, startEventLog, tracked } from '@/lib/event-log';
 import { RequestTimeoutError, timed, WRITE_TIMEOUT_MESSAGE } from '@/lib/request-timeout';
 import { Header } from '@/components/Header';
 import { SummaryCards } from '@/components/SummaryCards';
@@ -117,9 +117,10 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         setSelectedSiteId(loadedSites.find(site => site.id === preferred)?.id || loadedSites.find(site => !isClosedSite(site))?.id || loadedSites[0]?.id || '');
         setReady(true); setDataIssue('');
       } catch (e) {
+        if (!active || isPageLeaving()) return;
         const d = describeError(e);
         logEvent({ page: appPage, action: '자료 불러오기', outcome: 'error', message: d.message, code: d.code, detail: d.detail });
-        if (active) setDataIssue(`자료를 안전하게 불러오지 못해 입력을 중지했습니다. 원본은 덮어쓰지 않습니다. ${e instanceof Error ? e.message : ''}`);
+        setDataIssue(`자료를 안전하게 불러오지 못해 입력을 중지했습니다. 원본은 덮어쓰지 않습니다. ${e instanceof Error ? e.message : ''}`);
       } finally { if (active) setLoading(false); }
     }
     void initData();
@@ -160,10 +161,11 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     const urlSiteId = loading ? new URLSearchParams(window.location.search).get('site')?.trim() || '' : '';
     const siteId = currentSite?.id || urlSiteId;
     if (!siteId) {
-      if (loading) { window.location.assign(path); return; }
+      if (loading) { markPageLeaving(); window.location.assign(path); return; }
       alert('현장을 먼저 선택하거나 추가해주세요.');
       return;
     }
+    markPageLeaving();
     window.location.assign(`${path}?site=${encodeURIComponent(siteId)}`);
   };
 
@@ -433,7 +435,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         selectedSiteId={selectedSiteId}
         onSelectSite={id => { if (!siteLock.current && canLeavePhotos()) { setSelectedSiteId(id); setFilters(emptyLogFilters()); setNotice(''); } }}
         onOpenAddSite={openSiteManager}
-        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) window.location.assign('/'); } }}
+        onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) { markPageLeaving(); window.location.assign('/'); } } }}
         isSupabase={isSupabase}
         current={initialView}
         onNavigate={openPage}

@@ -65,8 +65,8 @@ async function callApi<T>(
         ...(init.headers ?? {}),
       },
     });
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       const errObj = body?.error;
       if (errObj && typeof errObj === 'object') {
         const e = errObj as Record<string, unknown>;
@@ -88,6 +88,8 @@ async function callApi<T>(
         },
       };
     }
+    // 성공 응답(2xx) 본문 읽기가 중단되면 null(NO_ROW) 대신 네트워크 실패(catch)로 분류합니다.
+    const body = (await res.json()) as Record<string, unknown> | null;
     if (body && 'data' in body) {
       return { data: (body.data as T | null) ?? null, error: (body.error as DbErrorShape | null) ?? null };
     }
