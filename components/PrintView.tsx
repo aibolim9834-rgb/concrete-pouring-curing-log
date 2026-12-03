@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { PouringLog, Site } from '@/lib/types';
-import { normalizeWatering } from '@/lib/watering';
+import { normalizeProtection, normalizeWatering } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
 import { Printer, ArrowLeft } from 'lucide-react';
 
@@ -173,7 +173,7 @@ export const PrintView: React.FC<PrintViewProps> = ({
                   {log.date ? normalizeWatering(log.curing_watering) || '없음' : ''}
                 </td>
                 <td className="border border-black px-2 py-1 log-print-text">
-                  {log.date ? log.curing_protection || '없음' : ''}
+                  {log.date ? normalizeProtection(log.curing_protection) : ''}
                 </td>
                 <td className="border border-black px-2 py-1 text-left break-words">{log.remarks || ''}</td>
               </tr>

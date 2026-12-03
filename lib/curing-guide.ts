@@ -67,11 +67,13 @@ export function todayWeatherSummary(weather: TodayWeather): string {
   return weatherSummaryText(weather);
 }
 
+const EMPTY_PROTECTION_LABELS = new Set(['없음', '보양없음', '보양 없음']);
+
 // 보양 문구에 추천 칩 항목을 중복 없이 이어 붙인다.
 export function appendProtectionText(current: string, addition: string): string {
   const trimmedAddition = addition.trim();
   if (!trimmedAddition) return current;
-  const items = current.split(',').map(part => part.trim()).filter(Boolean);
+  const items = current.split(',').map(part => part.trim()).filter(part => part && !EMPTY_PROTECTION_LABELS.has(part));
   if (items.some(item => item === trimmedAddition)) return items.join(', ');
   return [...items, trimmedAddition].join(', ');
 }
@@ -80,7 +82,7 @@ export function appendProtectionText(current: string, addition: string): string 
 export function toggleProtectionText(current: string, target: string): string {
   const trimmed = target.trim();
   if (!trimmed) return current;
-  const items = current.split(',').map(part => part.trim()).filter(Boolean);
+  const items = current.split(',').map(part => part.trim()).filter(part => part && !EMPTY_PROTECTION_LABELS.has(part));
   if (items.includes(trimmed)) return items.filter(item => item !== trimmed).join(', ');
   return [...items, trimmed].join(', ');
 }

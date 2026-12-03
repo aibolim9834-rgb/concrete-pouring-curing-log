@@ -6,8 +6,8 @@ export function normalizeWatering(value: string): string {
   return text.trim() === '없음' ? '1일 0회 살수' : text;
 }
 
-// 보양 is free text; only the spellings that meant the same thing are brought to the one most logs use.
+// 보양은 빈 값이나 '없음'·'보양없음'을 모두 '보양 없음'으로 통일해 저장한다.
 export function normalizeProtection(value: string): string {
-  const text = value.replace(/비닐\s*보양/g, '비닐 보양').replace(/천막\s*보양/g, '천막 보양').replace(/기계\s+미장/g, '기계미장');
-  return text.trim() === '없음' ? '보양 없음' : text;
+  const text = value.replace(/비닐\s*보양/g, '비닐 보양').replace(/천막\s*보양/g, '천막 보양').replace(/기계\s+미장/g, '기계미장').trim();
+  return !text || text === '없음' || text === '보양없음' || text === '보양 없음' ? '보양 없음' : text;
 }

@@ -1,4 +1,5 @@
 import { dbErrorResponse, getNeonSql, normalizeLogRow, noStoreJson } from '@/lib/neon';
+import { normalizeProtection } from '@/lib/watering';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,7 @@ function logValues(body: Record<string, unknown>): unknown[] {
     body.strength ?? null,
     body.volume === '' || body.volume === undefined ? null : body.volume,
     body.curing_watering ?? '',
-    body.curing_protection ?? '',
+    normalizeProtection(body.curing_protection == null ? '' : String(body.curing_protection)),
     body.remarks ?? null,
   ];
 }
@@ -107,7 +108,7 @@ export async function PATCH(request: Request): Promise<Response> {
         input.strength ?? null,
         input.volume === '' || input.volume === undefined ? null : input.volume,
         input.curing_watering ?? '',
-        input.curing_protection ?? '',
+        normalizeProtection(input.curing_protection == null ? '' : String(input.curing_protection)),
         input.remarks ?? null,
       ],
     );

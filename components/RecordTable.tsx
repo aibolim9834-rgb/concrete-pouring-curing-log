@@ -11,7 +11,7 @@ import { ShortDateInput } from './ShortDateInput';
 import { DailyReportDialog } from './DailyReportDialog';
 import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
-import { normalizeWatering } from '@/lib/watering';
+import { normalizeProtection, normalizeWatering } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
@@ -832,7 +832,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   </td>
                   <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
                     <span className="log-curing-text block truncate">
-                      {log.curing_protection || '없음'}
+                      {normalizeProtection(log.curing_protection)}
                     </span>
                   </td>
                   <td className="px-2 py-3 text-center whitespace-nowrap">
