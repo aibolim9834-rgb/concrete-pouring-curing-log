@@ -128,7 +128,7 @@ export const LogWeatherHelperBar: React.FC<LogWeatherHelperBarProps> = ({
     <div className={`log-weather-helper${guide ? ` is-${guide.kind}` : ''}`} role="region" aria-label="날씨 자동 채우기 및 양생 안내">
       <button
         type="button"
-        className="ui-button ui-primary log-weather-fill-btn"
+        className="ui-button log-weather-fill-btn"
         disabled={!enabled}
         title={activeError || hint}
         onClick={onFillWeather}

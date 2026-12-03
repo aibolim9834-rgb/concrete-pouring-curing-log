@@ -578,9 +578,8 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
           <div className="progress-swatches" role="group" aria-label="표준색">{standardColors.map(c => swatch(c.value, `표준색 ${c.name}`, `${c.name} (${c.value})`))}</div>
           {recentColors.length > 0 && <div className="progress-swatches progress-recent-swatches" role="group" aria-label="최근 사용 색"><span className="progress-recent-label" aria-hidden="true">최근</span>{recentColors.map(c => swatch(c, `최근 사용 색 ${c}`, c))}</div>}
         </div>
-        <button type="button" className="ui-button" disabled={!selected.length} onClick={() => applyRecords('clear-color')}>색상만 지우기</button>
-        <button type="button" className="ui-button" disabled={saving || stale} title="타설일이 있는데 색이 없는 칸을 그 달의 색으로 채웁니다." onClick={() => { void fillMonths(); }}>월별 색 채우기</button>
-        <button type="button" className="ui-button ui-danger progress-clear-record" disabled={!selected.length} onClick={() => applyRecords('clear')}><span><span className="long-text">선택 </span>기록 지우기</span></button>
+        <button type="button" className="ui-button" disabled={!selected.length} title="선택한 칸의 배경색만 지웁니다." onClick={() => applyRecords('clear-color')}>색 지움</button>
+        <button type="button" className="ui-button ui-danger progress-clear-record" disabled={!selected.length} title="선택한 칸의 타설일·색상 기록을 모두 지웁니다." onClick={() => applyRecords('clear')}>기록 지우기</button>
       </div>
       {single && <div className="progress-pour-dates" role="group" aria-label="타설일 목록">
         <span className="ui-label">타설일</span>
@@ -627,6 +626,10 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     <div className="progress-heading"><div className="progress-title-row"><h2 className="ui-page-title">동별 타설현황</h2><p className="progress-floor-note print:hidden">※ 타설일은 각 층 바닥 슬래브를 타설한 날로 입력합니다(예: 5F = 5층 바닥 타설일).</p></div>
       <div className="progress-actions progress-heading-actions print:hidden">
         {statusMessage && <span className="progress-status-notice" title={statusMessage}>{statusMessage}</span>}
+        <button className="ui-button" disabled={!history.length || saving || readOnly || !!inlineEdit} onClick={undo}>실행 취소</button>
+        <button type="button" className={cn('ui-button progress-structure-top-btn', panel && 'is-panel-open')} aria-expanded={!!panel} aria-controls="structure-panel" disabled={!snapshot || saving || !!inlineEdit} onClick={toggleStructurePanel}>동·층 관리</button>
+        <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
+        <span className="progress-heading-divider" aria-hidden="true" />
         <ExportMenu className="page-output-button" busy={imaging ? '이미지 만드는 중…' : undefined} items={[
           ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
           { text: '이미지', run: () => { void saveImage(); }, disabled: !snapshot || !visible.length, title: '인쇄 양식 그대로 JPG 이미지로 저장합니다.' },
@@ -634,13 +637,10 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         ]} />
         {/* Phones hide 인쇄 and 엑셀, so 이미지 (sent on from the site) stays a button of its own there. */}
         <button type="button" className="ui-button phone-output-button" disabled={!snapshot || !visible.length || imaging} title="인쇄 양식 그대로 JPG 이미지로 저장합니다." onClick={() => { void saveImage(); }}>{imaging ? '이미지 만드는 중…' : '이미지'}</button>
-        <button className="ui-button" disabled={!history.length || saving || readOnly || !!inlineEdit} onClick={undo}>실행 취소</button>
-        <button type="button" className={cn('ui-button', panel && 'is-panel-open')} aria-expanded={!!panel} aria-controls="structure-panel" disabled={!snapshot || saving || !!inlineEdit} onClick={toggleStructurePanel}>동·층 관리</button>
-        <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving} onClick={reload}>새로 불러오기</button>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
     <div className="progress-toolbar-row print:hidden">
-      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setMobileEditorOpen(false); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setMobileEditorOpen(false); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span></fieldset>
+      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setMobileEditorOpen(false); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setMobileEditorOpen(false); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span>{!readOnly && <button type="button" className="ui-button progress-fill-months-btn" disabled={!snapshot || saving || stale || !!inlineEdit} title="타설일이 있는데 색이 없는 모든 칸을 그 달의 색으로 일괄 채웁니다." onClick={() => { void fillMonths(); }}>전체 월별 색 채우기</button>}</fieldset>
       <span className="progress-toolbar-divider" aria-hidden="true" />
       <section className={cn('progress-selection-tools', !mobileEditorOpen && 'is-mobile-collapsed')} aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
     </div>

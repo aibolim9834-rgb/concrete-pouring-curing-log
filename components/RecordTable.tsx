@@ -9,6 +9,7 @@ import { WateringSelect } from './WateringSelect';
 import { MobileLogSheet } from './MobileLogSheet';
 import { ShortDateInput } from './ShortDateInput';
 import { DailyReportDialog } from './DailyReportDialog';
+import { ExportMenu } from './ExportMenu';
 import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
 import { normalizeProtection, normalizeWatering } from '@/lib/watering';
@@ -29,9 +30,7 @@ import {
   Plus,
   Check,
   X,
-  ClipboardCopy,
-  Printer,
-  FileSpreadsheet
+  ClipboardCopy
 } from 'lucide-react';
 
 interface RecordTableProps {
@@ -278,10 +277,6 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
         <span className="log-toolbar-divider" aria-hidden="true" />
 
-        <button type="button" className="log-filters-toggle ui-button" aria-expanded={filtersOpen} aria-controls="log-filters" onClick={() => setFiltersOpen(open => !open)}>
-          조회 조건 {filtersOpen ? '접기' : '펼치기'}<span className="ui-note">적용 {activeFilterCount}개</span>
-        </button>
-
         <div id="log-filters" className={`log-filters${filtersOpen ? '' : ' is-collapsed'}`}>
           {/* 입력 중간 날짜는 목록이 깜빡이지 않도록 완성된 날짜만 반영한다. */}
           <div className="log-filter-period">
@@ -308,17 +303,25 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         </div>
 
         <div className="log-tools flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          {/* 검색창 */}
-          <div className="log-search relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              aria-label="일지 검색"
-              placeholder="날짜, 위치, 레미콘사 검색..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-slate-500"
-            />
+          {/* 검색창 + 모바일 전용 필터 토글 통합 줄 */}
+          <div className="log-search-row">
+            <div className="log-search relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                aria-label="일지 검색"
+                placeholder="날짜, 위치, 레미콘사 검색..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-slate-500"
+              />
+            </div>
+            <button type="button" className={`log-filters-toggle ui-button${filtersOpen || activeFilterCount > 0 ? ' is-active' : ''}`}
+              aria-expanded={filtersOpen} aria-controls="log-filters"
+              aria-label={`조회 조건 ${filtersOpen ? '접기' : '펼치기'}, 적용 ${activeFilterCount}개`}
+              onClick={() => setFiltersOpen(open => !open)}>
+              <span>필터({activeFilterCount})</span><span aria-hidden="true">{filtersOpen ? '▲' : '▼'}</span>
+            </button>
           </div>
 
           <select className="log-sort-phone" aria-label="정렬" value={`${sort.key}:${sort.direction}`}
@@ -332,12 +335,10 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             title={logs.length ? '선택한 날짜의 일지로 카톡·문자용 보고 문구 만들기' : '일지가 있어야 보고 문구를 만들 수 있습니다'}>
             <ClipboardCopy className="w-4 h-4" aria-hidden="true" />보고 문구
           </button>
-          {onPrint && <button type="button" className="ui-button page-output-button" onClick={onPrint}>
-            <Printer className="w-4 h-4" aria-hidden="true" />인쇄
-          </button>}
-          {onExportExcel && <button type="button" className="ui-button page-output-button" onClick={onExportExcel}>
-            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />엑셀
-          </button>}
+          {(onPrint || onExportExcel) && <ExportMenu className="page-output-button" items={[
+            ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
+            ...(onExportExcel ? [{ text: '엑셀', run: onExportExcel }] : []),
+          ]} />}
         </div>
       </div>
       {filters.from && filters.to && filters.from > filters.to && <p className="progress-error log-filter-date-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
