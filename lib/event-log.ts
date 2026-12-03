@@ -99,7 +99,8 @@ export function logEvent(input: EventInput) {
   } catch { /* logging never breaks the work it records */ }
 }
 
-// Sends what is waiting; rows stay queued when the send fails and go with the next try.
+// Sends what is waiting; claims rows before sending so keepalive delivery across page navigation does not duplicate them,
+// and restores them to the queue if the send fails while staying on this page.
 let flushing = false;
 export async function flushEvents() {
   if (flushing || !cloudStorageEnabled()) return;
@@ -107,10 +108,20 @@ export async function flushEvents() {
   const batch = readQueue();
   if (!batch.length) return;
   flushing = true;
+  const sentKeys = new Set(batch.map(r => r._k));
+  writeQueue(readQueue().filter(r => !sentKeys.has(r._k)));
+  const restore = () => {
+    if (isPageLeaving()) return;
+    const current = readQueue();
+    const existing = new Set(current.map(r => r._k));
+    writeQueue([...batch.filter(r => !existing.has(r._k)), ...current]);
+  };
   try {
     const { error } = await supabase.from('client_events').insert(batch.map(({ _k, ...row }) => row)).abortSignal(AbortSignal.timeout(10_000));
-    if (!error) { const done = new Set(batch.map(r => r._k)); writeQueue(readQueue().filter(r => !done.has(r._k))); }
-  } catch { /* offline or blocked: try again later */ }
+    if (error) restore();
+  } catch {
+    restore();
+  }
   finally { flushing = false; }
 }
 

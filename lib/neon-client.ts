@@ -144,7 +144,10 @@ async function executeWrite<T>(s: QueryState): Promise<DbResult<T>> {
     if (s.table === 'site_photos') return callApi<T>('/api/db/photos', { method: 'POST', body: JSON.stringify(s.payload) }, s.signal);
     if (s.table === 'client_events') {
       const rows = Array.isArray(s.payload) ? s.payload : [s.payload];
-      return callApi<T>('/api/db/events', { method: 'POST', body: JSON.stringify({ rows }) }, s.signal);
+      const body = JSON.stringify({ rows });
+      // keepalive: true는 브라우저 64KiB 제한이 있어 60KB 미만일 때만 적용합니다.
+      const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(body).length : body.length * 2;
+      return callApi<T>('/api/db/events', { method: 'POST', body, ...(bytes < 60_000 ? { keepalive: true } : {}) }, s.signal);
     }
   }
   if (s.op === 'update') {

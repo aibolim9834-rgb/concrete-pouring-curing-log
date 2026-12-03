@@ -160,5 +160,35 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert(res.error && res.error.code === '' && /Failed to fetch/.test(res.error.message));
   });
 
+  await check('client_events insert uses keepalive: true below 60KB and omits it for oversized batches', async () => {
+    const calls = [];
+    const neonClient = load('lib/neon-client.ts', {}, {
+      fetch: async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => ({ data: { inserted: 1 }, error: null }) }; },
+      URLSearchParams,
+      TextEncoder,
+    });
+    await neonClient.createTableQuery('client_events', false).insert([{ action: '일지 추가', outcome: 'ok' }]);
+    assert.equal(calls[0].url, '/api/db/events');
+    assert.equal(calls[0].init.keepalive, true);
+    await neonClient.createTableQuery('client_events', false).insert([{ action: '대용량', detail: 'x'.repeat(65_000) }]);
+    assert.equal(calls[1].init.keepalive, undefined);
+  });
+
+  await check('flushEvents claims rows immediately so another page does not resend while keepalive finishes', async () => {
+    let resolveSend;
+    const { mod, storage, sent } = setup({ insert: () => new Promise(yes => { resolveSend = yes; }) });
+    mod.logEvent({ page: '일지', action: '일지 추가', outcome: 'ok', target: 'log-1' });
+    assert.equal(mod.readQueue(storage).length, 1);
+    const pending = mod.flushEvents();
+    // Queue is already cleared while in flight, preventing a fast next-page flush from duplicating the row.
+    assert.equal(mod.readQueue(storage).length, 0);
+    assert.equal(sent.length, 1);
+    // If page leaves while in flight and the browser cuts off the client response, do not re-queue.
+    mod.markPageLeaving();
+    resolveSend({ error: { message: 'Failed to fetch' } });
+    await pending;
+    assert.equal(mod.readQueue(storage).length, 0);
+  });
+
   console.log(`${count} event log checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });
