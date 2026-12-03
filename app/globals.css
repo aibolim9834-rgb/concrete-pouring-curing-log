@@ -14,7 +14,6 @@
 .progress-structure h4 { font-size:12px; font-weight:600; }
 .progress-structure .structure-buttons, .progress-structure .structure-footer, .structure-dialog .structure-buttons { display:flex; gap:8px; flex-wrap:wrap; }
 .progress-structure .structure-stage-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:12px; border-top:1px solid #cbd9cf; }
-.progress-structure .structure-selected { color:var(--b-action); font-weight:600; font-size:12px; }
 .progress-structure .structure-form { display:grid; gap:16px; padding:16px; border:1px solid #cadbce; border-radius:6px; background:#f2f8f4; }
 .progress-structure .structure-form > * { margin:0; }
 .progress-structure .structure-form label { display:flex; flex-direction:column; gap:8px; line-height:1.5; min-width:0; }
@@ -468,10 +467,25 @@ body {
 .progress-page .progress-extra-row > .progress-building-scroll { grid-column: 1 / -1; }
 @media(max-width:760px) { .progress-page .progress-extra-row { grid-template-columns: minmax(0, 1fr); } .progress-page .progress-building-row { grid-column: 1; } }
 .progress-page .progress-building-row > .ui-label { flex: none; margin-inline-end: 4px; }
-.progress-page .progress-building-chips { display: flex; gap: 6px; flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; padding: 2px; }
-.progress-page .progress-building-chip { flex: none; border: 1px solid var(--progress-line); border-radius: 999px; background: var(--progress-surface); color: var(--progress-muted); padding: 3px 11px; font: inherit; white-space: nowrap; cursor: pointer; }
+.progress-page .progress-building-chips { position: relative; display: flex; gap: 6px; flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; padding: 3px 4px; }
+.progress-page .progress-building-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--progress-line); border-radius: 999px; background: var(--progress-surface); color: var(--progress-muted); padding: 3px 11px; font: inherit; white-space: nowrap; cursor: pointer; scroll-margin: 8px; }
 .progress-page .progress-building-chip[aria-current] { border-color: var(--progress-accent); color: var(--progress-text); font-weight: 700; background: color-mix(in srgb, var(--progress-accent) 12%, var(--progress-surface)); }
 .progress-page .progress-building-chip:focus-visible { outline: 2px solid var(--progress-accent); outline-offset: 2px; }
+.progress-page .progress-building-grip { display: inline-flex; align-items: center; color: var(--progress-muted); opacity: .65; font-size: 11px; letter-spacing: -1px; line-height: 1; cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none; }
+.progress-page .progress-building-chip:is(:hover, :focus-visible) .progress-building-grip { opacity: 1; color: var(--progress-accent); }
+.progress-page .progress-building-chip.is-dragging { position: relative; z-index: 30; scale: 1.03; box-shadow: 0 6px 16px rgb(0 0 0 / .16); border-color: var(--progress-accent); pointer-events: none; }
+.progress-page .progress-building-chips[data-drop]::before,
+.progress-page .progress-building-chips[data-drop]::after { content: ''; position: fixed; pointer-events: none; z-index: 35; }
+.progress-page .progress-building-chips[data-drop]::after { left: calc(var(--drop-x, -999px) - 1px); top: var(--drop-y, 0px); width: 2px; height: var(--drop-h, 24px); border-radius: 1px; background: var(--progress-accent); }
+.progress-page .progress-building-chips[data-drop]::before { left: calc(var(--drop-x, -999px) - 4px); top: calc(var(--drop-y, 0px) - 4px); width: 8px; height: 8px; border-radius: 999px; border: 2px solid var(--progress-accent); background: var(--progress-surface); }
+@media (forced-colors: active) {
+  .progress-page .progress-building-chips[data-drop]::after { background: Highlight; }
+  .progress-page .progress-building-chips[data-drop]::before { border-color: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-page .progress-building-chip.is-dragging { scale: 1; }
+}
+html.is-reordering-buildings, html.is-reordering-buildings * { cursor: grabbing !important; }
 /* The floating building header: a zero-height sticky anchor right under the toolbar block, so it never moves the page. */
 .progress-page .progress-float-anchor { position: sticky; top: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px)); z-index: 24; block-size: 0; }
 .progress-page .progress-float-header { position: absolute; top: 0; overflow-x: auto; scrollbar-width: none; background: var(--progress-surface); box-shadow: 0 3px 6px rgb(0 0 0 / .12); }

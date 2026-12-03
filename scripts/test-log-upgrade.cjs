@@ -68,7 +68,7 @@ function uiHarness(file, name, props, extra = {}) {
   const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
-  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
+  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
   return {states,events,get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return exports[name](props);}};
 }
 (async()=>{
@@ -673,9 +673,9 @@ function uiHarness(file, name, props, extra = {}) {
     one(h.render(),n=>n.props?.['aria-label']==='3F 수정').props.onClick();saved=null;
     one(h.render(),n=>n.props?.className==='structure-stage-edit').props.onKeyDown({key:'Escape',preventDefault(){},nativeEvent:{isComposing:false}});
     assert(!one(h.render(),n=>n.props?.className==='structure-stage-edit'));assert.equal(saved,null);
-    // Conflict state shows reload guidance instead of blaming network connection.
+    // Conflict state shows reload guidance instead of blaming network connection, and redundant structure-selected label is gone.
     const staleTree=JSON.stringify(uiHarness('components/ProgressStructure.tsx','ProgressStructure',{...props,disabled:true,stale:true}).render());
-    assert(staleTree.includes('새로 불러오기'));assert(!staleTree.includes('연결 상태'));
+    assert(staleTree.includes('새로 불러오기'));assert(!staleTree.includes('연결 상태'));assert(!staleTree.includes('structure-selected'));
     // Add building/stage passes a rebase callback and selects the resolved stageId; rename/delete pass undefined.
     const base2={version:1,buildings:[{id:'b1',name:'101동',stages:progressModel.presetStages(3,1),records:{}},{id:'b2',name:'102동',stages:progressModel.presetStages(3,1),records:{}}]};
     const structureMod=load('lib/progress-structure.ts');
@@ -789,12 +789,41 @@ function uiHarness(file, name, props, extra = {}) {
     const modal=all(h.render(),n=>n.type==='Modal')[0];
     same(all(modal,n=>n.type==='button').map(text),['삭제','취소']);
   });
-  await check('a 동 이동 button tells the page which building was picked so 동·층 관리 can follow',()=>{
+  await check('a 동 이동 button tells the page which building was picked so 동·층 관리 can follow, and supports drag and Alt+Arrow reorder',()=>{
     const all=(n,type)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,type)):[...(n.type===type?[n]:[]),...all(n.props?.children,type)];
-    const picked=[],h=uiHarness('components/ProgressBuildingNav.tsx','ProgressBuildingNav',{wrapRef:{current:null},buildings:[{id:'b1',label:'101동',summary:''},{id:'b2',label:'102동',summary:''}],onPick:id=>picked.push(id)});
-    h.render();h.states[0]={...h.states[0],overflow:true};
-    all(h.render(),'button').find(b=>b.props.title==='102동').props.onClick();
+    const picked=[],reordered=[];
+    const h=uiHarness('components/ProgressBuildingNav.tsx','ProgressBuildingNav',{wrapRef:{current:null},buildings:[{id:'b1',label:'101동',summary:''},{id:'b2',label:'102동',summary:''},{id:'b3',label:'103동',summary:''}],canReorder:true,onPick:id=>picked.push(id),onReorder:(id,to)=>reordered.push([id,to])});
+    // Row renders whenever there are 2+ buildings (even without overflow), while scrollbar waits for overflow.
+    let tree=h.render();
+    assert.equal(all(tree,'button').length,3);
+    assert(!JSON.stringify(tree).includes('progress-building-scroll'));
+    h.states[0]={...h.states[0],overflow:true};
+    tree=h.render();
+    assert(JSON.stringify(tree).includes('progress-building-scroll'));
+    const btn2=all(tree,'button').find(b=>b.props['data-building-id']==='b2');
+    btn2.props.onClick();
     same(picked,['b2']);
+    // Alt+ArrowLeft / Alt+ArrowRight reorders within bounds.
+    let prevented=0;
+    btn2.props.onKeyDown({altKey:true,key:'ArrowLeft',preventDefault(){prevented++;}});
+    same(reordered,[['b2',0]]);assert.equal(prevented,1);
+    all(tree,'button').find(b=>b.props['data-building-id']==='b1').props.onKeyDown({altKey:true,key:'ArrowLeft',preventDefault(){prevented++;}});
+    assert.equal(reordered.length,1);
+    // Pointer drag reorders from layout midpoints; dropping in place is a no-op.
+    const chipsDiv=all(tree,'div').find(d=>d.props?.className==='progress-building-chips');
+    const chipRects=[{offsetLeft:0,offsetWidth:80,getBoundingClientRect:()=>({left:0,right:80,top:10,height:24})},{offsetLeft:86,offsetWidth:80,getBoundingClientRect:()=>({left:86,right:166,top:10,height:24})},{offsetLeft:172,offsetWidth:80,getBoundingClientRect:()=>({left:172,right:252,top:10,height:24})}];
+    chipsDiv.props.ref.current={scrollLeft:0,clientLeft:0,scrollWidth:260,clientWidth:260,getBoundingClientRect:()=>({left:0,right:260,width:260}),querySelectorAll:()=>chipRects,setAttribute(){},removeAttribute(){},style:{setProperty(){},removeProperty(){}}};
+    const btn3=all(tree,'button').find(b=>b.props['data-building-id']==='b3');
+    const fakeBtn={setPointerCapture(){},hasPointerCapture:()=>false};
+    btn3.props.onPointerDown({button:0,pointerId:1,pointerType:'mouse',clientX:210,target:{closest:()=>null},currentTarget:fakeBtn});
+    btn3.props.onPointerMove({pointerId:1,clientX:20});
+    btn3.props.onPointerUp({pointerId:1});
+    same(reordered,[['b2',0],['b3',0]]);
+    // Dropping back into own slot does not fire onReorder.
+    btn3.props.onPointerDown({button:0,pointerId:2,pointerType:'mouse',clientX:210,target:{closest:()=>null},currentTarget:fakeBtn});
+    btn3.props.onPointerMove({pointerId:2,clientX:200});
+    btn3.props.onPointerUp({pointerId:2});
+    assert.equal(reordered.length,2);
   });
   await check('a mouse wheel notch glides when reduced motion is set, and touchpads, edges and normal settings are left alone',()=>{
     const run=(reduce)=>{
@@ -899,6 +928,7 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/inline-date':load('lib/inline-date.ts'),
       '@/lib/progress-color':load('lib/progress-color.ts'),
       '@/lib/pouring-progress':model,
+      '@/lib/progress-structure':load('lib/progress-structure.ts'),
       '@/lib/progress-entries':progressEntries,
       '@/lib/progress-storage':{
         loadProgress:async()=>server,

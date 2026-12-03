@@ -15,6 +15,7 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Site } from '@/lib/types';
 import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
+import { reorderBuildings } from '@/lib/progress-structure';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
 import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, saveProgressWithRebase } from '@/lib/progress-storage';
 import { rebaseCellChanges } from '@/lib/progress-rebase';
@@ -489,6 +490,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       setAddingBuilding(false); setPanel('structure'); setNotice('이전 상태로 되돌렸습니다.');
     }
   }
+  async function reorderBuilding(fromId: string, toIndex: number): Promise<void> {
+    if (!snapshot || lock.current || stale || readOnly || !!inlineEdit || filter !== 'all') return;
+    const next = reorderBuildings(document, fromId, toIndex);
+    if (!next) return;
+    const moved = document.buildings.find(b => b.id === fromId);
+    if (await commitDoc(next)) {
+      setNotice(`${buildingLabel(moved?.name || '')} 순서를 변경했습니다.`);
+    }
+  }
   function exportExcel() {
     if (!snapshot) { setError('타설현황을 불러온 뒤 엑셀로 내보내주세요.'); return; }
     const rows = progressSheetRows(document, filter);
@@ -612,7 +622,10 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     </div>
     <div className="progress-extra-row">
     {/* The 동·층 관리 panel switches to the building picked here; the cell selection stays as it is. */}
-    <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings} onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
+    <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings}
+      canReorder={!!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
+      onReorder={(fromId, toIndex) => { void reorderBuilding(fromId, toIndex); }}
+      onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
     </div>
     <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={navBuildings}/>

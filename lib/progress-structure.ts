@@ -39,3 +39,20 @@ export function floorName(name: string) {
   const above = name.match(/^(\d+)[fF]?$/), below = name.match(/^[bB](\d+)[fF]?$/);
   return above ? `${Number(above[1])}F` : below ? `B${Number(below[1])}F` : name;
 }
+
+/** 동 배열에서 fromId 동을 toIndex 위치로 이동한 새 문서를 반환합니다. 변화가 없으면 null입니다. */
+export function reorderBuildings(
+  document: ProgressDocument,
+  fromId: string,
+  toIndex: number,
+): ProgressDocument | null {
+  const fromIndex = document.buildings.findIndex(b => b.id === fromId);
+  if (fromIndex < 0 || toIndex < 0 || toIndex >= document.buildings.length || fromIndex === toIndex) {
+    return null;
+  }
+  const next = structuredClone(document);
+  const [moved] = next.buildings.splice(fromIndex, 1);
+  next.buildings.splice(toIndex, 0, moved);
+  validateProgress(next);
+  return next;
+}

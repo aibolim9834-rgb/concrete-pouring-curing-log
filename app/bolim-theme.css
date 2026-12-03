@@ -247,7 +247,7 @@
   .concrete-app :is(.log-filters,.progress-controls,.photo-fields,.photo-filters,.mobile-log-group) label, .concrete-app .mobile-log-group > legend,
   .concrete-app .progress-page :is(.inline-basis,.progress-entry-form) label, .concrete-app .progress-recent-label,
   .concrete-app .summary-card-compact, .concrete-app .progress-page :is(.progress-pour-chip,details > summary,.structure-stage-pick small) { font-size:13px; }
-  .concrete-app .progress-page :is(.progress-selection-name,.progress-controls > :is(.progress-check,.ui-note),.structure-stage-pick,.structure-selected,.progress-structure h4,.progress-structure .ui-button), .concrete-app .mobile-log-group .mobile-log-chip { font-size:14px; }
+  .concrete-app .progress-page :is(.progress-selection-name,.progress-controls > :is(.progress-check,.ui-note),.structure-stage-pick,.progress-structure h4,.progress-structure .ui-button), .concrete-app .mobile-log-group .mobile-log-chip { font-size:14px; }
   /* The dock's own 16px was lost to the generic button size. */
   .concrete-app .log-new-dock .log-new-button { font-size:16px; }
   /* Photo form: the date takes its own row so the 동·구역 hint is not cut off at 16px. */

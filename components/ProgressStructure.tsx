@@ -123,9 +123,8 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
   return <aside id="structure-panel" className="progress-panel progress-structure print:hidden" aria-label="동·층 관리">
     <div className="progress-panel-heading"><h3 className="ui-section-title">동·층 관리</h3><button className="ui-button" disabled={disabled} onClick={onClose}>닫기</button></div>
     <fieldset disabled={disabled}>
-      {!!document.buildings.length && <><div className="structure-building-row"><select aria-label="편집할 동" value={buildingId} onChange={e=>{closeForm();onSelect(document,e.target.value);}}>{document.buildings.map(b=><option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select>
-      <button className="ui-button" onClick={()=>{onAdding(false);setName(building?.name||'');setMode('rename-building');setError('');}}>이름 변경</button><button className="ui-button ui-danger" onClick={()=>{setError('');setDialog('delete-building');}}>동 삭제</button></div>
-      <p className="structure-selected">{buildingLabel(building?.name||'')}{selectedStage?' · '+selectedStage.name:''}</p></>}
+      {!!document.buildings.length && <div className="structure-building-row"><select aria-label="편집할 동" value={buildingId} onChange={e=>{closeForm();onSelect(document,e.target.value);}}>{document.buildings.map(b=><option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select>
+      <button className="ui-button" onClick={()=>{onAdding(false);setName(building?.name||'');setMode('rename-building');setError('');}}>이름 변경</button><button className="ui-button ui-danger" onClick={()=>{setError('');setDialog('delete-building');}}>동 삭제</button></div>}
       {(adding||(mode&&mode!=='rename-stage')) && <form className="structure-form" onSubmit={save} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault();}}>
         <h4>{adding?'새 동 추가':mode==='rename-building'?'동 이름 변경':mode==='add-stage'?'새 층·단계 추가':'층·단계 이름 변경'}</h4>
         <label>{adding||mode==='rename-building'?'동 이름':'층·단계 이름'}<input ref={inputRef} aria-label={adding?'새 동 이름':mode==='rename-building'?'변경할 동 이름':'층·단계 이름'} value={adding?newName:name} maxLength={80} required onChange={e=>adding?setNewName(e.target.value):setName(e.target.value)} autoFocus/></label>

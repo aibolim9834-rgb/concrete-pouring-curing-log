@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),vm=require('node:vm');
 function load(file,deps={}) { const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module,exports:module.exports,structuredClone,require:n=>deps[n]});return module.exports; }
-const model=load('lib/pouring-progress.ts'),{changeStage,sameNameRow,floorName}=load('lib/progress-structure.ts',{'./pouring-progress':model});
+const model=load('lib/pouring-progress.ts'),{changeStage,sameNameRow,floorName,reorderBuildings}=load('lib/progress-structure.ts',{'./pouring-progress':model});
 const record={date:'2026-07-24',plannedDate:'2026-07-23',status:'done',color:'#FF0000',entries:[{id:'e1',member:'슬라브',zone:'A구역',volume:12,remarks:'원본'}]};
 const doc={version:1,buildings:[{id:'a',name:'101동',stages:model.presetStages(2,1),records:{f1:record,f2:{date:'',status:'none',color:'#ffffff',comparisonStage:'f1'}}},{id:'b',name:'102동',stages:model.presetStages(2,1),records:{f1:structuredClone(record)}}]};
 const original=JSON.stringify(doc);
@@ -34,4 +34,12 @@ assert.equal(changeStage(next,'a','add','fresh','1').buildings[0].stages.find(s=
 assert.equal(changeStage(next,'a','add','fresh','b9').buildings[0].stages.find(s=>s.id==='fresh').name,'B9F');
 assert.throws(()=>changeStage(next,'b','add','fresh','2'),/중복/);
 assert.equal(changeStage(next,'a','rename','f2','b5').buildings[0].stages.find(s=>s.id==='f2').name,'B5F');
-console.log('PASS structure: insertion, rename preservation, delete cleanup, duplicates, empty building, undo snapshot, same-name floors join the existing row, short floor names');
+const reordered=reorderBuildings(doc,'b',0);
+assert.ok(reordered);
+assert.deepEqual(reordered.buildings.map(b=>b.id),['b','a']);
+assert.equal(JSON.stringify(reordered.buildings[1].records),JSON.stringify(doc.buildings[0].records));
+assert.equal(JSON.stringify(doc),original,'reorder leaves source document unchanged');
+assert.equal(reorderBuildings(doc,'a',0),null);
+assert.equal(reorderBuildings(doc,'missing',0),null);
+assert.equal(reorderBuildings(doc,'a',5),null);
+console.log('PASS structure: insertion, rename preservation, delete cleanup, duplicates, empty building, undo snapshot, same-name floors join the existing row, short floor names, building reorder');
