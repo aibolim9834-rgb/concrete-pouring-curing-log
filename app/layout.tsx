@@ -5,8 +5,8 @@ import "./bolim-theme.css";
 import "./photos.css";
 
 export const metadata: Metadata = {
-  title: "콘크리트 타설 및 양생 관리 시스템",
-  description: "건설 현장 콘크리트 타설 위치, 온도, 기상, 레미콘사 및 살수/보양 양생 통합 관리 시스템",
+  title: "골조 타설 · 현장 관리",
+  description: "골조 타설일지, 동별 타설현황, 현장 사진 통합 관리 시스템",
 };
 
 export default function RootLayout({
