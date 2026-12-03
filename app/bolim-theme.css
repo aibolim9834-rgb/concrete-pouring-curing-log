@@ -497,6 +497,30 @@
   .concrete-app .record-log-table :is(thead th, tbody td) { border-bottom:1px solid var(--b-line); border-right:1px solid var(--b-line); }
   .concrete-app .record-log-table :is(thead th, tbody td):last-child { border-right:0; }
   .concrete-app .progress-page .progress-mobile-editor-close { display:none; }
+  .concrete-app .progress-page .progress-heading-actions .ui-button.is-panel-open { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); font-weight:700; }
+}
+/* 타설현황 우측 접이식 핸들(안 A): 1201px 이상 PC에서 항상 1클릭으로 동·층 관리 패널을 열고 닫는다. */
+@media screen {
+  .concrete-app .progress-edge-handle { display:none; }
+}
+@media screen and (min-width:1201px) {
+  .concrete-app .progress-edge-handle {
+    position:fixed; inset-inline-end:0; top:56%; transform:translateY(-50%); z-index:26;
+    display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+    inline-size:28px; padding:12px 4px;
+    border:1px solid #92B09A; border-inline-end:0; border-radius:8px 0 0 8px;
+    background:var(--b-surface); color:var(--b-action-hover);
+    box-shadow:-3px 2px 10px rgb(0 60 20 / .14);
+    font-size:12px; font-weight:700; line-height:1.1; letter-spacing:1px;
+    writing-mode:vertical-rl; cursor:pointer;
+  }
+  .concrete-app .progress-edge-handle:hover:not(:disabled) { background:var(--b-selected); border-color:var(--b-action); }
+  .concrete-app .progress-edge-handle.is-open { background:var(--b-action); border-color:var(--b-action); color:var(--b-surface); }
+  .concrete-app .progress-edge-handle.is-open:hover:not(:disabled) { background:var(--b-action-hover); border-color:var(--b-action-hover); }
+  .concrete-app .progress-edge-handle:disabled { opacity:.45; cursor:not-allowed; }
+}
+@media print {
+  .concrete-app .progress-edge-handle { display:none!important; }
 }
 @media screen and (max-width:760px) {
   .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }

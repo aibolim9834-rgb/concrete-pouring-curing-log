@@ -1046,7 +1046,12 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(fetchCount,2);
     tree=render();
     assert(JSON.stringify(tree).includes('26.06.05'));
-    // While ProgressStructure form is editing -> focus skips refresh
+    // 동·층 관리 panel starts closed by default, opens via the right-edge handle, and pauses focus refresh while editing
+    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);
+    const edgeHandle=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0];
+    assert(edgeHandle,'right-edge handle button rendered');
+    edgeHandle.props.onClick();
+    tree=render();
     find(tree,'ProgressStructure').props.onEditingChange(true);
     server={document:doc3,revision:4,mode:'cloud'};
     now+=6000;
@@ -1054,6 +1059,10 @@ function uiHarness(file, name, props, extra = {}) {
     await new Promise(setImmediate);
     assert.equal(fetchCount,2);
     find(tree,'ProgressStructure').props.onEditingChange(false);
+    // Clicking the edge handle again collapses the panel
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0].props.onClick();
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);
     // Inline edit hitting conflict keeps 새로 불러오기 clickable (not deadlocked) and Esc closes inline edit
     const cellBtn=all(tree,n=>n.type==='button'&&n.props?.['aria-label']?.includes('101동 1F 예정일'))[0];
     cellBtn.props.onDoubleClick();

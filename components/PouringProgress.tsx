@@ -55,10 +55,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const lock = useRef(false);
   const [basis, setBasis] = useState(today);
   const [filter, setFilter] = useState('all');
-  // The 동·층 관리 panel is open until the user closes it; that choice is remembered in this browser.
-  // This component first renders on the client, after the site list has loaded, so reading storage here is safe.
-  const [panel, setPanel] = useState<'structure' | null>(() => { try { return localStorage.getItem(panelKey) === 'closed' ? null : 'structure'; } catch { return 'structure'; } });
-  useEffect(() => { try { if (panel) localStorage.removeItem(panelKey); else localStorage.setItem(panelKey, 'closed'); } catch { /* the panel still works without storage */ } }, [panel]);
+  // 동·층 관리 패널은 기본 닫힘으로 시작해 타설표를 넓게 보고, 사용자가 연 상태만 브라우저에 기억합니다.
+  const [panel, setPanel] = useState<'structure' | null>(() => { try { return localStorage.getItem(panelKey) === 'open' ? 'structure' : null; } catch { return null; } });
+  useEffect(() => { try { if (panel) localStorage.setItem(panelKey, 'open'); else localStorage.removeItem(panelKey); } catch { /* the panel still works without storage */ } }, [panel]);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [pourDraft, setPourDraft] = useState('');
@@ -487,11 +486,18 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }
   // Below 1200px the panel sits under the table, so opening it brings it into view.
   function showPanel() {
-    if (window.matchMedia('(max-width: 1200px)').matches) requestAnimationFrame(() => window.document.getElementById('structure-panel')?.scrollIntoView({ block: 'start' }));
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1200px)').matches) {
+      requestAnimationFrame(() => window.document.getElementById('structure-panel')?.scrollIntoView({ block: 'start' }));
+    }
   }
   function openBuildingForm() {
     if (saving || stale || inlineEdit) return;
     setPanel('structure'); setAddingBuilding(true); showPanel();
+  }
+  function toggleStructurePanel() {
+    if (saving || !snapshot || inlineEdit) return;
+    if (panel) { setPanel(null); setAddingBuilding(false); }
+    else { setPanel('structure'); setAddingBuilding(false); showPanel(); }
   }
   function selectStructure(next: ProgressDocument, bid: string, sid = '') {
     if (filter !== 'all' && filter !== bid) setFilter('all');
@@ -629,7 +635,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         {/* Phones hide 인쇄 and 엑셀, so 이미지 (sent on from the site) stays a button of its own there. */}
         <button type="button" className="ui-button phone-output-button" disabled={!snapshot || !visible.length || imaging} title="인쇄 양식 그대로 JPG 이미지로 저장합니다." onClick={() => { void saveImage(); }}>{imaging ? '이미지 만드는 중…' : '이미지'}</button>
         <button className="ui-button" disabled={!history.length || saving || readOnly || !!inlineEdit} onClick={undo}>실행 취소</button>
-        <button className="ui-button" disabled={!snapshot || saving || !!inlineEdit} onClick={() => { setPanel('structure'); setAddingBuilding(false); showPanel(); }}>동·층 관리</button>
+        <button type="button" className={cn('ui-button', panel && 'is-panel-open')} aria-expanded={!!panel} aria-controls="structure-panel" disabled={!snapshot || saving || !!inlineEdit} onClick={toggleStructurePanel}>동·층 관리</button>
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving} onClick={reload}>새로 불러오기</button>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
@@ -713,6 +719,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         commit={(next, rebase) => commitDoc(next, true, rebase).then(res => (res ? res.document : false))} canUndo={!!history.length} onUndo={undo}/>}
 
     </div>
+    <button type="button" className={cn('progress-edge-handle print:hidden', panel && 'is-open')}
+      aria-expanded={!!panel} aria-controls="structure-panel"
+      aria-label={panel ? '동·층 관리 패널 접기' : '동·층 관리 패널 열기'}
+      title={panel ? '동·층 관리 패널 접기' : '동·층 관리 패널 열기'}
+      disabled={!snapshot || saving || !!inlineEdit}
+      onClick={toggleStructurePanel}>
+      <span aria-hidden="true">{panel ? '▶' : '◀'}</span>
+      <span>{panel ? '접기' : '동·층 관리'}</span>
+    </button>
     {!!entryReport.length && <section className="progress-entry-report" aria-label="구역별 타설 내역 출력"><h3 className="ui-section-title">같은 날 부위·구역별 타설 내역</h3><table className="progress-table"><thead><tr>{['동', '층·단계', '공통 타설일', '구조부위', '구역', '물량(m³)', '비고'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead><tbody>{entryReport.map(({ b, s, date, entry }) => <tr key={`${b}:${s}:${entry.id}`}><td>{b}</td><td>{s}</td><td>{date}</td><td>{entry.member}</td><td>{entry.zone}</td><td>{entry.volume ?? '미입력'}</td><td>{entry.remarks}</td></tr>)}</tbody></table></section>}
   </section>;
 }
