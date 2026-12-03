@@ -132,10 +132,13 @@ const document = () => ({ version: 1, buildings: [{ id: 'b1', name: '101동', st
     const withResult = result => load('lib/progress-storage.ts', { './supabase': { supabase: { from() { const q = { update() { return q; }, eq() { return q; }, select() { return q; }, abortSignal() { return q; }, maybeSingle: async () => result }; return q; } } }, './pouring-progress': model, './request-timeout': requestTimeout, './cloud-storage': load('lib/cloud-storage.ts'), './db-error': load('lib/db-error.ts') });
     const current = { document: document(), revision: 3, mode: 'cloud' };
     await assert.rejects(withResult({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } }).saveProgress('site-a', current, document()), /DB 저장에 실패/);
-    await assert.rejects(withResult({ data: null, error: null }).saveProgress('site-a', current, document()), /다른 화면에서 변경/);
-    await assert.rejects(withResult({ data: null, error: { code: '23505', message: 'duplicate key' } }).saveProgress('site-a', current, document()), e => /다른 화면에서 변경/.test(e.message) && e.dbCode === undefined);
+    const conflictMod = withResult({ data: null, error: null });
+    await assert.rejects(conflictMod.saveProgress('site-a', current, document()), e => /다른 화면에서 변경/.test(e.message) && conflictMod.isProgressConflictError(e) && e.name === 'Error' && e.dbCode === undefined);
+    const dupMod = withResult({ data: null, error: { code: '23505', message: 'duplicate key' } });
+    await assert.rejects(dupMod.saveProgress('site-a', current, document()), e => /다른 화면에서 변경/.test(e.message) && dupMod.isProgressConflictError(e) && e.name === 'Error' && e.dbCode === undefined);
     // A failed save keeps the server's code and wording, so the 작업 기록 shows it as an error with its cause.
-    await assert.rejects(withResult({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } }).saveProgress('site-a', current, document()), e => /연결 상태/.test(e.message) && e.dbCode === 'DB' && /Failed to fetch/.test(e.dbDetail));
+    const netMod = withResult({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' } });
+    await assert.rejects(netMod.saveProgress('site-a', current, document()), e => /연결 상태/.test(e.message) && !netMod.isProgressConflictError(e) && e.dbCode === 'DB' && /Failed to fetch/.test(e.dbDetail));
     await assert.rejects(withResult({ data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }).saveProgress('site-a', current, document()), e => /서버가 이 저장을 받지 않았습니다.*\(오류 코드 42501\)/.test(e.message) && !/연결 상태/.test(e.message) && e.dbCode === '42501' && /row-level security/.test(e.dbDetail));
     assert.equal((await withResult({ data: { revision: 4 }, error: null }).saveProgress('site-a', current, document())).revision, 4);
   });

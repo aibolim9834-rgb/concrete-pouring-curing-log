@@ -7,13 +7,13 @@ import { shortDate } from '@/lib/date-only';
 import { Modal } from './Modal';
 
 interface Props {
-  document: ProgressDocument; buildingId: string; stageId: string; disabled: boolean;
+  document: ProgressDocument; buildingId: string; stageId: string; disabled: boolean; stale?: boolean;
   adding: boolean; onAdding: (value: boolean) => void; onClose: () => void;
   onSelect: (document: ProgressDocument, bid: string, sid?: string) => void;
   commit: (document: ProgressDocument) => Promise<boolean>;
   canUndo: boolean; onUndo: () => Promise<void>;
 }
-export function ProgressStructure({document,buildingId,stageId,disabled,adding,onAdding,onClose,onSelect,commit,canUndo,onUndo}: Props) {
+export function ProgressStructure({document,buildingId,stageId,disabled,stale=false,adding,onAdding,onClose,onSelect,commit,canUndo,onUndo}: Props) {
   const building = document.buildings.find(b => b.id === buildingId);
   const selectedStage = building?.stages.find(s => s.id === stageId);
   const [mode,setMode] = useState<'rename-building'|'add-stage'|'rename-stage'|null>(null);
@@ -31,6 +31,7 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
   const joinRow = mode==='add-stage'&&!adding ? sameNameRow(document,buildingId,name) : undefined;
   useEffect(() => { setMode(null);setError('');setDialog(null); },[buildingId]);
   useEffect(() => { if(actionStage.current!==stageId){setMode(null);setError('');setDialog(null);} },[stageId]);
+  useEffect(() => { if (!stale) setError(''); }, [stale]);
   useEffect(() => {
     const list = listRef.current, row = list?.querySelector<HTMLElement>('[aria-current="true"]');
     if (list && row) {
@@ -69,7 +70,7 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
       }
       validateProgress(next);
       if(await commit(next)){closeForm();onSelect(next,bid,sid);}
-      else setError('저장하지 못했습니다. 연결 상태와 화면 위쪽 안내를 확인해주세요. 입력 내용은 유지됩니다.');
+      else setError('저장하지 못했습니다. 화면 위쪽 안내를 확인해주세요. 입력 내용은 유지됩니다.');
     } catch(e){setError(e instanceof Error?e.message:'입력 내용을 확인해주세요.');}
   }
   async function confirmAction() {
@@ -89,7 +90,7 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
         validateProgress(next);
       }
       if(await commit(next)){setDialog(null);closeForm();onSelect(next,bid,sid);}
-      else setError('저장하지 못했습니다. 연결 상태와 화면 위쪽 안내를 확인해주세요. 기존 자료는 유지됩니다.');
+      else setError('저장하지 못했습니다. 화면 위쪽 안내를 확인해주세요. 기존 자료는 유지됩니다.');
     } catch(e){setError(e instanceof Error?e.message:'저장하지 못했습니다.');}
   }
   function editStage(id:string,action:'rename'|'delete') {
@@ -112,7 +113,7 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
         {mode==='add-stage'&&!adding&&!joinRow && <label>추가 위치<select aria-label="추가 위치" value={position} onChange={e=>setPosition(e.target.value)}>{[...(building?.stages||[])].sort((a,b)=>b.order-a.order).map(s=><option key={s.id} value={s.id}>{s.name} 위에 추가</option>)}<option value="">맨 아래에 추가</option></select></label>}
         <div className="structure-buttons"><button type="submit" className="ui-button ui-primary">{adding||mode==='add-stage'?'추가':'변경 저장'}</button><button type="button" className="ui-button" onClick={closeForm}>취소</button></div>
       </form>}
-      {error&&!dialog&&mode!=='rename-stage' && <p role="alert" className="structure-error">{error}</p>}
+      {(stale || (error&&!dialog&&mode!=='rename-stage')) && <p role="alert" className="structure-error">{stale ? '다른 화면에서 변경되어 저장하지 않았습니다. 화면 위쪽의 ‘새로 불러오기’를 누른 뒤 다시 시도해주세요.' : error}</p>}
       <div className="structure-stage-heading"><h4>층·단계 <span>({building?.stages.length||0})</span></h4><button className="ui-button ui-primary" disabled={!building} onClick={()=>{onAdding(false);setMode('add-stage');setName('');setPosition(topFloorPosition());setError('');}}>+ 층 추가</button></div>
       <div ref={listRef} className="structure-stage-list" aria-label="층·단계 목록">{[...(building?.stages||[])].sort((a,b)=>b.order-a.order).map(s=><div key={s.id} className="structure-stage-row" aria-current={s.id===stageId}>
         {mode==='rename-stage'&&s.id===stageId
@@ -130,7 +131,7 @@ export function ProgressStructure({document,buildingId,stageId,disabled,adding,o
     {dialog&&building&&<Modal labelledBy="structure-dialog-title" onClose={()=>{if(!disabled)setDialog(null);}}><div className="structure-dialog">
       <h3 id="structure-dialog-title">{dialog==='delete-building'?`${buildingLabel(building.name)} 삭제`:dialog==='delete-stage'?`${buildingLabel(building.name)} · ${selectedStage?.name} 삭제`:`${selectedStage?.name}을 다른 동에도 추가`}</h3>
       {dialog==='delete-building'?<p>층·단계 {building.stages.length}개와 연결 기록 {Object.keys(building.records).length}개가 삭제됩니다. 실행 취소로 복구할 수 있습니다.</p>:dialog==='delete-stage'?<p>이 층·단계의 연결 기록 {building.records[stageId]?1:0}개(날짜·색상·구역 내역)가 삭제됩니다. 실행 취소로 복구할 수 있습니다.</p>:<>{document.buildings.filter(b=>b.id!==buildingId).map(b=>{const exists=b.stages.some(s=>s.id===stageId||s.name.trim()===selectedStage?.name.trim());return <label className="structure-copy-target" key={b.id}><input type="checkbox" disabled={disabled||exists} checked={targets.includes(b.id)} onChange={e=>setTargets(e.target.checked?[...targets,b.id]:targets.filter(id=>id!==b.id))}/>{buildingLabel(b.name)}{exists?' · 이미 있음':''}</label>;})}</>}
-      {error&&<p role="alert" className="structure-error">{error}</p>}<div className="structure-buttons"><button className={'ui-button '+(dialog==='copy'?'ui-primary':'ui-danger')} disabled={disabled||(dialog==='copy'&&!targets.length)} onClick={confirmAction}>{dialog==='copy'?'선택한 동에 추가':'삭제'}</button><button className="ui-button" disabled={disabled} onClick={()=>setDialog(null)}>취소</button></div>
+      {(stale||error)&&<p role="alert" className="structure-error">{stale?'다른 화면에서 변경되어 저장하지 않았습니다. 창을 닫고 화면 위쪽의 ‘새로 불러오기’를 누른 뒤 다시 시도해주세요.':error}</p>}<div className="structure-buttons"><button className={'ui-button '+(dialog==='copy'?'ui-primary':'ui-danger')} disabled={disabled||(dialog==='copy'&&!targets.length)} onClick={confirmAction}>{dialog==='copy'?'선택한 동에 추가':'삭제'}</button><button className="ui-button" disabled={disabled} onClick={()=>setDialog(null)}>취소</button></div>
     </div></Modal>}
   </aside>;
 }

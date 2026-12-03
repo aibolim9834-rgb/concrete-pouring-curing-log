@@ -4,6 +4,17 @@ import { canonical } from './cloud-storage';
 import { READ_TIMEOUT_MESSAGE, timed, WRITE_TIMEOUT_MESSAGE } from './request-timeout';
 import { dbError } from './db-error';
 export interface ProgressSnapshot { document: ProgressDocument; revision: number; mode: 'local' | 'cloud' }
+/** 다른 기기·탭에서 먼저 저장해 버전(revision)이 어긋난 정상 충돌 오류. event-log 분류('warn')를 유지하기 위해 name은 'Error'로 둔다. */
+export class ProgressConflictError extends Error {
+  readonly isProgressConflict = true;
+  constructor(message: string) {
+    super(message);
+    this.name = 'Error';
+  }
+}
+export function isProgressConflictError(error: unknown): boolean {
+  return error instanceof ProgressConflictError || (error instanceof Error && (error as { isProgressConflict?: boolean }).isProgressConflict === true);
+}
 const storageKey = (site: string) => `cp_pouring_progress_v1:${site}`;
 export async function loadProgress(site: string, connected: boolean): Promise<ProgressSnapshot> {
   if (connected) {
@@ -44,10 +55,10 @@ export async function saveProgress(site: string, current: ProgressSnapshot, docu
     if (result.error && result.error.code !== '23505') throw dbError(result.error.code
       ? 'DB 저장에 실패했습니다. 서버가 이 저장을 받지 않았습니다. 입력 내용은 유지됩니다.'
       : 'DB 저장에 실패했습니다. 연결 상태를 확인해주세요. 입력 내용은 유지됩니다.', result.error, { document, revision });
-    if (result.error || !result.data) throw new Error('다른 화면에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.');
+    if (result.error || !result.data) throw new ProgressConflictError('다른 화면에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.');
   } else {
     const saved = localStorage.getItem(storageKey(site));
-    if ((saved ? JSON.parse(saved).revision : 0) !== current.revision) throw new Error('다른 탭에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.');
+    if ((saved ? JSON.parse(saved).revision : 0) !== current.revision) throw new ProgressConflictError('다른 탭에서 변경되었습니다. 새로 불러온 뒤 다시 입력해주세요.');
     const raw = JSON.stringify({ document, revision });
     localStorage.setItem(storageKey(site), raw);
     if (localStorage.getItem(storageKey(site)) !== raw) throw new Error('현황을 저장하지 못했습니다. 입력을 유지하고 브라우저 저장 공간을 확인해주세요.');

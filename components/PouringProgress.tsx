@@ -16,7 +16,7 @@ import { twMerge } from 'tailwind-merge';
 import { Site } from '@/lib/types';
 import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
-import { loadProgress, ProgressSnapshot, saveProgress } from '@/lib/progress-storage';
+import { isProgressConflictError, loadProgress, ProgressSnapshot, saveProgress } from '@/lib/progress-storage';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
 import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
@@ -169,7 +169,11 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       const saved = await tracked({ page: '타설현황', action: '타설현황 저장', siteId: site.id, target: `revision ${snapshot.revision ?? '-'}` }, () => saveProgress(site.id, snapshot, next));
       if (remember) setHistory(h => [...h.slice(-19), snapshot.document]);
       setSnapshot(saved); setNotice('저장했습니다.'); return true;
-    } catch (e) { setError(e instanceof Error ? e.message : '저장에 실패했습니다. 브라우저 저장 공간과 연결 상태를 확인해주세요.'); return false; }
+    } catch (e) {
+      if (isProgressConflictError(e)) setStale(true);
+      setError(e instanceof Error ? e.message : '저장에 실패했습니다. 브라우저 저장 공간과 연결 상태를 확인해주세요.');
+      return false;
+    }
     finally { lock.current = false; setSaving(false); }
   }
   async function reload() {
@@ -548,7 +552,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         </table></div>}
       <p className="sr-only">예정일·타설일은 더블클릭, Enter 또는 숫자 입력으로 수정하고, 올바른 날짜 입력 완료 후 자동 저장됩니다. 차이는 타설일에서 예정일을 뺀 일수입니다. 완료 단계는 기준일 기준이며 전체 공정률이 아닙니다.</p></div>
       {panel && <ProgressStructure document={document} buildingId={buildingId} stageId={stageId}
-        disabled={saving || !snapshot || stale || readOnly || !!inlineEdit} adding={addingBuilding} onAdding={setAddingBuilding}
+        disabled={saving || !snapshot || stale || readOnly || !!inlineEdit} stale={stale} adding={addingBuilding} onAdding={setAddingBuilding}
         onClose={() => {setPanel(null);setAddingBuilding(false);}} onSelect={selectStructure}
         commit={commit} canUndo={!!history.length} onUndo={undo}/>}
 

@@ -673,6 +673,9 @@ function uiHarness(file, name, props, extra = {}) {
     one(h.render(),n=>n.props?.['aria-label']==='3F 수정').props.onClick();saved=null;
     one(h.render(),n=>n.props?.className==='structure-stage-edit').props.onKeyDown({key:'Escape',preventDefault(){},nativeEvent:{isComposing:false}});
     assert(!one(h.render(),n=>n.props?.className==='structure-stage-edit'));assert.equal(saved,null);
+    // Conflict state shows reload guidance instead of blaming network connection.
+    const staleTree=JSON.stringify(uiHarness('components/ProgressStructure.tsx','ProgressStructure',{...props,disabled:true,stale:true}).render());
+    assert(staleTree.includes('새로 불러오기'));assert(!staleTree.includes('연결 상태'));
   });
   await check('site rename saves the trimmed name, keeps the id and rejects failures and duplicates',async()=>{
     const ok=appHarness({data:{id:site.id},error:null});await find(ok.render(),'SiteModal').props.onRenameSite(site.id,'  새 현장명 ');
