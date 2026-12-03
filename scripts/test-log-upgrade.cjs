@@ -436,23 +436,20 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(all(tree,n=>n.props?.className==='photo-date-row').length,1);
     assert(JSON.stringify(tree).includes('101동 · 5F'));
     assert(!JSON.stringify(tree).includes('102동 · 7F'));
-    assert(!all(tree,n=>n.type==='select'&&n.props?.['aria-label']==='부위').length);
-    // Switching to 철근 배근 isolates rebar photo, shows 부위 select and detail pill.
+    assert.equal(all(tree,n=>n.props?.className==='photo-fields').flatMap(f=>all(f,n=>n.type==='select')).length,0);
+    // Switching to 철근 배근 isolates rebar photo and keeps the clean 3-field upload form without extra selects.
     const rebarTab=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-vault-tab')&&JSON.stringify(n.props?.children).includes('철근 배근'))[0];
     assert(rebarTab);rebarTab.props.onClick();
     tree=render();
     assert.equal(all(tree,n=>n.props?.className==='photo-date-row').length,1);
     assert(JSON.stringify(tree).includes('102동 · 7F'));
     assert(!JSON.stringify(tree).includes('101동 · 5F'));
-    assert.equal(all(tree,n=>n.type==='select'&&n.props?.['aria-label']==='부위').length,1);
+    assert.equal(all(tree,n=>n.props?.className==='photo-fields').flatMap(f=>all(f,n=>n.type==='select')).length,0);
     all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.20 102동 사진 보기')[0].props.onClick();
     tree=render();
     assert(JSON.stringify(all(tree,n=>n.type==='article')).includes('슬라브'));
-    // 보양 · 양생 has 보양 구분 select and 현장 용어 tabs render cleanly.
-    const curingTab=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-vault-tab')&&JSON.stringify(n.props?.children).includes('보양 · 양생'))[0];
-    assert(curingTab);curingTab.props.onClick();
-    tree=render();
-    assert.equal(all(tree,n=>n.type==='select'&&n.props?.['aria-label']==='보양 구분').length,1);
+    // Every vault keeps the clean 3-field form and 현장 용어 tabs render cleanly.
+    assert(vaults.PHOTO_VAULTS.every(v=>v.extraField===null));
     assert(JSON.stringify(tree).includes('동바리 · 형틀'));
     assert(JSON.stringify(tree).includes('탈형 · 견출·보수'));
     // ? 구분 안내 opens all 8 vault rows and clicking a row switches vaults and closes the guide.

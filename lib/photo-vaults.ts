@@ -50,7 +50,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '철근 배근',
-    extraField: { label: '부위', options: ['슬라브', '벽체', '기둥', '보', '기초', '옹벽', '계단'] },
+    extraField: null,
   },
   {
     id: 'curing',
@@ -62,7 +62,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '보양·양생',
-    extraField: { label: '보양 구분', options: ['살수', '비닐·우천', '보온천막', '열풍기·가온'] },
+    extraField: null,
   },
   {
     id: 'sleeve',
@@ -74,7 +74,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '슬리브·개구부',
-    extraField: { label: '공종', options: ['설비', '전기·통신', '소방', '개구부 보강'] },
+    extraField: null,
   },
   {
     id: 'shoring',
@@ -98,7 +98,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '탈형·견출·보수',
-    extraField: { label: '단계', options: ['탈형 직후', '보수 전', '보수 중', '보수 후'] },
+    extraField: null,
   },
   {
     id: 'extrawork',
@@ -110,7 +110,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '추가공사·변경',
-    extraField: { label: '단계', options: ['시공 전', '시공 중', '시공 후'] },
+    extraField: null,
   },
   {
     id: 'material',
@@ -122,7 +122,7 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층·위치',
     floorPlaceholder: '예: 야적장',
     ssdFolder: '자재 반출입',
-    extraField: { label: '구분', options: ['반입', '반출(반납)', '파손·망실'] },
+    extraField: null,
   },
 ];
 

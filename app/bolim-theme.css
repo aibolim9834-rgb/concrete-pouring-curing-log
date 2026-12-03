@@ -483,6 +483,12 @@
   .concrete-app .photo-empty-guide strong { display:block; margin-bottom:4px; font-size:13px; color:var(--b-ink); }
   .concrete-app .photo-empty-guide p { margin:0; }
 }
+@media screen and (min-width:761px) {
+  .concrete-app .photo-vault-nav { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:4px; padding:6px 8px; }
+  .concrete-app .photo-vault-tab { flex:none; gap:4px; min-block-size:30px; padding:4px 8px; font-size:12px; }
+  .concrete-app .photo-vault-count { padding:0 5px; font-size:10.5px; line-height:17px; }
+  .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:30px; padding:4px 8px; font-size:11.5px; }
+}
 @media screen and (max-width:760px) {
   .concrete-app .photo-vault-nav { padding:8px; gap:6px; }
   .concrete-app .photo-vault-tab, .concrete-app .photo-vault-guide-btn { min-block-size:38px; padding:6px 10px; font-size:13px; }
