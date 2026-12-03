@@ -452,8 +452,8 @@ function uiHarness(file, name, props, extra = {}) {
     assert(vaults.PHOTO_VAULTS.every(v=>v.extraField===null));
     assert(JSON.stringify(tree).includes('동바리 · 형틀'));
     assert(JSON.stringify(tree).includes('탈형 · 견출·보수'));
-    // ? 구분 안내 opens all 8 vault rows and clicking a row switches vaults and closes the guide.
-    const guideBtn=all(tree,n=>n.type==='button'&&n.props?.children==='? 구분 안내')[0];
+    // 구분 안내 opens all 8 vault rows and clicking a row switches vaults and closes the guide.
+    const guideBtn=all(tree,n=>n.type==='button'&&n.props?.children==='구분 안내')[0];
     assert(guideBtn);guideBtn.props.onClick();
     tree=render();
     const guideRows=all(tree,n=>n.type==='tr'&&typeof n.props?.onClick==='function');

@@ -156,7 +156,7 @@ export function SitePhotos({site,blocked=false,onWorkPending}:{site:Site;blocked
       {PHOTO_VAULTS.map(v=><button key={v.id} type="button" className={`photo-vault-tab ${vault===v.id?'is-active':''}`} aria-current={vault===v.id?'page':undefined} title={v.desc} onClick={()=>selectVault(v.id)}>
         <span>{v.title}</span><span className="photo-vault-count">{vaultCounts[v.id]||0}</span>
       </button>)}
-      <button type="button" className={`photo-vault-guide-btn ${guideOpen?'is-open':''}`} aria-expanded={guideOpen} onClick={()=>setGuideOpen(o=>!o)}>? 구분 안내</button>
+      <button type="button" className={`photo-vault-guide-btn ${guideOpen?'is-open':''}`} aria-expanded={guideOpen} onClick={()=>setGuideOpen(o=>!o)}>구분 안내</button>
     </nav>
     {guideOpen&&<section className="photo-vault-guide" aria-label="사진 구분 안내">
       <div className="photo-vault-guide-head"><strong>사진 구분별 촬영·보관 기준 (행을 클릭하면 해당 사진함으로 이동합니다)</strong><button type="button" className="ui-button" onClick={()=>setGuideOpen(false)}>닫기</button></div>
