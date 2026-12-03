@@ -199,7 +199,7 @@
   .concrete-app .log-footer-desktop { display:none; }
   .concrete-app .log-footer-phone { display:block; }
   .concrete-app .log-new-dock { display:block; }
-  .concrete-app:has(.log-new-dock) > main { padding-bottom:96px; }
+  .concrete-app:has(.log-new-dock) > main { padding-bottom:calc(116px + env(safe-area-inset-bottom, 0px)); }
   .concrete-app .record-display-row { cursor:pointer; }
   /* Cards replace the 1340px table on phones; the PC keeps the table. The search takes a whole row so its hint is readable. */
   .concrete-app .record-log-wrap { display:none; }
@@ -454,13 +454,14 @@
 
 /* 현장 사진 8개 전용 사진함 서브 탭 · 구분 안내 · 맞춤 배지 */
 @media screen {
-  .concrete-app .photo-vault-nav { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-surface); }
+  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-surface); }
+  .concrete-app .photo-vault-tabs { display:flex; flex:1 1 auto; min-inline-size:0; flex-wrap:wrap; align-items:center; gap:6px; }
   .concrete-app .photo-vault-tab { display:inline-flex; align-items:center; gap:6px; min-block-size:32px; padding:4px 11px; border:1px solid var(--b-line); border-radius:7px; background:#FAFBF9; color:var(--b-ink); font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
   .concrete-app .photo-vault-tab:hover { background:var(--b-soft); border-color:var(--b-control); }
   .concrete-app .photo-vault-tab.is-active { background:var(--b-action); border-color:var(--b-action); color:var(--b-surface); }
   .concrete-app .photo-vault-count { padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.08); font-size:11px; font-weight:600; line-height:18px; }
   .concrete-app .photo-vault-tab.is-active .photo-vault-count { background:rgba(255,255,255,0.22); color:var(--b-surface); }
-  .concrete-app .photo-vault-guide-btn { margin-inline-start:auto; min-block-size:32px; padding:4px 10px; border:1px solid var(--b-control); border-radius:7px; background:var(--b-surface); color:var(--b-muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:auto; min-block-size:32px; padding:4px 10px; border:1px solid var(--b-control); border-radius:7px; background:var(--b-surface); color:var(--b-muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
   .concrete-app .photo-vault-guide-btn:hover, .concrete-app .photo-vault-guide-btn.is-open { background:var(--b-info-soft); border-color:#84B2C9; color:var(--b-info); }
   .concrete-app .photo-vault-guide { padding:12px 14px; border:1px solid #B8D5E6; border-radius:8px; background:var(--b-surface); }
   .concrete-app .photo-vault-guide-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -484,13 +485,35 @@
   .concrete-app .photo-empty-guide p { margin:0; }
 }
 @media screen and (min-width:761px) {
-  .concrete-app .photo-vault-nav { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:4px; padding:6px 8px; }
+  .concrete-app .photo-vault-nav { gap:4px; padding:6px 8px; }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:4px; }
   .concrete-app .photo-vault-tab { flex:none; gap:4px; min-block-size:30px; padding:4px 8px; font-size:12px; }
   .concrete-app .photo-vault-count { padding:0 5px; font-size:10.5px; line-height:17px; }
   .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:30px; padding:4px 8px; font-size:11.5px; }
+  /* 타설일지 PC: 세로 스크롤 시 2줄 표 머리글(<thead>) 상단 고정 */
+  .concrete-app .record-log-wrap { max-block-size:calc(100dvh - 170px); overflow:auto; }
+  .concrete-app .record-log-table { border-collapse:separate; border-spacing:0; }
+  .concrete-app .record-log-table thead { position:sticky; top:0; z-index:6; }
+  .concrete-app .record-log-table :is(thead th, tbody td) { border-bottom:1px solid var(--b-line); border-right:1px solid var(--b-line); }
+  .concrete-app .record-log-table :is(thead th, tbody td):last-child { border-right:0; }
+  .concrete-app .progress-page .progress-mobile-editor-close { display:none; }
 }
 @media screen and (max-width:760px) {
-  .concrete-app .photo-vault-nav { padding:8px; gap:6px; }
-  .concrete-app .photo-vault-tab, .concrete-app .photo-vault-guide-btn { min-block-size:38px; padding:6px 10px; font-size:13px; }
-  .concrete-app .photo-vault-guide-btn { margin-inline-start:0; }
+  .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:none; -webkit-overflow-scrolling:touch; padding-inline-end:12px; mask-image:linear-gradient(to right, #000 88%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 88%, transparent 100%); }
+  .concrete-app .photo-vault-tabs::-webkit-scrollbar { display:none; }
+  .concrete-app .photo-vault-tab { flex:none; min-block-size:36px; padding:5px 9px; font-size:12.5px; }
+  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:0; min-block-size:36px; padding:5px 9px; font-size:12px; }
+  /* 모바일 현장 사진: 저장 공간 막대를 제목 아래 별도 1줄로 내려 우측 잘림 방지 */
+  .concrete-app .photo-list-summary { flex:1 1 100%; min-inline-size:0; max-inline-size:100%; }
+  .concrete-app .photo-list-summary .photo-heading { flex-direction:column; align-items:flex-start; gap:6px; }
+  .concrete-app .photo-storage { inline-size:100%; padding:5px 8px; border:1px solid var(--b-line); border-radius:6px; background:#F7FAF7; }
+  .concrete-app .photo-storage-bar { flex:1 1 auto; inline-size:auto; }
+  /* 모바일 타설현황: 칸을 선택했을 때만 색상 편집 바 표시 + 1개 동 보기 너비 맞춤 */
+  .concrete-app .progress-page .progress-selection-tools.is-mobile-collapsed { display:none; }
+  .concrete-app .progress-page .progress-mobile-editor-close { display:inline-flex; justify-self:end; min-block-size:30px; min-height:30px; padding:2px 10px; font-size:12px; }
+  .concrete-app .progress-page .progress-selection-row { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  .concrete-app .progress-page .progress-selection-row > .progress-selection-name { grid-column:auto; }
+  .concrete-app .progress-page .progress-selection-row > .ui-button:not(.progress-mobile-editor-close) { font-size:12.5px; }
+  .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:56px; --progress-date-width:86px; --progress-gap-width:64px; }
 }

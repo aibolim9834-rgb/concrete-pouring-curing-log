@@ -86,6 +86,16 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const [buildingId, setBuildingId] = useState('');
   const [addingBuilding, setAddingBuilding] = useState(false);
   const [stageId, setStageId] = useState('');
+  const [isPhone, setIsPhone] = useState(false);
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 760px)');
+    const sync = () => setIsPhone(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
   const structureEditingRef = useRef(false);
   const handleStructureEditing = useCallback((editing: boolean) => { structureEditingRef.current = editing; }, []);
   const lastSyncAtRef = useRef(0);
@@ -96,7 +106,11 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const buildingIdRef = useRef(''); buildingIdRef.current = buildingId;
   const stageIdRef = useRef(''); stageIdRef.current = stageId;
   const document = snapshot?.document || emptyProgress();
-  const visible = document.buildings.filter(b => filter === 'all' || b.id === filter);
+  const filteredBuildings = document.buildings.filter(b => filter === 'all' || b.id === filter);
+  const activeMobileBuildingId = isPhone && filter === 'all' && document.buildings.length > 1
+    ? (document.buildings.some(b => b.id === buildingId) ? buildingId : document.buildings[0].id)
+    : undefined;
+  const visible = activeMobileBuildingId ? document.buildings.filter(b => b.id === activeMobileBuildingId) : filteredBuildings;
   const [selectedBuildingId, selectedStageId] = selected.length === 1 ? selected[0].split(':') : [];
   const selectedBuilding = document.buildings.find(b => b.id === selectedBuildingId);
   const selectedStage = selectedBuilding?.stages.find(s => s.id === selectedStageId);
@@ -280,6 +294,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const key = `${bid}:${sid}`;
     const nextSelection = multiple ? selected.includes(key) ? selected.filter(x => x !== key) : [...selected, key] : [key];
     setSelected(nextSelection);
+    setMobileEditorOpen(nextSelection.length > 0);
     const [editBuilding, editStage] = nextSelection.length === 1 ? nextSelection[0].split(':') : [bid, sid];
     setBuildingId(editBuilding); setStageId(editStage);
     const record = document.buildings.find(b => b.id === editBuilding)?.records[editStage];
@@ -506,9 +521,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }
   // The printed sheet (same buildings, 기준일 and colors) saved as a JPG instead of going through the print dialog.
   async function saveImage() {
-    if (!snapshot || !visible.length) { setError('타설현황을 불러온 뒤 JPG로 저장해주세요.'); return; }
+    if (!snapshot || !filteredBuildings.length) { setError('타설현황을 불러온 뒤 JPG로 저장해주세요.'); return; }
     setImaging(true);
-    try { downloadFile(`${site.name}_타설현황_${shortDate(basis)}.jpg`, await progressImage(visible, site.name, basis, ink), 'image/jpeg'); }
+    try { downloadFile(`${site.name}_타설현황_${shortDate(basis)}.jpg`, await progressImage(filteredBuildings, site.name, basis, ink), 'image/jpeg'); }
     catch (e) { setError(e instanceof Error ? e.message : 'JPG 이미지를 만들지 못했습니다.'); }
     finally { setImaging(false); }
   }
@@ -551,6 +566,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     return <>
       <div className="progress-selection-row">
         <h3 className="ui-label">선택 항목</h3><span className="progress-selection-name" title={single ? `${buildingLabel(selectedBuilding?.name || '')} · ${selectedStage?.name}` : undefined}>{single ? `${buildingLabel(selectedBuilding?.name || '')} · ${selectedStage?.name}` : selected.length ? `${selected.length}칸 선택` : '선택한 칸 없음'}</span>
+        <button type="button" className="ui-button progress-mobile-editor-close" onClick={() => setMobileEditorOpen(false)}>접기</button>
         <div ref={colorToolsRef} className="progress-color-tools" role="group" aria-label="칸 배경색">
           <label htmlFor="progress-cell-color" className="progress-color-picker"><span className="sr-only">사용자 지정 배경색</span><input id="progress-cell-color" type="color" value={color} disabled={!selected.length} onInput={e => { void chooseColor(e.currentTarget.value); }} /></label>
           <div className="progress-swatches" role="group" aria-label="표준색">{standardColors.map(c => swatch(c.value, `표준색 ${c.name}`, `${c.name} (${c.value})`))}</div>
@@ -572,7 +588,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     </>;
   }
 
-  const navBuildings: NavBuilding[] = visible.map(b => { const done = completedStages(b, basis); return { id: b.id, label: buildingLabel(b.name), summary: `최고 ${done[0]?.name || '미타설'} · ${done.length}/${b.stages.length}단계 완료` }; });
+  const toNavBuilding = (b: ProgressDocument['buildings'][number]): NavBuilding => { const done = completedStages(b, basis); return { id: b.id, label: buildingLabel(b.name), summary: `최고 ${done[0]?.name || '미타설'} · ${done.length}/${b.stages.length}단계 완료` }; };
+  const navBuildings: NavBuilding[] = (activeMobileBuildingId ? document.buildings : visible).map(toNavBuilding);
+  const floatBuildings: NavBuilding[] = visible.map(toNavBuilding);
   // Option 1: 1F-anchored elevation alignment — each building stacks its own stages upward (roof/penthouse directly on top) and basement downward, leaving clean sky above shorter buildings.
   const elevationData = visible.map(b => {
     const sorted = [...b.stages].sort((a, c) => c.order - a.order || a.id.localeCompare(c.id));
@@ -616,20 +634,21 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving} onClick={reload}>새로 불러오기</button>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
     <div className="progress-toolbar-row print:hidden">
-      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span></fieldset>
+      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setMobileEditorOpen(false); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setMobileEditorOpen(false); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span></fieldset>
       <span className="progress-toolbar-divider" aria-hidden="true" />
-      <section className="progress-selection-tools" aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
+      <section className={cn('progress-selection-tools', !mobileEditorOpen && 'is-mobile-collapsed')} aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
     </div>
     <div className="progress-extra-row">
-    {/* The 동·층 관리 panel switches to the building picked here; the cell selection stays as it is. */}
+    {/* The 동·층 관리 panel switches to the building picked here; on phones tapping a chip switches the single visible building. */}
     <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings}
-      canReorder={!!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
+      activeId={activeMobileBuildingId}
+      canReorder={!activeMobileBuildingId && !!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
       onReorder={(fromId, toIndex) => { void reorderBuilding(fromId, toIndex); }}
-      onPick={id => { if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
+      onPick={id => { if (activeMobileBuildingId) { setBuildingId(id); setStageId(''); setSelected([]); setMobileEditorOpen(false); } else if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
     </div>
-    <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={navBuildings}/>
-    <ProgressPrint buildings={visible} siteName={site.name} basis={basis} ink={ink}/>
+    <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={floatBuildings}/>
+    <ProgressPrint buildings={filteredBuildings} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
       <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
         <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': inlineEdit ? 1 : 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>

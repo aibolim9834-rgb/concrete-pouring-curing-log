@@ -153,9 +153,11 @@ export function SitePhotos({site,blocked=false,onWorkPending}:{site:Site;blocked
   }
   return <div className="site-photos">
     <nav className="photo-vault-nav" aria-label="사진 구분 선택">
-      {PHOTO_VAULTS.map(v=><button key={v.id} type="button" className={`photo-vault-tab ${vault===v.id?'is-active':''}`} aria-current={vault===v.id?'page':undefined} title={v.desc} onClick={()=>selectVault(v.id)}>
-        <span>{v.title}</span><span className="photo-vault-count">{vaultCounts[v.id]||0}</span>
-      </button>)}
+      <div className="photo-vault-tabs">
+        {PHOTO_VAULTS.map(v=><button key={v.id} type="button" className={`photo-vault-tab ${vault===v.id?'is-active':''}`} aria-current={vault===v.id?'page':undefined} title={v.desc} onClick={()=>selectVault(v.id)}>
+          <span>{v.title}</span><span className="photo-vault-count">{vaultCounts[v.id]||0}</span>
+        </button>)}
+      </div>
       <button type="button" className={`photo-vault-guide-btn ${guideOpen?'is-open':''}`} aria-expanded={guideOpen} onClick={()=>setGuideOpen(o=>!o)}>구분 안내</button>
     </nav>
     {guideOpen&&<section className="photo-vault-guide" aria-label="사진 구분 안내">

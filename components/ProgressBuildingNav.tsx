@@ -7,6 +7,7 @@ export interface NavBuilding { id: string; label: string; summary: string }
 interface ProgressBuildingNavProps {
   wrapRef: React.RefObject<HTMLDivElement | null>;
   buildings: NavBuilding[];
+  activeId?: string;
   onPick?: (id: string) => void;
   onReorder?: (fromId: string, toIndex: number) => void;
   canReorder?: boolean;
@@ -100,7 +101,7 @@ function setRootDragging(active: boolean): void {
 // One button per building (the one in focus is marked) and a horizontal scrollbar that moves the table,
 // both in the fixed toolbar block so the table can be moved sideways from the top of the screen.
 // When canReorder is enabled, dragging a chip (or Alt+ArrowLeft/Right) reorders buildings directly.
-export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
+export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
   const [state, setState] = useState({ overflow: false, active: 0, left: 0, width: 0, inner: 0 });
   const [dragUi, setDragUi] = useState<{ from: number; dx: number } | null>(null);
   const chipsRef = useRef<HTMLDivElement>(null), trackRef = useRef<HTMLDivElement>(null);
@@ -132,7 +133,7 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
   }, [wrapRef, orderKey, measure]);
 
   const showRow = buildings.length > 1;
-  const showScroll = showRow && state.overflow;
+  const showScroll = !activeId && showRow && state.overflow;
   useEffect(() => { if (showScroll) measure(); }, [showScroll, measure]);
   useEffect(() => {
     const wrap = wrapRef.current, track = trackRef.current;
@@ -282,16 +283,16 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
         return <button type="button" key={b.id} data-building-id={b.id}
           className={isDragging ? 'progress-building-chip is-dragging' : 'progress-building-chip'}
           style={isDragging ? { translate: `${dragUi.dx}px 0` } : undefined}
-          aria-current={state.active === i || undefined}
+          aria-current={(activeId ? b.id === activeId : state.active === i) || undefined}
           title={reorderReady ? `${b.label} · 끌어다 놓거나 Alt+←/→로 순서 변경` : b.label}
-          aria-label={reorderReady ? `${b.label}, 가운데로 이동. 끌어다 놓거나 Alt+화살표로 순서 변경` : `${b.label}, 가운데로 이동`}
+          aria-label={activeId ? `${b.label} 보기` : reorderReady ? `${b.label}, 가운데로 이동. 끌어다 놓거나 Alt+화살표로 순서 변경` : `${b.label}, 가운데로 이동`}
           onPointerDown={e => onChipPointerDown(e, b, i)}
           onPointerMove={onChipPointerMove}
           onPointerUp={e => { if (dragRef.current?.pointerId === e.pointerId) finishDrag(true); }}
           onPointerCancel={e => { if (dragRef.current?.pointerId === e.pointerId) finishDrag(false); }}
           onLostPointerCapture={e => { if (dragRef.current?.pointerId === e.pointerId) finishDrag(false); }}
           onKeyDown={e => onChipKeyDown(e, b, i)}
-          onClick={() => { if (suppressClickRef.current) return; goTo(i); onPick?.(b.id); }}>
+          onClick={() => { if (suppressClickRef.current) return; if (!activeId) goTo(i); onPick?.(b.id); }}>
           {reorderReady && <span className="progress-building-grip" aria-hidden="true">⋮⋮</span>}
           <span>{b.label.replace(/\s*[(（].*$/, '') || b.label}</span>
         </button>;
