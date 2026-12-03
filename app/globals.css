@@ -471,16 +471,18 @@ body {
 .progress-page .progress-building-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--progress-line); border-radius: 999px; background: var(--progress-surface); color: var(--progress-muted); padding: 3px 11px; font: inherit; white-space: nowrap; cursor: pointer; scroll-margin: 8px; }
 .progress-page .progress-building-chip[aria-current] { border-color: var(--progress-accent); color: var(--progress-text); font-weight: 700; background: color-mix(in srgb, var(--progress-accent) 12%, var(--progress-surface)); }
 .progress-page .progress-building-chip:focus-visible { outline: 2px solid var(--progress-accent); outline-offset: 2px; }
-.progress-page .progress-building-grip { display: inline-flex; align-items: center; color: var(--progress-muted); opacity: .65; font-size: 11px; letter-spacing: -1px; line-height: 1; cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none; }
+.progress-page .progress-building-grip { display: inline-flex; align-items: center; padding: 4px 5px 4px 2px; margin: -4px -2px -4px -5px; border-radius: 999px 0 0 999px; color: var(--progress-muted); opacity: .68; font-size: 11px; letter-spacing: -1px; line-height: 1; cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none; }
 .progress-page .progress-building-chip:is(:hover, :focus-visible) .progress-building-grip { opacity: 1; color: var(--progress-accent); }
-.progress-page .progress-building-chip.is-dragging { position: relative; z-index: 30; scale: 1.03; box-shadow: 0 6px 16px rgb(0 0 0 / .16); border-color: var(--progress-accent); pointer-events: none; }
+.progress-page .progress-building-row.is-reordering .progress-building-chip:not(.is-dragging) { opacity: .7; }
+.progress-page .progress-building-chip.is-dragging { position: relative; z-index: 30; scale: 1.05; background: color-mix(in srgb, var(--progress-accent) 14%, var(--progress-surface)); color: var(--progress-text); font-weight: 700; border-width: 2px; border-color: var(--progress-accent); box-shadow: 0 10px 22px rgb(0 90 28 / .24); pointer-events: none; }
+.progress-page .progress-building-drag-hint { flex: none; padding: 2px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--progress-accent) 35%, var(--progress-line)); background: color-mix(in srgb, var(--progress-accent) 10%, var(--progress-surface)); color: var(--progress-accent); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 .progress-page .progress-building-chips[data-drop]::before,
 .progress-page .progress-building-chips[data-drop]::after { content: ''; position: fixed; pointer-events: none; z-index: 35; }
-.progress-page .progress-building-chips[data-drop]::after { left: calc(var(--drop-x, -999px) - 1px); top: var(--drop-y, 0px); width: 2px; height: var(--drop-h, 24px); border-radius: 1px; background: var(--progress-accent); }
-.progress-page .progress-building-chips[data-drop]::before { left: calc(var(--drop-x, -999px) - 4px); top: calc(var(--drop-y, 0px) - 4px); width: 8px; height: 8px; border-radius: 999px; border: 2px solid var(--progress-accent); background: var(--progress-surface); }
+.progress-page .progress-building-chips[data-drop]::after { left: calc(var(--drop-x, -999px) - 1.5px); top: calc(var(--drop-y, 0px) - 3px); width: 3px; height: calc(var(--drop-h, 24px) + 6px); border-radius: 2px; background: var(--progress-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--progress-accent) 18%, transparent); }
+.progress-page .progress-building-chips[data-drop]::before { left: calc(var(--drop-x, -999px) - 5px); top: calc(var(--drop-y, 0px) - 8px); width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--progress-surface); background: var(--progress-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--progress-accent) 28%, transparent); }
 @media (forced-colors: active) {
-  .progress-page .progress-building-chips[data-drop]::after { background: Highlight; }
-  .progress-page .progress-building-chips[data-drop]::before { border-color: Highlight; }
+  .progress-page .progress-building-chips[data-drop]::after { background: Highlight; box-shadow: none; }
+  .progress-page .progress-building-chips[data-drop]::before { background: Highlight; border-color: Canvas; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .progress-page .progress-building-chip.is-dragging { scale: 1; }

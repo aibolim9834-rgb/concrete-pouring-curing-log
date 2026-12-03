@@ -824,6 +824,15 @@ function uiHarness(file, name, props, extra = {}) {
     btn3.props.onPointerMove({pointerId:2,clientX:200});
     btn3.props.onPointerUp({pointerId:2});
     assert.equal(reordered.length,2);
+    // Split drag threshold: 5px on label stays a click (<8px), while 5px on grip activates drag (>=3px) and shows hint.
+    btn3.props.onPointerDown({button:0,pointerId:3,pointerType:'mouse',clientX:210,target:{closest:()=>null},currentTarget:fakeBtn});
+    btn3.props.onPointerMove({pointerId:3,clientX:205});
+    assert(!JSON.stringify(h.render()).includes('놓으면 순서 저장'));
+    btn3.props.onPointerUp({pointerId:3});
+    btn3.props.onPointerDown({button:0,pointerId:4,pointerType:'mouse',clientX:210,target:{closest:s=>s==='.progress-building-grip'?{}:null},currentTarget:fakeBtn});
+    btn3.props.onPointerMove({pointerId:4,clientX:205});
+    assert(JSON.stringify(h.render()).includes('놓으면 순서 저장 · Esc 취소'));
+    btn3.props.onPointerCancel({pointerId:4});
   });
   await check('a mouse wheel notch glides when reduced motion is set, and touchpads, edges and normal settings are left alone',()=>{
     const run=(reduce)=>{

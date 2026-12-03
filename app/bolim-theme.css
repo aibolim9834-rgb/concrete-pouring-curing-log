@@ -372,6 +372,10 @@
   /* 동 이동 chips wrap instead of running past the card, at the phone's 14px button size. */
   .concrete-app .progress-page .progress-building-row { flex-wrap: wrap; }
   .concrete-app .progress-page .progress-building-chip { font-size: 14px; }
+  /* 모바일 상단 버튼 4개(이미지·실행 취소·동·층 관리·+ 동 추가)를 한 줄에 맞춤 */
+  .concrete-app .progress-page .progress-heading-actions { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start; gap: 4px; }
+  .concrete-app .progress-page .progress-heading-actions .progress-status-notice { grid-column: 1 / -1; justify-self: start; }
+  .concrete-app .progress-page .progress-heading-actions .ui-button { min-inline-size: 0; min-block-size: 36px; min-height: 36px; padding: 4px 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Page tabs (2026-11-09): 타설일지 · 타설현황 · 알폼핀 사진 sit in the same place on every page.

@@ -19,6 +19,7 @@ interface DragState {
   startX: number;
   lastX: number;
   startScrollLeft: number;
+  threshold: number;
   active: boolean;
   slot: number | null;
   target: HTMLButtonElement;
@@ -221,9 +222,11 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
     const box = chipsRef.current;
     if (!box) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    // 그립(⋮⋮) 위에서는 3px만 움직여도 바로 잡히고, 동 이름 위에서는 오클릭 방지를 위해 8px 임계값을 둔다.
     dragRef.current = {
       pointerId: e.pointerId, fromIndex: i, fromId: b.id, startX: e.clientX, lastX: e.clientX,
-      startScrollLeft: box.scrollLeft, active: isGrip && e.pointerType === 'touch', slot: null, target: e.currentTarget,
+      startScrollLeft: box.scrollLeft, threshold: isGrip ? 3 : 8,
+      active: isGrip && e.pointerType === 'touch', slot: null, target: e.currentTarget,
     };
     if (dragRef.current.active) {
       setRootDragging(true);
@@ -236,7 +239,7 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
     const drag = dragRef.current, box = chipsRef.current;
     if (!drag || drag.pointerId !== e.pointerId || !box) return;
     drag.lastX = e.clientX;
-    if (!drag.active && Math.abs(e.clientX - drag.startX) >= 6) {
+    if (!drag.active && Math.abs(e.clientX - drag.startX) >= drag.threshold) {
       drag.active = true;
       setRootDragging(true);
       startAutoScroll();
@@ -270,8 +273,9 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
 
   if (!showRow) return null;
   const reorderReady = canReorder && Boolean(onReorder);
+  const isReordering = dragUi !== null;
   return <>
-    <div className="progress-building-row" role="group" aria-label={reorderReady ? '동 이동 및 순서 변경' : '동 이동'}>
+    <div className={isReordering ? 'progress-building-row is-reordering' : 'progress-building-row'} role="group" aria-label={reorderReady ? '동 이동 및 순서 변경' : '동 이동'}>
       <span className="ui-label">동 이동</span>
       <div ref={chipsRef} className="progress-building-chips">{buildings.map((b, i) => {
         const isDragging = dragUi?.from === i;
@@ -292,6 +296,7 @@ export function ProgressBuildingNav({ wrapRef, buildings, onPick, onReorder, can
           <span>{b.label.replace(/\s*[(（].*$/, '') || b.label}</span>
         </button>;
       })}</div>
+      {isReordering && <span className="progress-building-drag-hint" role="status">놓으면 순서 저장 · Esc 취소</span>}
     </div>
     {showScroll && <div ref={trackRef} className="progress-building-scroll" aria-hidden="true" style={{ marginInlineStart: state.left, inlineSize: state.width }}><div style={{ inlineSize: state.inner }}/></div>}
   </>;
