@@ -461,7 +461,7 @@
 
 /* 현장 사진 8개 전용 사진함 서브 탭 · 구분 안내 · 맞춤 배지 */
 @media screen {
-  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-surface); }
+  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-surface); min-inline-size:0; max-inline-size:100%; }
   .concrete-app .photo-vault-tabs { display:flex; flex:1 1 auto; min-inline-size:0; flex-wrap:wrap; align-items:center; gap:6px; }
   .concrete-app .photo-vault-tab { display:inline-flex; align-items:center; gap:6px; min-block-size:32px; padding:4px 11px; border:1px solid var(--b-line); border-radius:7px; background:#FAFBF9; color:var(--b-ink); font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
   .concrete-app .photo-vault-tab:hover { background:var(--b-soft); border-color:var(--b-control); }
