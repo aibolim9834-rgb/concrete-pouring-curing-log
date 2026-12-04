@@ -1748,6 +1748,25 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(byId(mobTree,'mobile-log-curing_protection').props.list,'mobile-log-suggest-protection');
     same(listVals(mobTree,'mobile-log-suggest-protection'),['비닐 보양','보온덮개']);
   });
+  await check('ProgressStructure puts primary + 동 추가 in the building section and styles + 층 추가 as secondary',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const progressModel=load('lib/pouring-progress.ts');
+    const doc={version:1,buildings:[{id:'b1',name:'101동',stages:progressModel.presetStages(3,1),records:{}},{id:'b2',name:'102동',stages:progressModel.presetStages(3,1),records:{}}]};
+    const added=[];
+    const h=uiHarness('components/ProgressStructure.tsx','ProgressStructure',{
+      document:doc,buildingId:'b1',stageId:'f2',disabled:false,adding:false,
+      onAdding:v=>added.push(v),onClose(){},onSelect(){},commit:async()=>true,canUndo:false,onUndo:async()=>{},
+    });
+    const tree=h.render();
+    const addBuildingBtn=all(tree,n=>n.type==='button'&&n.props?.children==='+ 동 추가')[0];
+    const addStageBtn=all(tree,n=>n.type==='button'&&n.props?.children==='+ 층 추가')[0];
+    assert(addBuildingBtn);
+    assert(addStageBtn);
+    assert(String(addBuildingBtn.props.className).includes('ui-primary'));
+    assert(!String(addStageBtn.props.className).includes('ui-primary'));
+    addBuildingBtn.props.onClick();
+    same(added,[true]);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
