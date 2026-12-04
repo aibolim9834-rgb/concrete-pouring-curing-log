@@ -191,6 +191,8 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   const siteLogs = sortLogs(selectedSiteId ? logs.filter((log) => log.site_id === selectedSiteId) : [], logSort);
 
   const viewedLogs = filterLogs(siteLogs, filters);
+  // 타설 부위 현황 카드는 부위 필터만 제외한 기준으로 집계해, 특정 부위를 눌러도 다른 부위 칩으로 바로 전환할 수 있게 한다.
+  const memberBaseLogs = filters.member ? filterLogs(siteLogs, { ...filters, member: '' }) : viewedLogs;
   // 인쇄 and 엑셀 always take what the table shows.
   const outputDescription = `조회 결과 · ${filters.from || '처음'} ~ ${filters.to || '마지막'}`;
 
@@ -473,7 +475,17 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${dataIssue || operationError || logBusy || notice || (!loading && !isSupabase) ? 'pt-3' : 'pt-0'}`}>
         
         {/* Summary Counter & Alert Cards */}
-        {initialView === 'logs' && <SummaryCards logs={viewedLogs} site={currentSite} todayWeather={todayWeatherState} weatherWarnings={weatherWarningsState} />}
+        {initialView === 'logs' && (
+          <SummaryCards
+            logs={viewedLogs}
+            memberLogs={memberBaseLogs}
+            selectedMember={filters.member}
+            onSelectMember={(member: string) => setFilters(current => ({ ...current, member: current.member === member ? '' : member }))}
+            site={currentSite}
+            todayWeather={todayWeatherState}
+            weatherWarnings={weatherWarningsState}
+          />
+        )}
 
         {/* Concrete Pouring & Curing Log Table */}
         {initialView === 'photos' ? loading ? <p role="status">현장을 불러오는 중입니다.</p> : currentSite ? <SitePhotos key={currentSite.id} site={currentSite} blocked={!ready || !!dataIssue || readOnly} onWorkPending={value=>{photoWorkPending.current=value;}} /> : <div className="progress-empty">현장을 먼저 선택하거나 추가해주세요.</div> : initialView === 'progress' ? loading ? <p className="ui-note" role="status">현장을 불러오는 중입니다.</p> : currentSite ? <PouringProgress key={currentSite.id} site={currentSite} readOnly={readOnly} onPrint={printPage} onWorkPending={value=>{progressWorkPending.current=value;}} /> : <div className="progress-empty"><h2 className="ui-page-title">현장을 먼저 추가해주세요</h2><button className="ui-button ui-primary" onClick={openSiteManager}>현장 추가</button></div> : loading ? <p role="status">일지를 불러오는 중입니다.</p> : <RecordTable

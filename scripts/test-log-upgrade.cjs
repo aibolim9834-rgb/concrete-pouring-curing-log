@@ -1595,6 +1595,30 @@ function uiHarness(file, name, props, extra = {}) {
     assert(mPreview);
     assert.equal(mPreview.props.children,' · 36대');
   });
+  await check('SummaryCards member chips trigger member filter toggle while keeping sibling chips visible via memberLogs',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const slab={...log,id:'l1',member_type:'슬라브'};
+    const wall={...log,id:'l2',member_type:'벽체'};
+    const picked=[];
+    const h=uiHarness('components/SummaryCards.tsx','SummaryCards',{
+      logs:[wall],
+      memberLogs:[slab,wall],
+      selectedMember:'벽체',
+      onSelectMember:m=>picked.push(m),
+      site,
+    });
+    const tree=h.render();
+    const chips=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('summary-member-chip'));
+    assert.equal(chips.length,2);
+    const wallChip=chips.find(c=>JSON.stringify(c.props.children).includes('벽체'));
+    const slabChip=chips.find(c=>JSON.stringify(c.props.children).includes('슬라브'));
+    assert.equal(wallChip.props['aria-pressed'],true);
+    assert(String(wallChip.props.className).includes('is-active'));
+    assert.equal(slabChip.props['aria-pressed'],false);
+    slabChip.props.onClick();
+    wallChip.props.onClick();
+    same(picked,['슬라브','벽체']);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

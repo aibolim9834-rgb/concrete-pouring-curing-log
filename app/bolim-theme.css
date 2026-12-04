@@ -766,4 +766,23 @@
   .mobile-log-label-row { display:inline-flex; align-items:baseline; gap:2px; }
   .mobile-volume-trucks { font-size:12px; font-weight:600; color:var(--b-muted); font-variant-numeric:tabular-nums; }
   .mobile-volume-trucks.is-high { color:var(--b-warning); font-weight:700; }
+
+  /* 타설 부위 현황 칩 클릭 필터 버튼 */
+  .concrete-app .summary-member-chip {
+    cursor:pointer; transition:background .15s, border-color .15s, color .15s;
+  }
+  .concrete-app .summary-member-chip:hover {
+    border-color:var(--b-action)!important; background:#F1FAF4!important; color:var(--b-action-hover)!important;
+  }
+  .concrete-app .summary-member-chip.is-active {
+    background:var(--b-selected)!important; border-color:var(--b-action)!important; color:var(--b-action-hover)!important; font-weight:700;
+  }
+  .concrete-app .summary-member-chip.is-active strong { color:var(--b-action-hover)!important; }
+  .concrete-app .summary-compact-member.is-clickable {
+    background:transparent; border:0; padding:1px 4px; margin-inline:-4px; border-radius:4px;
+    font:inherit; text-align:left; cursor:pointer;
+  }
+  .concrete-app .summary-compact-member.is-clickable.is-active {
+    background:var(--b-selected); color:var(--b-action-hover)!important; font-weight:700;
+  }
 }

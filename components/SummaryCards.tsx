@@ -15,6 +15,9 @@ import {
 
 interface SummaryCardsProps {
   logs: PouringLog[];
+  memberLogs?: PouringLog[];
+  selectedMember?: string;
+  onSelectMember?: (member: string) => void;
   site?: Site;
   todayWeather?: TodayWeatherState;
   weatherWarnings?: WeatherWarningsState;
@@ -49,7 +52,15 @@ function warningLine(data: SiteWarnings | null, error: string): React.ReactNode 
   </ul>;
 }
 
-export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWeather, weatherWarnings }) => {
+export const SummaryCards: React.FC<SummaryCardsProps> = ({
+  logs,
+  memberLogs,
+  selectedMember = '',
+  onSelectMember,
+  site,
+  todayWeather,
+  weatherWarnings,
+}) => {
   const area = site?.weather_area ?? null;
   // 상위(ConcreteApp)에서 공유 상태를 내려주면 중복 요청하지 않고, 단독 렌더 시에만 내부 훅으로 조회한다.
   const fallbackToday = useTodayWeather(todayWeather ? undefined : area?.nx, todayWeather ? undefined : area?.ny);
@@ -67,12 +78,21 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
   const totalCount = logs.length;
   const totalVolume = logs.reduce((sum, log) => sum + Number(log.volume || 0), 0);
 
-  // Member types breakdown
-  const memberCounts = logs.reduce((acc, log) => {
+  // Member types breakdown (부위 칩 클릭 시 다른 부위도 계속 전환할 수 있도록 memberLogs 기준 우선)
+  const memberSource = memberLogs ?? logs;
+  const memberCounts = memberSource.reduce((acc, log) => {
     const member = log.member_type || '기타';
     acc[member] = (acc[member] || 0) + 1;
     return acc;
   }, Object.create(null) as Record<string, number>);
+  const memberEntries = Object.entries(memberCounts);
+  // 모바일 콤팩트 카드(최대 2개 표시)에서는 현재 선택된 부위가 항상 보이도록 앞에 배치한다.
+  const compactMembers = selectedMember && memberEntries.some(([m]) => m === selectedMember)
+    ? [
+      ...memberEntries.filter(([m]) => m === selectedMember),
+      ...memberEntries.filter(([m]) => m !== selectedMember),
+    ].slice(0, 2)
+    : memberEntries.slice(0, 2);
 
   return (
     <div className="summary-cards grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
@@ -157,12 +177,29 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
           </div>
         </div>
         <div className="mt-2 text-xs flex flex-wrap gap-1.5">
-          {Object.keys(memberCounts).length > 0 ? (
-            Object.entries(memberCounts).map(([member, count]) => (
-              <span key={member} className="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium">
-                {member}: <strong className="text-slate-100">{count}</strong>
-              </span>
-            ))
+          {memberEntries.length > 0 ? (
+            memberEntries.map(([member, count]) => {
+              const active = selectedMember === member;
+              if (!onSelectMember) {
+                return (
+                  <span key={member} className="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium">
+                    {member}: <strong className="text-slate-100">{count}</strong>
+                  </span>
+                );
+              }
+              return (
+                <button
+                  key={member}
+                  type="button"
+                  aria-pressed={active}
+                  title={active ? `${member} 부위 필터 해제` : `${member} 부위만 조회`}
+                  onClick={() => onSelectMember(member)}
+                  className={`summary-member-chip bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium${active ? ' is-active' : ''}`}
+                >
+                  {member}: <strong className="text-slate-100">{count}</strong>
+                </button>
+              );
+            })
           ) : (
             <span className="text-slate-500">기록 없음</span>
           )}
@@ -203,10 +240,25 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
       </div>
       <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">
         <span className="text-slate-400">부위</span>
-        {Object.keys(memberCounts).length > 0
-          ? Object.entries(memberCounts).slice(0, 2).map(([member, count]) => <span key={member} className="summary-compact-member text-slate-100">{member} <strong>{count}</strong></span>)
+        {compactMembers.length > 0
+          ? compactMembers.map(([member, count]) => {
+            const active = selectedMember === member;
+            return onSelectMember ? (
+              <button
+                key={member}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onSelectMember(member)}
+                className={`summary-compact-member is-clickable text-slate-100${active ? ' is-active' : ''}`}
+              >
+                {member} <strong>{count}</strong>
+              </button>
+            ) : (
+              <span key={member} className="summary-compact-member text-slate-100">{member} <strong>{count}</strong></span>
+            );
+          })
           : <span className="text-slate-500">기록 없음</span>}
-        {Object.keys(memberCounts).length > 2 && <span className="text-slate-400">외 {Object.keys(memberCounts).length - 2}종</span>}
+        {memberEntries.length > 2 && <span className="text-slate-400">외 {memberEntries.length - 2}종</span>}
       </div>
 
       {hourlyOpen && hasHourly && (
