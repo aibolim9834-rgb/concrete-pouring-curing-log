@@ -77,5 +77,45 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name)}
   await check('one pour date keeps the legacy shape and removing all dates clears only records without areas',()=>{const old=legacy().buildings[0].records.f1,one=entries.setPourDates(old,['2026-08-05'],'#ffffff');same(one,old);const empty=entries.setPourDates(old,[],'#ffffff');assert.equal(empty.date,'');assert.equal(empty.status,'none');assert.equal('dates' in empty,false);assert.throws(()=>entries.setPourDates(legacy().buildings[0].records.f2,[],'#ffffff'),/구역/);assert.throws(()=>entries.setPourDates(old,['2026-02-30'],'#ffffff'));});
   await check('invalid stored pour dates reject while labels and CSV keep every date',()=>{const d=extended(),b=d.buildings[0];b.records.f1={...b.records.f1,date:'2026-08-07',dates:['2026-08-03','2026-08-07']};model.validateProgress(d);for(const bad of [['2026-08-07','2026-08-03'],['2026-08-03','2026-08-05'],['2026-08-07'],['2026-08-03','2026-08-03','2026-08-07']]){const x=structuredClone(d);x.buildings[0].records.f1.dates=bad;assert.throws(()=>model.validateProgress(x));}assert.equal(entries.pourDatesLabel(b.records.f1),'26.08.03, 08.07');assert.equal(entries.pourDatesLabel({date:'2027-01-02',dates:['2026-12-30','2027-01-02'],status:'done',color:'#ffffff'}),'26.12.30, 27.01.02');const csv=progressCsv(d,'all','2026-10-23');assert(csv.includes('"타설일","타설일 목록","상태"'));assert(csv.includes('"2026-08-07","2026-08-03, 2026-08-07","완료"'));});
   await check('comma-separated cell text parses short dates, sorts, merges duplicates and names bad entries',()=>{same(entries.parsePourDateList('26-07-05, 260701,26.07.03, 26-07-01'),['2026-07-01','2026-07-03','2026-07-05']);same(entries.parsePourDateList(' , '),[]);assert.throws(()=>entries.parsePourDateList('26-07-01, 26-13-01, 7월3일'),/26-13-01, 7월3일/);const r=entries.setPourDates({date:'2026-07-05',dates:['2026-07-01','2026-07-05'],status:'done',color:'#ffffff'},entries.parsePourDateList('26-07-02'),'#ffffff');assert.equal(r.date,'2026-07-02');assert.equal('dates' in r,false);});
+  await check('fixed YY.MM.DD mask overwrites segments, keeps separators locked, skips dots on Backspace, and normalizes paste/mobile edits',()=>{
+    same(dates.dateSegmentBounds(0),[0,2]);
+    same(dates.dateSegmentBounds(4),[3,5]);
+    same(dates.dateSegmentBounds(7),[6,8]);
+    // Overwriting MM then DD on an existing 26.12.04 keeps both dots fixed and advances between segments.
+    let s=dates.applyMaskedDateKey('26.12.04',3,5,'1','.');
+    same(s,{text:'26.1_.04',selectionStart:4,selectionEnd:4,completedLastSegment:false});
+    s=dates.applyMaskedDateKey(s.text,s.selectionStart,s.selectionEnd,'0','.');
+    same(s,{text:'26.10.04',selectionStart:6,selectionEnd:8,completedLastSegment:false});
+    s=dates.applyMaskedDateKey(s.text,s.selectionStart,s.selectionEnd,'1','.');
+    same(s,{text:'26.10.1_',selectionStart:7,selectionEnd:7,completedLastSegment:false});
+    s=dates.applyMaskedDateKey(s.text,s.selectionStart,s.selectionEnd,'3','.');
+    same(s,{text:'26.10.13',selectionStart:8,selectionEnd:8,completedLastSegment:true});
+    // Extra digits and letters are ignored once all 6 digits are filled.
+    same(dates.applyMaskedDateKey('26.10.13',8,8,'9','.'),{text:'26.10.13',selectionStart:8,selectionEnd:8,completedLastSegment:false});
+    same(dates.applyMaskedDateKey('26.10.13',3,5,'a','.'),{text:'26.10.13',selectionStart:3,selectionEnd:5,completedLastSegment:false});
+    // Typing 6 digits from an empty field fills YY.MM.DD with fixed separators.
+    let e={text:'',selectionStart:0,selectionEnd:0,completedLastSegment:false};
+    for(const d of '260905')e=dates.applyMaskedDateKey(e.text,e.selectionStart,e.selectionEnd,d,'.');
+    same(e,{text:'26.09.05',selectionStart:8,selectionEnd:8,completedLastSegment:true});
+    // Single-digit month + '.' pads to 09 and jumps to DD.
+    let dot=dates.applyMaskedDateKey('26.9_.04',4,4,'.','.');
+    same(dot,{text:'26.09.04',selectionStart:6,selectionEnd:8,completedLastSegment:false});
+    // Backspace skips fixed dots and clears all the way back to empty.
+    let b=dates.applyMaskedDateKey('26.12.04',6,8,'Backspace','.');
+    same(b,{text:'26.12.__',selectionStart:6,selectionEnd:6,completedLastSegment:false});
+    b=dates.applyMaskedDateKey(b.text,b.selectionStart,b.selectionEnd,'Backspace','.');
+    same(b,{text:'26.1_.__',selectionStart:4,selectionEnd:4,completedLastSegment:false});
+    same(dates.applyMaskedDateKey('26.12.04',0,8,'Backspace','.'),{text:'',selectionStart:0,selectionEnd:0,completedLastSegment:false});
+    // Arrow keys step cleanly across YY / MM / DD, and Enter/Escape pass through as null.
+    same(dates.applyMaskedDateKey('26.12.04',0,2,'ArrowRight','.'),{text:'26.12.04',selectionStart:3,selectionEnd:5,completedLastSegment:false});
+    same(dates.applyMaskedDateKey('26.12.04',8,8,'ArrowLeft','.'),{text:'26.12.04',selectionStart:6,selectionEnd:8,completedLastSegment:false});
+    assert.equal(dates.applyMaskedDateKey('26.12.04',0,2,'Enter','.'),null);
+    assert.equal(dates.applyMaskedDateKey('26.12.04',0,2,'Escape','.'),null);
+    // Paste and mobile segmented edits preserve YY.MM.DD / YY-MM-DD cleanly.
+    same(dates.applyMaskedDateInput('2026-10-13','.'),{text:'26.10.13',selectionStart:8,selectionEnd:8,completedLastSegment:true});
+    same(dates.applyMaskedDateInput('2026.10.13','-'),{text:'26-10-13',selectionStart:8,selectionEnd:8,completedLastSegment:true});
+    same(dates.applyMaskedDateInput('26.1.04','.'),{text:'26.1_.04',selectionStart:4,selectionEnd:4,completedLastSegment:false});
+    same(dates.applyMaskedDateInput('26..04','.'),{text:'26.__.04',selectionStart:3,selectionEnd:3,completedLastSegment:false});
+  });
   console.log(`${count} schedule checks passed; ${network} network calls.`);
 })().catch(e=>{console.error(e);process.exitCode=1});
