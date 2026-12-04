@@ -68,7 +68,7 @@ function uiHarness(file, name, props, extra = {}) {
   const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
-  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
+  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
   return {states,events,get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return exports[name](props);}};
 }
 (async()=>{
@@ -1080,6 +1080,42 @@ function uiHarness(file, name, props, extra = {}) {
     winListeners.get('keydown')({key:'Escape',preventDefault(){}});
     tree=render();
     assert.equal(all(tree,n=>n.type==='form'&&n.props?.className==='inline-cell-edit').length,0);
+  });
+  await check('nextFloorLabel, PC row copy button, and mobile new-log copy bar copy repeatable fields with +1 floor without auto-saving',()=>{
+    const {nextFloorLabel}=load('lib/floor.ts');
+    same(nextFloorLabel('14F'),{value:'15F',incremented:true});
+    same(nextFloorLabel('B2F'),{value:'B1F',incremented:true});
+    same(nextFloorLabel('B1F'),{value:'1F',incremented:true});
+    same(nextFloorLabel('B2F 수평'),{value:'B1F 수평',incremented:true});
+    same(nextFloorLabel('PIT'),{value:'PIT',incremented:false});
+    same(nextFloorLabel('1~3F'),{value:'1~3F',incremented:false});
+    const all=(n,type)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,type)):[...(n.type===type?[n]:[]),...all(n.props?.children,type)];
+    const src={...log,id:'src1',date:'2026-11-20',building:'아파트동',floor:'14F',member_type:'슬라브',min_temp:-3,max_temp:4,weather:'흐림',remicon_company:'아주',strength:'27MPa',volume:180,curing_watering:'1일 2회 살수',curing_protection:'천막 보양',remarks:'이전 비고'};
+    let added=0;
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{logs:[src],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,onQuickAddLog:async()=>{added++;}});
+    let tree=h.render();
+    // Set today's weather on quick-add row before copying, to confirm copy preserves today's date/weather.
+    const origDate=h.states[4].date;
+    h.states[4]={...h.states[4],min_temp:2,max_temp:11,weather:'맑음'};
+    tree=h.render();
+    const copyBtn=all(tree,'button').find(b=>b.props['data-log-copy']==='src1');
+    assert.ok(copyBtn,'PC row copy button exists');
+    copyBtn.props.onClick();
+    assert.equal(added,0,'copy must not auto-save');
+    assert.equal(h.states[4].date,origDate);
+    assert.equal(h.states[4].min_temp,2);assert.equal(h.states[4].max_temp,11);assert.equal(h.states[4].weather,'맑음');
+    assert.equal(h.states[4].building,'아파트동');assert.equal(h.states[4].floor,'15F');
+    assert.equal(h.states[4].remicon_company,'아주');assert.equal(h.states[4].strength,'27MPa');
+    assert.equal(h.states[4].curing_watering,'1일 2회 살수');assert.equal(h.states[4].curing_protection,'천막 보양');
+    assert.equal(h.states[4].volume,'');assert.equal(h.states[4].remarks,'');
+    // Mobile new log sheet shows copy bar and fills +1F; edit sheet hides it.
+    const mobNew=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:null,logs:[src],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
+    const mobBtn=all(mobNew.render(),'button').find(b=>b.props.children==='+1층 채우기');
+    assert.ok(mobBtn,'mobile new sheet renders copy button');
+    mobBtn.props.onClick();
+    assert.equal(mobNew.states[1].building,'아파트동');assert.equal(mobNew.states[1].floor,'15F');assert.equal(mobNew.states[1].volume,'');
+    const mobEdit=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:src,logs:[src],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
+    assert.equal(all(mobEdit.render(),'button').find(b=>b.props.children==='+1층 채우기'),undefined,'mobile edit sheet hides copy bar');
   });
   await check('progress and photos views request sitesOnly while logs view loads all logs, and client router resets pageLeaving',async()=>{
     const calls=[];

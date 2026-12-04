@@ -20,3 +20,24 @@ export function normalizePhotoBuilding(value?: string | null): string {
   const building = (value ?? '').trim().toUpperCase();
   return /^\d+$/.test(building) ? `${building}동` : building;
 }
+
+/**
+ * 단일 층 표기(14F, B2F, B1F, B2F 수평 등)를 다음 타설 층(+1층)으로 계산합니다.
+ * 범위(1~3F), 복수 층(3F, 5F), 숫자 없는 표기(PIT·기초·옥상)는 그대로 두고 incremented=false를 반환합니다.
+ */
+export function nextFloorLabel(value?: string | null): { value: string; incremented: boolean } {
+  const normalized = normalizeFloor((value ?? '').trim()).trim();
+  if (!normalized) return { value: '', incremented: false };
+  const below = /^([bB])(\d+)[fF]?(\s+(?:수평|수직))?$/.exec(normalized);
+  if (below) {
+    const level = Number(below[2]);
+    const suffix = below[3] ?? '';
+    return { value: level > 1 ? `B${level - 1}F${suffix}` : `1F${suffix}`, incremented: true };
+  }
+  const above = /^(\d+)[fF]?(\s+(?:수평|수직))?$/.exec(normalized);
+  if (above) {
+    const suffix = above[2] ?? '';
+    return { value: `${Number(above[1]) + 1}F${suffix}`, incremented: true };
+  }
+  return { value: normalized, incremented: false };
+}

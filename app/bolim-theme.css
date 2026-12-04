@@ -148,6 +148,13 @@
   .concrete-app .record-log-table tbody tr.record-display-row:nth-child(odd) > td { background-color:#F7F8F7; }
   .concrete-app .record-log-table tbody tr.record-display-row:hover > td { background-color:var(--b-selected); }
   .concrete-app .record-row-actions button:hover { background:var(--b-surface); }
+  .concrete-app .record-row-actions .record-copy-button { color:var(--b-action); }
+  .concrete-app .record-row-actions .record-copy-button:hover:not(:disabled) { border-color:var(--b-action); background:var(--b-selected); color:var(--b-action-hover); }
+  .concrete-app .mobile-log-copy-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #9ad0aa; border-radius:8px; background:var(--b-selected); }
+  .concrete-app .mobile-log-copy-text { display:flex; flex-direction:column; gap:2px; min-inline-size:0; }
+  .concrete-app .mobile-log-copy-text strong { font-size:13px; color:var(--b-action-hover); line-height:1.3; }
+  .concrete-app .mobile-log-copy-text span { font-size:12px; color:var(--b-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .concrete-app .mobile-log-copy-btn { flex:none; min-block-size:34px; padding:4px 10px; font-size:13px; }
   /* The edit row's save button is the one filled action, so its white check stays visible on the white row buttons' theme. */
   .concrete-app .record-row-actions .record-save-button { background:var(--b-action); border-color:var(--b-action); color:var(--b-surface); }
   .concrete-app .record-row-actions .record-save-button:hover:not(:disabled) { background:var(--b-action-hover); border-color:var(--b-action-hover); }
@@ -285,6 +292,7 @@
   .concrete-app .log-filter-date-error { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--b-line); border-radius: 0; }
   .concrete-app .record-log-table .record-display-row > td { padding-block: 2px; }
   .concrete-app .record-log-table .record-display-row > td span[class*="py-0.5"] { padding-block: 0; line-height: 20px; }
+  .concrete-app .record-log-table .record-row-actions { gap: 4px; }
   .concrete-app .record-log-table .record-row-actions button { width: 24px; height: 24px; }
   .concrete-app .record-log-table .log-quick-add-row > td { padding-block: 3px; }
   .concrete-app .record-log-table .log-quick-add-row :is(input, select, button) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }

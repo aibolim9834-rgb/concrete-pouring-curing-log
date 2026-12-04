@@ -14,6 +14,7 @@ import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
 import { normalizeProtection, normalizeWatering } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
+import { nextFloorLabel } from '@/lib/floor';
 import type { TodayWeather } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
 import { canFillTodayWeather, CuringSuggestion, toggleProtectionText, toggleWateringValue } from '@/lib/curing-guide';
@@ -30,7 +31,8 @@ import {
   Plus,
   Check,
   X,
-  ClipboardCopy
+  ClipboardCopy,
+  Copy
 } from 'lucide-react';
 
 interface RecordTableProps {
@@ -94,6 +96,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const [editingRowData, setEditingRowData] = useState<PouringLogInput | null>(null);
   const editingRowRef = useRef<HTMLTableRowElement>(null);
   const tableRef = useRef<HTMLTableElement>(null), newBuildingRef = useRef<HTMLInputElement>(null);
+  const newFloorRef = useRef<HTMLInputElement>(null), newVolumeRef = useRef<HTMLInputElement>(null);
   const tableDisabled = busy || pending || blocked || !site;
   // Saving disables the whole table, which drops keyboard focus, so where focus lands next waits here until the table is usable again.
   const focusNext = useRef<(() => HTMLElement | null | undefined) | null>(null);
@@ -161,6 +164,27 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       }
     })();
   };
+  const copyLogToQuickAdd = (source: PouringLog): void => {
+    if (readOnly || tableDisabled) return;
+    const next = nextFloorLabel(source.floor);
+    setError('');
+    setNewRowData(current => ({
+      ...current,
+      building: source.building,
+      floor: next.value,
+      member_type: source.member_type,
+      remicon_company: source.remicon_company,
+      strength: source.strength || '',
+      volume: '',
+      curing_watering: source.curing_watering,
+      curing_protection: source.curing_protection,
+      remarks: '',
+    }));
+    const target = next.incremented ? newVolumeRef.current : newFloorRef.current;
+    target?.scrollIntoView?.({ block: 'nearest' });
+    target?.focus?.();
+  };
+
   const workPending = pending || editingRowId !== null || sheetLog !== undefined;
   useEffect(() => {
     onWorkPending?.(workPending);
@@ -380,7 +404,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 일자·층·부위·기상·업체·강도·물량·살수·관리는 입력칸과 머리글이 들어가는 고정 폭이고(층은 "19F(옥상 파라펫)", 업체는 "레미콘사 ↕" 머리글,
                 강도는 "21, 27MPa"처럼 강도가 둘인 날, 물량은 "1386 m³ (231대)", 살수는 입력 줄의 "1일 3회 살수"가 한 줄에 들어가는 폭),
                 너비가 없는 동이 남는 폭을 모두 받습니다. */}
-            {['38px', '86px', undefined, '86px', '82px', '76px', '76px', '78px', '84px', '88px', '110px', '104px', '10%', '74px'].map((width, index) => <col key={index} style={width ? { width } : undefined} />)}
+            {['38px', '86px', undefined, '86px', '82px', '76px', '76px', '78px', '84px', '88px', '110px', '104px', '10%', '92px'].map((width, index) => <col key={index} style={width ? { width } : undefined} />)}
           </colgroup>
           <thead>
             {/* Row 1 Headers */}
@@ -415,7 +439,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               <th scope="colgroup" colSpan={2} className="px-3 py-2 border-r border-slate-800 bg-slate-950 text-slate-300">
                 양생방법
               </th>
-              <th rowSpan={2} className="px-2 py-3 min-w-[80px]">
+              <th rowSpan={2} className="px-2 py-3 min-w-[92px]">
                 관리
               </th>
             </tr>
@@ -474,6 +498,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               {/* 층 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
+                  ref={newFloorRef}
                   type="text"
                   aria-label="새 일지 층"
                   value={newRowData.floor}
@@ -566,6 +591,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               {/* 타설물량 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
+                  ref={newVolumeRef}
                   type="number"
                   step="0.1"
                   placeholder="물량"
@@ -838,6 +864,16 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   </td>
                   <td className="px-2 py-3 text-center whitespace-nowrap">
                     <div className="record-row-actions flex items-center justify-center opacity-90 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => copyLogToQuickAdd(log)}
+                        data-log-copy={log.id}
+                        disabled={readOnly}
+                        title="이 행 복사 (+1층)" aria-label={`${log.date} ${log.building} ${log.floor} 일지 복사 (+1층)`}
+                        className="record-copy-button p-1.5 text-slate-400 hover:text-emerald-400 rounded transition"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => isPhone() ? setSheetLog(log) : startInlineEdit(log)}
                         data-log-edit={log.id}

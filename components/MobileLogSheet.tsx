@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
 import { newLog } from '@/lib/log-data';
 import { normalizeStrength } from '@/lib/strength';
+import { nextFloorLabel } from '@/lib/floor';
 import { WateringSelect } from './WateringSelect';
 import { askConfirm } from './ConfirmDialog';
 import { logEvent } from '@/lib/event-log';
@@ -194,6 +195,32 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     if (chip.field === 'watering') set({ curing_watering: toggleWateringValue(draft.curing_watering, chip.value) });
     else set({ curing_protection: toggleProtectionText(draft.curing_protection, chip.value) });
   };
+  const latestLog = !log && logs.length
+    ? [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))[0]
+    : null;
+  const latestNextFloor = latestLog ? nextFloorLabel(latestLog.floor) : null;
+  const copyLatestToDraft = (): void => {
+    if (!latestLog || !latestNextFloor) return;
+    set({
+      building: latestLog.building,
+      floor: latestNextFloor.value,
+      member_type: latestLog.member_type,
+      remicon_company: latestLog.remicon_company,
+      strength: latestLog.strength || '',
+      volume: '',
+      curing_watering: latestLog.curing_watering,
+      curing_protection: latestLog.curing_protection,
+      remarks: '',
+    });
+    setNotice(
+      latestNextFloor.incremented
+        ? `${latestLog.building} ${latestLog.floor} → ${latestNextFloor.value} 내용을 채웠습니다. 물량을 입력해주세요.`
+        : `${latestLog.building} ${latestLog.floor} 내용을 채웠습니다. 층과 물량을 확인해주세요.`,
+    );
+    requestAnimationFrame(() => {
+      dialogRef.current?.querySelector<HTMLInputElement>(latestNextFloor.incremented ? '#mobile-log-volume' : '#mobile-log-floor')?.focus();
+    });
+  };
 
   return (
     <dialog ref={dialogRef} className="mobile-log-sheet" aria-labelledby="mobile-log-title"
@@ -206,6 +233,15 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
         </header>
         <fieldset className="mobile-log-body" disabled={saving}>
           {error && <p className="mobile-log-alert" role="alert">{error}</p>}
+          {latestLog && latestNextFloor && (
+            <div className="mobile-log-copy-bar">
+              <div className="mobile-log-copy-text">
+                <strong>직전 타설 불러오기 (+1층)</strong>
+                <span>{latestLog.building} {latestLog.floor} → {latestNextFloor.value}{latestLog.remicon_company ? ` · ${latestLog.remicon_company}` : ''}{latestLog.strength ? ` · ${latestLog.strength}` : ''}</span>
+              </div>
+              <button type="button" className="ui-button ui-primary mobile-log-copy-btn" onClick={copyLatestToDraft}>+1층 채우기</button>
+            </div>
+          )}
 
           <fieldset className="mobile-log-group"><legend>날짜·위치</legend>
             <label htmlFor="mobile-log-date"><span>일자<span className="mobile-log-need" aria-hidden="true"> *</span></span>
