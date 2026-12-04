@@ -41,3 +41,11 @@ export function nextFloorLabel(value?: string | null): { value: string; incremen
   }
   return { value: normalized, incremented: false };
 }
+
+/** '27MPa (기둥 40MPa 18M3)'·'24F (옥상 파라펫)'처럼 끝 괄호 부가정보가 있으면 본문과 괄호로 분리합니다. */
+export function splitParenNote(value: string): { main: string; sub: string } | null {
+  const trimmed = value.trim();
+  const match = /^([^(]+?)\s*(\([^()]+\))$/.exec(trimmed);
+  if (!match) return null;
+  return { main: match[1].trim(), sub: match[2].trim() };
+}
