@@ -1619,6 +1619,52 @@ function uiHarness(file, name, props, extra = {}) {
     wallChip.props.onClick();
     same(picked,['슬라브','벽체']);
   });
+  await check('PC quick add carries over date, temperature, and weather for same-day pours and clears them when switching dates',async()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const saved=[];
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,
+      onQuickAddLog:async row=>{saved.push(row);},
+    });
+    let tree=h.render();
+    const shortInput=label=>all(tree,n=>n.type==='ShortDateInput'&&n.props?.label===label)[0];
+    const inputBy=label=>all(tree,n=>n.type==='input'&&n.props?.['aria-label']===label)[0];
+    const selectBy=label=>all(tree,n=>n.type==='select'&&n.props?.['aria-label']===label)[0];
+    shortInput('새 일지 일자').props.onChange('2026-12-02');
+    tree=h.render();
+    inputBy('새 일지 동·구역').props.onChange({target:{value:'103동'}});
+    tree=h.render();
+    inputBy('새 일지 층').props.onChange({target:{value:'7F'}});
+    tree=h.render();
+    inputBy('새 일지 최저온도').props.onChange({target:{value:'-1'}});
+    tree=h.render();
+    inputBy('새 일지 최고온도').props.onChange({target:{value:'17'}});
+    tree=h.render();
+    selectBy('새 일지 기상').props.onChange({target:{value:'맑음'}});
+    tree=h.render();
+    inputBy('새 일지 타설물량').props.onChange({target:{value:'330'}});
+    tree=h.render();
+    const addBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('log-add-button'))[0]
+      || all(tree,n=>n.type==='button'&&JSON.stringify(n.props?.children).includes('추가'))[0];
+    assert(addBtn);
+    await addBtn.props.onClick();
+    tree=h.render();
+    assert.equal(saved.length,1);
+    // Date and weather stay filled while location and volume clear for the next same-day entry.
+    assert.equal(shortInput('새 일지 일자').props.value,'2026-12-02');
+    assert.equal(inputBy('새 일지 최저온도').props.value,-1);
+    assert.equal(inputBy('새 일지 최고온도').props.value,17);
+    assert.equal(selectBy('새 일지 기상').props.value,'맑음');
+    assert.equal(inputBy('새 일지 동·구역').props.value,'');
+    assert.equal(inputBy('새 일지 층').props.value,'');
+    assert.equal(inputBy('새 일지 타설물량').props.value,'');
+    // Switching to another date automatically clears the carried-over previous-day weather.
+    shortInput('새 일지 일자').props.onChange('2026-12-03');
+    tree=h.render();
+    assert.equal(inputBy('새 일지 최저온도').props.value,'');
+    assert.equal(inputBy('새 일지 최고온도').props.value,'');
+    assert.equal(selectBy('새 일지 기상').props.value,'');
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

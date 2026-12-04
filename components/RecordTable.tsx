@@ -239,8 +239,20 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     lock.current = true; setPending(true); setError('');
     try {
       if (!onQuickAddLog) throw new Error('등록 경로를 확인해주세요.');
-      await onQuickAddLog({ ...newRowData, site_id: site?.id || '' });
-      setNewRowData(newLog(site?.id, String(logs.length + 2)));
+      const submitted = { ...newRowData, site_id: site?.id || '' };
+      await onQuickAddLog(submitted);
+      // 같은 날 연속 입력 편의를 위해 일자·기온·기상은 유지하고, 다른 날짜로 바꾸면 자동으로 비워지도록 기록한다.
+      autoFilledWeatherRef.current =
+        submitted.min_temp !== null || submitted.max_temp !== null || submitted.weather
+          ? { min: submitted.min_temp, max: submitted.max_temp, weather: submitted.weather }
+          : null;
+      setNewRowData({
+        ...newLog(site?.id, String(logs.length + 2)),
+        date: submitted.date,
+        min_temp: submitted.min_temp,
+        max_temp: submitted.max_temp,
+        weather: submitted.weather,
+      });
       // The next log usually starts from its place, so the cursor waits in 동(구역).
       focusNext.current = () => newBuildingRef.current;
     } catch (e) {
