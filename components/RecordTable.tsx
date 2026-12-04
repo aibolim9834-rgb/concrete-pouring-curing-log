@@ -948,25 +948,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-semibold text-slate-200 whitespace-nowrap">
                     {log.volume === null || log.volume === undefined || log.volume === '' ? '-' : <span className="log-volume"><span>{log.volume} m³</span><span className="log-volume-trucks">{Number(log.volume) > 0 ? `(${remiconTrucks(Number(log.volume))}대)` : ''}</span></span>}
                   </td>
-                  {(() => {
-                    const wateringText = normalizeWatering(log.curing_watering) || '없음';
-                    const protectionText = normalizeProtection(log.curing_protection);
-                    return (
-                      <>
-                        <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
-                          {/* An empty 살수·보양 reads 없음 on the screen, in print and in Excel; the saved value stays empty. */}
-                          <span className={`log-curing-text${wateringText === '없음' ? ' is-empty' : ''} block truncate`}>
-                            {wateringText}
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
-                          <span className={`log-curing-text${protectionText === '보양 없음' ? ' is-empty' : ''} block truncate`}>
-                            {protectionText}
-                          </span>
-                        </td>
-                      </>
-                    );
-                  })()}
+                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
+                    {/* An empty 살수·보양 reads 없음 on the screen, in print and in Excel; the saved value stays empty. */}
+                    <span className="log-curing-text block truncate">
+                      {normalizeWatering(log.curing_watering) || '없음'}
+                    </span>
+                  </td>
+                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
+                    <span className="log-curing-text block truncate">
+                      {normalizeProtection(log.curing_protection)}
+                    </span>
+                  </td>
                   <td className="px-2 py-3 text-center whitespace-nowrap">
                     <div className="record-row-actions flex items-center justify-center opacity-90 group-hover:opacity-100">
                       <button
