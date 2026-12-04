@@ -387,7 +387,7 @@ body {
 .progress-comparison-table .progress-cell-date { white-space:nowrap; font-weight:600; }
 .progress-comparison-table .progress-cell-detail { display:block; white-space:nowrap; }
 .progress-comparison-table td[data-date-field=actual] { position:relative; }
-.concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:3px 20px; text-align:left; }
+.concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:2px 20px; }
 .progress-comparison-table .progress-cell-add { position:absolute; inset-inline-end:3px; inset-block-start:50%; transform:translateY(-50%); display:inline-flex; align-items:center; justify-content:center; inline-size:15px; min-inline-size:15px; block-size:15px; min-block-size:0; padding:0; border:1px solid var(--progress-accent); border-radius:8px; background:#DEF0E3; color:#005C1A; font-size:11px; font-weight:700; line-height:1; cursor:pointer; }
 .progress-comparison-table .progress-cell-add:focus-visible { outline:2px solid var(--progress-accent); outline-offset:1px; }
 @media print { .progress-comparison-table .progress-cell-add { display:none; } }
