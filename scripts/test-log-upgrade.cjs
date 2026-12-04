@@ -1569,6 +1569,32 @@ function uiHarness(file, name, props, extra = {}) {
     topBtn.props.onClick();
     same(scrolled,[{top:0,behavior:'smooth'}]);
   });
+  await check('volumeTruckPreview computes live ready-mix truck count and renders in RecordTable and MobileLogSheet',()=>{
+    const remicon=load('lib/remicon.ts');
+    assert.equal(remicon.volumeTruckPreview(''),null);
+    assert.equal(remicon.volumeTruckPreview(0),null);
+    assert.equal(remicon.volumeTruckPreview(-12),null);
+    assert.equal(remicon.volumeTruckPreview('abc'),null);
+    same(remicon.volumeTruckPreview(216),{trucks:36,label:'36대',high:false});
+    same(remicon.volumeTruckPreview('7'),{trucks:2,label:'2대',high:false});
+    same(remicon.volumeTruckPreview(2160),{trucks:360,label:'360대',high:true});
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort});
+    let tree=h.render();
+    assert.equal(all(tree,n=>n.type==='span'&&String(n.props?.className||'').includes('log-volume-preview')).length,0);
+    const volInput=all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 타설물량')[0];
+    volInput.props.onChange({target:{value:'2160'}});
+    tree=h.render();
+    const preview=all(tree,n=>n.type==='span'&&String(n.props?.className||'').includes('log-volume-preview'))[0];
+    assert(preview);
+    assert.equal(preview.props.children,'360대');
+    assert(String(preview.props.className).includes('is-high'));
+    const mh=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:{...log,volume:216},logs:[log],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
+    const mTree=mh.render();
+    const mPreview=all(mTree,n=>n.type==='span'&&String(n.props?.className||'').includes('mobile-volume-trucks'))[0];
+    assert(mPreview);
+    assert.equal(mPreview.props.children,' · 36대');
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

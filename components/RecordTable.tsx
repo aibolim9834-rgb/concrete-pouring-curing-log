@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
 import { newLog, filterLogs, localToday, LogFilters, LogSort, LogSortKey, volumeText } from '@/lib/log-data';
-import { remiconTrucks } from '@/lib/remicon';
+import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
 import { MobileLogSheet } from './MobileLogSheet';
@@ -603,15 +603,32 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
               {/* 타설물량 */}
               <td className="p-1.5 border-r border-slate-800">
-                <input
-                  ref={newVolumeRef}
-                  type="number"
-                  step="0.1"
-                  placeholder="물량"
-                  aria-label="새 일지 타설물량"
-                  value={newRowData.volume ?? ''}
-                  onChange={(e) => setNewRowData({ ...newRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
-                />
+                {(() => {
+                  const preview = volumeTruckPreview(newRowData.volume);
+                  return (
+                    <span className={`log-volume-input-wrap${preview ? ' has-trucks' : ''}`}>
+                      <input
+                        ref={newVolumeRef}
+                        type="number"
+                        step="0.1"
+                        placeholder="물량"
+                        aria-label="새 일지 타설물량"
+                        value={newRowData.volume ?? ''}
+                        onChange={(e) => setNewRowData({ ...newRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                      />
+                      {preview && (
+                        <span
+                          className={`log-volume-preview${preview.high ? ' is-high' : ''}`}
+                          aria-hidden="true"
+                          title={preview.high ? '1,000m³ 이상입니다. 입력 물량을 확인하세요.' : `6m³ 기준 약 ${preview.label}`}
+                        >
+                          {preview.label}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })()}
               </td>
 
               {/* 살수 */}
@@ -759,14 +776,30 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                       />
                     </td>
                     <td className="p-1 border-r border-slate-800">
-                      <input
-                        type="number"
-                        step="0.1"
-                        aria-label="수정 일지 타설물량"
-                        value={editingRowData.volume ?? ''}
-                        onChange={(e) => setEditingRowData({ ...editingRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}
-                        className="w-full bg-slate-800 border border-amber-500 rounded px-1.5 py-1 text-xs text-center text-white"
-                      />
+                      {(() => {
+                        const preview = volumeTruckPreview(editingRowData.volume);
+                        return (
+                          <span className={`log-volume-input-wrap${preview ? ' has-trucks' : ''}`}>
+                            <input
+                              type="number"
+                              step="0.1"
+                              aria-label="수정 일지 타설물량"
+                              value={editingRowData.volume ?? ''}
+                              onChange={(e) => setEditingRowData({ ...editingRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}
+                              className="w-full bg-slate-800 border border-amber-500 rounded px-1.5 py-1 text-xs text-center text-white"
+                            />
+                            {preview && (
+                              <span
+                                className={`log-volume-preview${preview.high ? ' is-high' : ''}`}
+                                aria-hidden="true"
+                                title={preview.high ? '1,000m³ 이상입니다. 입력 물량을 확인하세요.' : `6m³ 기준 약 ${preview.label}`}
+                              >
+                                {preview.label}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-1 border-r border-slate-800">
                       <WateringSelect

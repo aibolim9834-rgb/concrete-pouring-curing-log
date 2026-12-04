@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
 import { newLog } from '@/lib/log-data';
 import { normalizeStrength } from '@/lib/strength';
+import { volumeTruckPreview } from '@/lib/remicon';
 import { nextFloorLabel } from '@/lib/floor';
 import { WateringSelect } from './WateringSelect';
 import { askConfirm } from './ConfirmDialog';
@@ -304,7 +305,20 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
             {field('remicon_company', '레미콘사')}
             <div className="mobile-log-pair">
               <label htmlFor="mobile-log-strength">타설강도<input id="mobile-log-strength" type="text" placeholder="예: 27 또는 40-210" value={draft.strength || ''} onChange={e => set({ strength: e.target.value })} onBlur={e => set({ strength: normalizeStrength(e.target.value) })} /></label>
-              <label htmlFor="mobile-log-volume">타설물량<span className="mobile-log-unit"><input id="mobile-log-volume" type="text" inputMode="decimal" value={draft.volume ?? ''} onChange={e => set({ volume: e.target.value === '' ? '' : e.target.value })} /><span aria-hidden="true">m³</span></span></label>
+              <label htmlFor="mobile-log-volume">
+                <span className="mobile-log-label-row">
+                  타설물량
+                  {(() => {
+                    const preview = volumeTruckPreview(draft.volume);
+                    return preview ? (
+                      <span className={`mobile-volume-trucks${preview.high ? ' is-high' : ''}`}>
+                        {` · ${preview.label}`}
+                      </span>
+                    ) : null;
+                  })()}
+                </span>
+                <span className="mobile-log-unit"><input id="mobile-log-volume" type="text" inputMode="decimal" value={draft.volume ?? ''} onChange={e => set({ volume: e.target.value === '' ? '' : e.target.value })} /><span aria-hidden="true">m³</span></span>
+              </label>
             </div>
           </fieldset>
 
