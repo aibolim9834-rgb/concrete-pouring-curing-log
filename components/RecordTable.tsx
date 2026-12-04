@@ -122,31 +122,15 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const activeWeatherFill = weatherFill.date === newRowData.date ? weatherFill : { date: newRowData.date, loading: false, notice: '', error: '' };
   // 기존 테스트의 state 인덱스 호환을 위해 스크롤 UI 상태는 훅 뒤에 둔다.
   const [showBackTop, setShowBackTop] = useState(false);
-  const [stickyTop, setStickyTop] = useState(108);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const measureHeader = (): void => {
-      const header = document.querySelector<HTMLElement>('.concrete-app > header');
-      if (!header) { setStickyTop(0); return; }
-      const pos = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(header).position : 'sticky';
-      setStickyTop(pos === 'sticky' || pos === 'fixed' ? Math.round(header.getBoundingClientRect().height) : 0);
-    };
     const onScroll = (): void => {
       setShowBackTop((window.scrollY || 0) >= 360);
     };
-    measureHeader();
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', measureHeader);
-    const header = document.querySelector<HTMLElement>('.concrete-app > header');
-    const ro = typeof ResizeObserver === 'function' && header ? new ResizeObserver(measureHeader) : null;
-    if (ro && header) ro.observe(header);
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', measureHeader);
-      ro?.disconnect();
-    };
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   // 선택한 일자의 날씨(오늘 예보 또는 미리 조회된 ASOS 실측·예보)를 새 일지 행에 채운다.
@@ -315,7 +299,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   }, [editingRowId, saveInlineEdit]);
 
   return (
-    <div className="record-log-card bg-slate-900 border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+    <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-lg overflow-hidden">
       
       {error && <p className="progress-error" role="alert">{error}</p>}
       <fieldset disabled={tableDisabled}>
@@ -426,7 +410,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       )}
       {/* Main Excel-styled Responsive Table */}
       <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
-        <table ref={tableRef} style={{ '--log-truck-digits': truckDigits, '--log-sticky-top': `${stickyTop}px` } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">
+        <table ref={tableRef} style={{ '--log-truck-digits': truckDigits } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">
           <caption className="sr-only">타설일지. 열 제목을 누르면 오름차순 또는 내림차순으로 정렬합니다. 구분은 현재 조회 순서의 자동 번호입니다.</caption>
           <colgroup>
             {/* 번호, 일자, 동, 층, 부위, 최저·최고온도, 기상, 업체, 강도, 물량, 살수·보양, 관리.

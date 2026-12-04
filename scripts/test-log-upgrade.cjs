@@ -1531,21 +1531,17 @@ function uiHarness(file, name, props, extra = {}) {
     },fixed);
     same(single.map(f=>f.name),['paste_261204_132509.webp']);
   });
-  await check('RecordTable measures sticky header top and toggles back-to-top button at 360px scroll',()=>{
+  await check('RecordTable toggles back-to-top button at 360px scroll',()=>{
     const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
     const winListeners=new Map();
     const scrolled=[];
     const winObj={
       scrollY:0,
-      getComputedStyle:()=>({position:'sticky'}),
       addEventListener:(t,fn)=>winListeners.set(t,fn),
       removeEventListener:t=>winListeners.delete(t),
       scrollTo:opts=>scrolled.push(opts),
     };
-    const docObj={
-      querySelector:sel=>sel==='.concrete-app > header'?{getBoundingClientRect:()=>({height:112})}:null,
-      addEventListener(){},removeEventListener(){},
-    };
+    const docObj={querySelector:()=>null,addEventListener(){},removeEventListener(){}};
     let cursor=0,refCursor=0,effects=[];const states=[],refs=[];
     const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
     const jsx=(type,props)=>({type,props});
@@ -1564,8 +1560,6 @@ function uiHarness(file, name, props, extra = {}) {
     let tree=render();
     for(const ef of effects)ef();
     tree=render();
-    const table=all(tree,n=>n.type==='table')[0];
-    assert.equal(table.props.style['--log-sticky-top'],'112px');
     assert.equal(all(tree,n=>n.type==='button'&&n.props?.className==='log-back-top').length,0);
     winObj.scrollY=400;
     winListeners.get('scroll')();
