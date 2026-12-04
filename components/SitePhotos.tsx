@@ -34,6 +34,13 @@ import {
 } from '@/lib/photo-vaults';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
+import {
+  buildPhotoZipFilename,
+  buildStoredZipBlob,
+  PhotoZipEntry,
+  shouldZipPhotos,
+  uniqueZipEntryNames,
+} from '@/lib/photo-zip';
 import { askConfirm } from './ConfirmDialog';
 
 function today(): string {
@@ -91,6 +98,43 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
     }
   }
   return failed;
+}
+
+// 5장 이상 선택 시 원본 파일명 그대로 무압축 ZIP 1개로 묶어 내려받고, 성공 수와 실패 목록을 반환합니다.
+async function downloadPhotoZip(
+  targets: SitePhoto[],
+  siteName: string,
+  vaultTitle: string,
+  onProgress: (count: number, phase: 'fetch' | 'zip') => void,
+): Promise<{ downloaded: number; failed: string[] }> {
+  const loaded: { photo: SitePhoto; data: Uint8Array<ArrayBuffer> }[] = [];
+  const failed: string[] = [];
+  for (let i = 0; i < targets.length; i++) {
+    onProgress(i, 'fetch');
+    try {
+      const blob = await photoBlob(targets[i], true);
+      const data = new Uint8Array(await blob.arrayBuffer());
+      loaded.push({ photo: targets[i], data });
+    } catch {
+      failed.push(targets[i].name);
+    }
+  }
+  if (!loaded.length) return { downloaded: 0, failed };
+  onProgress(loaded.length, 'zip');
+  const names = uniqueZipEntryNames(loaded.map(item => item.photo.name));
+  const entries: PhotoZipEntry[] = loaded.map((item, idx) => ({
+    name: names[idx],
+    data: item.data,
+    modifiedAt: item.photo.createdAt,
+  }));
+  const zipBlob = buildStoredZipBlob(entries);
+  const url = URL.createObjectURL(zipBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = buildPhotoZipFilename(siteName, vaultTitle, loaded.map(item => item.photo));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return { downloaded: loaded.length, failed };
 }
 
 function PhotoImage({ photo, original = false }: { photo: SitePhoto; original?: boolean }) {
@@ -643,13 +687,34 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     lock.current = true;
     setDownloading(true);
     try {
-      const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`));
-      if (alive.current) {
-        setMessage(
-          failed.length
-            ? `${targets.length - failed.length}장 받음 · 받지 못한 사진: ${failed.join(', ')}`
-            : `${targets.length}장을 내려받았습니다.`,
+      if (shouldZipPhotos(targets.length)) {
+        const { downloaded, failed } = await downloadPhotoZip(
+          targets,
+          site.name,
+          activeVault.title,
+          (count, phase) => {
+            if (!alive.current) return;
+            setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${count + 1} / ${targets.length}장 준비 중`);
+          },
         );
+        if (alive.current) {
+          setMessage(
+            !downloaded
+              ? `사진을 내려받지 못했습니다: ${failed.join(', ')}`
+              : failed.length
+                ? `${downloaded}장을 ZIP으로 받음 · 받지 못한 사진: ${failed.join(', ')}`
+                : `${downloaded}장을 ZIP 파일로 내려받았습니다.`,
+          );
+        }
+      } else {
+        const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`));
+        if (alive.current) {
+          setMessage(
+            failed.length
+              ? `${targets.length - failed.length}장 받음 · 받지 못한 사진: ${failed.join(', ')}`
+              : `${targets.length}장을 내려받았습니다.`,
+          );
+        }
       }
     } finally {
       lock.current = false;
@@ -989,9 +1054,10 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                         type="button"
                         className="ui-button"
                         disabled={photoBusy || blocked || !selectedPhotos.length}
+                        title="5장 이상 선택하면 ZIP 파일 1개로 묶어 내려받습니다."
                         onClick={() => void downloadSelected()}
                       >
-                        내려받기
+                        {shouldZipPhotos(selectedPhotos.length) ? 'ZIP 내려받기' : '내려받기'}
                       </button>
                       <button
                         type="button"

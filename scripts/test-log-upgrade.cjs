@@ -287,7 +287,7 @@ function uiHarness(file, name, props, extra = {}) {
     const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(fn){bucket.effects.push(fn);}};
     react.default=react;react.Fragment='Fragment';
     const jsx=(type,props)=>({type,props});
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise(yes=>{resolveList=yes;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise(yes=>{resolveList=yes;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     let pending=null;
     const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending:value=>{pending=value;}});};
     render();bucket.effects[0]();
@@ -302,7 +302,7 @@ function uiHarness(file, name, props, extra = {}) {
     const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(fn){bucket.effects.push(fn);}};
     react.default=react;react.Fragment='Fragment';
     const jsx=(type,props)=>({type,props});
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise((_,no)=>{rejectList=no;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{listPhotos:()=>new Promise((_,no)=>{rejectList=no;}),photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
     // Leaving the page suppresses the aborted fetch error.
     const before=events.length;pageLeaving=false;
@@ -325,7 +325,7 @@ function uiHarness(file, name, props, extra = {}) {
     react.default=react;react.Fragment='Fragment';
     const jsx=(type,props)=>({type,props});
     const photo={id:'photo-a',siteId:site.id,date:'2026-10-26',building:'101동',floor:'5층',name:'original.png',createdAt:1};
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],updatePhotoLocation:()=>new Promise((yes,no)=>{resolveSave=yes;rejectSave=no;})}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],updatePhotoLocation:()=>new Promise((yes,no)=>{resolveSave=yes;rejectSave=no;})}});
     function render(fn,props,target){bucket=target;cursor=0;refCursor=0;target.effects=[];return fn(props);}
     function editorNode(node){if(!node||typeof node!=='object')return null;if(Array.isArray(node)){for(const n of node){const result=editorNode(n);if(result)return result;}return null;}if(node.type?.name==='PhotoLocationEditor')return node;return editorNode(node.props?.children);}
     const parent={states:[[photo],true,'',false,'26.10.26','','','2026-10','','2026-10-26'],refs:[],effects:[]};
@@ -352,7 +352,7 @@ function uiHarness(file, name, props, extra = {}) {
     const jsx=(type,props)=>({type,props});
     // The real delay rule, with the network parts stubbed out.
     const {archiveDelay}=load('lib/site-photos-cloud.ts',{'./site-photos':{},'./supabase':{supabase:{}},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':{},'./db-error':{},'./md5':{},'./floor':load('lib/floor.ts')});
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>null,pendingArchive:async()=>null,archiveDelay,latestDeletedBatch:()=>[]}},{Date});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>null,pendingArchive:async()=>null,archiveDelay,latestDeletedBatch:()=>[]}},{Date});
     const render=wait=>{const states=[[],true];states[21]=wait;bucket={states,refs:[]};cursor=0;refCursor=0;return JSON.stringify(api.SitePhotos({site,onWorkPending(){}}));};
     const h=3600000;
     const late=render({count:18,oldest:Date.now()-49*h});
@@ -367,7 +367,7 @@ function uiHarness(file, name, props, extra = {}) {
     const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],()=>{}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
     react.default=react;react.Fragment='Fragment';
     const jsx=(type,props)=>({type,props});
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     const photo={id:'photo-old',siteId:site.id,date:'2025-03-14',building:'101동',floor:'5F',name:'old.png',createdAt:1};
     bucket={states:[[photo],true],refs:[]};
     const page=JSON.stringify(api.SitePhotos({site,onWorkPending(){}}));
@@ -383,7 +383,7 @@ function uiHarness(file, name, props, extra = {}) {
     react.default=react;react.Fragment='Fragment';
     const jsx=(type,props)=>({type,props});
     const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     const p1={id:'p1',siteId:site.id,date:'2026-11-19',building:'104동',floor:'8F',name:'a.jpg',createdAt:1};
     const p2={id:'p2',siteId:site.id,date:'2026-11-19',building:'103동',floor:'5F',name:'b.jpg',createdAt:2};
     bucket={states:[[p1,p2],true],refs:[]};
@@ -407,7 +407,7 @@ function uiHarness(file, name, props, extra = {}) {
     const jsx=(type,props)=>({type,props});
     const all=(node,type)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,type)):[...(node.type===type?[node]:[]),...all(node.props?.children,type)];
     // No alert global is given, so any alert() call would fail this check.
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     const page=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
     const input=(tree,label)=>all(tree,'input').find(n=>n.props['aria-label']===label);
     let tree=page();let focused='';input(tree,'동·구역').props.ref.current={focus:()=>{focused='building';}};
@@ -424,7 +424,7 @@ function uiHarness(file, name, props, extra = {}) {
     const jsx=(type,props)=>({type,props});
     const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
     const vaults=load('lib/photo-vaults.ts');
-    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-vaults':vaults,'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
+    const api=load('components/SitePhotos.tsx',{react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),'@/lib/photo-vaults':vaults,'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},'./ConfirmDialog':{askConfirm:async()=>true},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]}});
     const legacy={id:'p-legacy',siteId:site.id,date:'2026-11-19',building:'101동',floor:'5F',name:'legacy.jpg',createdAt:1};
     const explicitAlform={id:'p-alform',siteId:site.id,date:'2026-11-19',building:'101동',floor:'6F',category:'alform',name:'pin.jpg',createdAt:2};
     const rebar={id:'p-rebar',siteId:site.id,date:'2026-11-20',building:'102동',floor:'7F',category:'rebar',detail:'슬라브',name:'rebar.jpg',createdAt:3};
@@ -463,6 +463,113 @@ function uiHarness(file, name, props, extra = {}) {
     const heading=all(tree,n=>n.type==='h2'&&n.props?.className==='ui-page-title')[0];
     assert.equal(heading.props.children.join(''),'자재 반출입 사진');
     assert.equal(all(tree,n=>n.type==='tr'&&typeof n.props?.onClick==='function').length,0);
+  });
+  await check('photo zip helper switches at 5+ photos, preserves original names with duplicate numbering, and writes a valid UTF-8 stored ZIP',()=>{
+    const photoZip=load('lib/photo-zip.ts');
+    assert.equal(photoZip.PHOTO_ZIP_THRESHOLD,5);
+    assert.equal(photoZip.shouldZipPhotos(4),false);
+    assert.equal(photoZip.shouldZipPhotos(5),true);
+    assert.deepEqual(
+      photoZip.uniqueZipEntryNames(['IMG_001.jpg','img_001.JPG','한글 사진.png','한글 사진.png','a/b:c.jpg','']),
+      ['IMG_001.jpg','img_001 (2).JPG','한글 사진.png','한글 사진 (2).png','b_c.jpg','photo_6.jpg'],
+    );
+    assert.equal(
+      photoZip.buildPhotoZipFilename('신반포 22차 현대ENG','알폼핀 체결',[
+        {date:'2026-11-25',building:'101동'},
+        {date:'2026-11-25',building:'101동'},
+      ]),
+      '신반포 22차 현대ENG_26.11.25_101동_알폼핀 체결_2장.zip',
+    );
+    assert.equal(
+      photoZip.buildPhotoZipFilename('신반포','알폼핀 체결',[
+        {date:'2026-11-25',building:'101동'},
+        {date:'2026-11-26',building:'102동'},
+      ]),
+      '신반포_알폼핀 체결_2장.zip',
+    );
+    const bytesA=new Uint8Array([0xff,0xd8,0xff,0xe0,1,2,3,4]);
+    const bytesB=new TextEncoder().encode('photo-two-body');
+    const archive=photoZip.buildStoredZip([
+      {name:'알폼_101동.jpg',data:bytesA,modifiedAt:Date.UTC(2026,10,25,9,30,0)},
+      {name:'IMG_002.jpg',data:bytesB,modifiedAt:Date.UTC(2026,10,25,9,31,0)},
+    ]);
+    const view=new DataView(archive.buffer,archive.byteOffset,archive.byteLength);
+    // Local file header 1: signature + UTF-8 flag (0x0800) + stored method (0) + exact payload.
+    assert.equal(view.getUint32(0,true),0x04034b50);
+    assert.equal(view.getUint16(6,true),0x0800);
+    assert.equal(view.getUint16(8,true),0);
+    const name1Len=view.getUint16(26,true);
+    const size1=view.getUint32(18,true);
+    assert.equal(new TextDecoder().decode(archive.subarray(30,30+name1Len)),'알폼_101동.jpg');
+    assert.deepEqual([...archive.subarray(30+name1Len,30+name1Len+size1)],[...bytesA]);
+    // End of central directory at tail: 2 entries total.
+    const eocdOffset=archive.byteLength-22;
+    assert.equal(view.getUint32(eocdOffset,true),0x06054b50);
+    assert.equal(view.getUint16(eocdOffset+8,true),2);
+    assert.equal(view.getUint16(eocdOffset+10,true),2);
+    const cdOffset=view.getUint32(eocdOffset+16,true);
+    assert.equal(view.getUint32(cdOffset,true),0x02014b50);
+    assert.equal(view.getUint16(cdOffset+8,true),0x0800);
+  });
+  await check('SitePhotos downloads individual files for 1-4 selected photos and one ZIP file for 5+ selected photos',async()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    const downloads=[];
+    const blobs=new Map();
+    let blobSeq=0;
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts',{},{Blob}),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},
+      '@/lib/site-photos-cloud':{
+        photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+        photoBlob:async(p)=>{
+          if(p.id==='p5-fail')throw new Error('network error');
+          return new Blob([`payload-${p.name}`],{type:'image/jpeg'});
+        },
+      },
+    },{
+      Blob,
+      URL:{createObjectURL:b=>{const u=`blob:${++blobSeq}`;blobs.set(u,b);return u;},revokeObjectURL(){}},
+      document:{createElement:()=>({href:'',download:'',click(){downloads.push({href:this.href,download:this.download});}})},
+      setTimeout:fn=>fn(),
+    });
+    const flush=()=>new Promise(r=>setImmediate(r));
+    const makePhoto=(n,id=`p${n}`,name=`IMG_00${n}.jpg`)=>({id,siteId:site.id,date:'2026-11-25',building:'101동',floor:'5F',name,createdAt:1700000000000+n*1000});
+    const photos=[1,2,3,4,5].map(n=>makePhoto(n));
+    bucket={states:[photos,true],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    // Expand the 26.11.25 101동 group.
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.25 101동 사진 보기')[0].props.onClick();
+    tree=render();
+    // Select 4 photos -> button stays '내려받기' and downloads 4 individual files.
+    const checkboxes=all(tree,n=>n.type==='input'&&n.props?.type==='checkbox');
+    assert.equal(checkboxes.length,5);
+    for(let i=0;i<4;i++){checkboxes[i].props.onChange({target:{checked:true}});tree=render();}
+    let dlBtn=all(tree,n=>n.type==='button'&&(n.props?.children==='내려받기'||n.props?.children==='ZIP 내려받기'))[0];
+    assert.equal(dlBtn.props.children,'내려받기');
+    dlBtn.props.onClick();
+    await flush();
+    assert.deepEqual(downloads.map(d=>d.download),['IMG_001.jpg','IMG_002.jpg','IMG_003.jpg','IMG_004.jpg']);
+    // Select the 5th photo -> button switches to 'ZIP 내려받기' and downloads 1 ZIP file.
+    downloads.length=0;
+    all(tree,n=>n.type==='input'&&n.props?.type==='checkbox')[4].props.onChange({target:{checked:true}});
+    tree=render();
+    dlBtn=all(tree,n=>n.type==='button'&&(n.props?.children==='내려받기'||n.props?.children==='ZIP 내려받기'))[0];
+    assert.equal(dlBtn.props.children,'ZIP 내려받기');
+    dlBtn.props.onClick();
+    await flush();
+    assert.equal(downloads.length,1);
+    assert.equal(downloads[0].download,'검증 현장_26.11.25_101동_알폼핀 체결_5장.zip');
+    const zipBytes=new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer());
+    const zipView=new DataView(zipBytes.buffer);
+    assert.equal(zipView.getUint32(0,true),0x04034b50);
+    assert.equal(zipView.getUint16(zipBytes.byteLength-12,true),5);
   });
   await check('corrupt JSON blocks reads without rewriting source',()=>{for(const key of ['cp_sites','cp_logs']){storage.entries.clear();storage.setItem(key,'{broken');assert.throws(()=>data.readLocalData(storage));assert.equal(storage.getItem(key),'{broken');}});
   await check('invalid arrays and fields are rejected',()=>{storage.entries.clear();storage.setItem('cp_sites','{}');assert.throws(()=>data.readLocalData(storage));assert.throws(()=>data.validateLogs([{...log,building:null}]));});
