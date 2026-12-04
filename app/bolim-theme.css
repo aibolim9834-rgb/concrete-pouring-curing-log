@@ -505,12 +505,6 @@
   .concrete-app .photo-vault-tab { flex:none; gap:4px; min-block-size:30px; padding:4px 8px; font-size:12px; }
   .concrete-app .photo-vault-count { padding:0 5px; font-size:10.5px; line-height:17px; }
   .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:30px; padding:4px 8px; font-size:11.5px; }
-  /* 타설일지 PC: 세로 스크롤 시 2줄 표 머리글(<thead>) 상단 고정 */
-  .concrete-app .record-log-wrap { max-block-size:calc(100dvh - 170px); overflow:auto; }
-  .concrete-app .record-log-table { border-collapse:separate; border-spacing:0; }
-  .concrete-app .record-log-table thead { position:sticky; top:0; z-index:6; }
-  .concrete-app .record-log-table :is(thead th, tbody td) { border-bottom:1px solid var(--b-line); border-right:1px solid var(--b-line); }
-  .concrete-app .record-log-table :is(thead th, tbody td):last-child { border-right:0; }
   .concrete-app .progress-page .progress-mobile-editor-close { display:none; }
   .concrete-app .progress-page .progress-heading-actions .ui-button.is-panel-open { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); font-weight:700; }
 }
