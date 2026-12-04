@@ -1283,6 +1283,125 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(pwa.isStandaloneDisplay({matchMedia:()=>({matches:false}),navigator:{standalone:true}}),true);
     assert.equal(pwa.isStandaloneDisplay({matchMedia:()=>({matches:false}),navigator:{standalone:false}}),false);
   });
+  await check('PwaInstallButton and PwaInstallGuideModal handle prompt install, iOS/Kakao modal open-close, and standalone hide',async()=>{
+    function mountPwa({userAgent,standalone=false,maxTouchPoints=0}){
+      const states=[],refs=[],effects=[],listeners=new Map(),swRegistered=[];
+      let cursor=0,refCursor=0;
+      const react={
+        useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
+        useRef(value){return refs[refCursor++] ||= {current:value};},
+        useCallback(fn){return fn;},
+        useEffect(fn){effects.push(fn);},
+      };
+      react.default=react;react.Fragment='Fragment';
+      const jsx=(type,props)=>({type,props});
+      const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+      const nav={userAgent,maxTouchPoints,standalone:false,serviceWorker:{register:async p=>{swRegistered.push(p);}}};
+      const win={
+        location:{protocol:'https:',hostname:'concrete-pouring-curing-log.vercel.app'},
+        navigator:nav,
+        matchMedia:()=>({matches:standalone,addEventListener(){},removeEventListener(){}}),
+        addEventListener(type,fn){listeners.set(type,fn);},
+        removeEventListener(type){listeners.delete(type);},
+      };
+      const comp=load('components/PwaInstallButton.tsx',{
+        react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+        'lucide-react':{Download:'Download',X:'X'},
+        './Modal':{Modal:'Modal'},
+        '@/lib/pwa-install':load('lib/pwa-install.ts'),
+      },{window:win,navigator:nav});
+      const render=(slot='pc')=>{
+        cursor=0;refCursor=0;effects.length=0;
+        const state=comp.usePwaInstall();
+        return {
+          state,
+          button:comp.PwaInstallButton({state,slot}),
+          modal:comp.PwaInstallGuideModal({state}),
+          all,
+        };
+      };
+      const first=render();
+      for(const ef of effects)ef();
+      return {render,listeners,swRegistered};
+    }
+
+    // 1) PC Chrome: hidden before beforeinstallprompt, visible on event, prompt accepted hides button.
+    const pcUa='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+    const pc=mountPwa({userAgent:pcUa});
+    assert.deepEqual(pc.swRegistered,['/sw.js']);
+    assert.equal(pc.render('pc').button,null);
+    let prevented=false,promptCalls=0;
+    pc.listeners.get('beforeinstallprompt')({
+      preventDefault(){prevented=true;},
+      prompt:async()=>{promptCalls++;},
+      userChoice:Promise.resolve({outcome:'accepted',platform:'web'}),
+    });
+    assert.equal(prevented,true);
+    let pcView=pc.render('pc');
+    assert.equal(pcView.button.props.className,'app-install-btn is-pc');
+    assert(JSON.stringify(pcView.button).includes('앱 설치'));
+    assert.equal(pcView.modal,null);
+    const flush=()=>new Promise(r=>setImmediate(r));
+    pcView.button.props.onClick();
+    await flush();
+    assert.equal(promptCalls,1);
+    assert.equal(pc.render('pc').button,null);
+
+    // 2) PC Chrome appinstalled event also hides button after a dismissed prompt.
+    const pc2=mountPwa({userAgent:pcUa});
+    pc2.listeners.get('beforeinstallprompt')({
+      preventDefault(){},
+      prompt:async()=>{},
+      userChoice:Promise.resolve({outcome:'dismissed',platform:'web'}),
+    });
+    pc2.render('pc').button.props.onClick();
+    await flush();
+    assert(pc2.render('pc').button!==null);
+    pc2.listeners.get('appinstalled')();
+    assert.equal(pc2.render('pc').button,null);
+
+    // 3) iPhone Safari: opens 2-step guide modal on click, closes via 확인 and Modal onClose.
+    const iosUa='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+    const ios=mountPwa({userAgent:iosUa});
+    let iosView=ios.render('mobile');
+    assert.equal(iosView.button.props.className,'app-install-btn is-mobile');
+    assert(JSON.stringify(iosView.button).includes('홈 화면 추가'));
+    assert.equal(iosView.modal,null);
+    await iosView.button.props.onClick();
+    iosView=ios.render('mobile');
+    assert.equal(iosView.modal.type,'Modal');
+    assert.equal(iosView.modal.props.labelledBy,'pwa-install-guide-title');
+    assert(JSON.stringify(iosView.modal).includes('아이폰 홈 화면에 추가'));
+    assert(JSON.stringify(iosView.modal).includes('공유 버튼(□↑)'));
+    const okBtn=iosView.all(iosView.modal,n=>n.type==='button'&&n.props?.children==='확인')[0];
+    assert(okBtn);
+    okBtn.props.onClick();
+    assert.equal(ios.render('mobile').modal,null);
+    // Re-open and close via Modal ESC/onClose callback.
+    await ios.render('mobile').button.props.onClick();
+    iosView=ios.render('mobile');
+    assert(iosView.modal!==null);
+    iosView.modal.props.onClose();
+    assert.equal(ios.render('mobile').modal,null);
+
+    // 4) KakaoTalk in-app browser: opens external browser guide and closes via X button.
+    const kakao=mountPwa({userAgent:`${iosUa} KAKAOTALK 11.0.0`});
+    let kakaoView=kakao.render('mobile');
+    assert(JSON.stringify(kakaoView.button).includes('앱 설치'));
+    await kakaoView.button.props.onClick();
+    kakaoView=kakao.render('mobile');
+    assert(JSON.stringify(kakaoView.modal).includes('외부 브라우저에서 설치해 주세요'));
+    assert(JSON.stringify(kakaoView.modal).includes('다른 브라우저로 열기'));
+    const closeBtn=kakaoView.all(kakaoView.modal,n=>n.type==='button'&&n.props?.['aria-label']==='설치 안내 닫기')[0];
+    assert(closeBtn);
+    closeBtn.props.onClick();
+    assert.equal(kakao.render('mobile').modal,null);
+
+    // 5) Standalone mode: stays hidden even on iOS Safari.
+    const standaloneIos=mountPwa({userAgent:iosUa,standalone:true});
+    assert.equal(standaloneIos.render('mobile').button,null);
+    assert.equal(standaloneIos.render('mobile').modal,null);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
