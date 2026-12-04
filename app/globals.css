@@ -369,7 +369,7 @@ body {
 .progress-page .progress-comparison-table {
   --progress-stage-width:72px;
   --progress-floor-width:60px;
-  --progress-date-width:70px;
+  --progress-date-width:80px;
   --progress-gap-width:68px;
   --progress-edit-width:170px;
   --progress-table-width:calc(var(--progress-stage-width) + var(--progress-building-count,1) * (2 * var(--progress-date-width) + var(--progress-gap-width)) + var(--progress-editor-count,0) * (var(--progress-edit-width) - var(--progress-date-width)) + var(--progress-extra-width,0px));
@@ -387,8 +387,8 @@ body {
 .progress-comparison-table .progress-cell-date { white-space:nowrap; font-weight:600; }
 .progress-comparison-table .progress-cell-detail { display:block; white-space:nowrap; }
 .progress-comparison-table td[data-date-field=actual] { position:relative; }
-.concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:2px 18px; }
-.progress-comparison-table .progress-cell-add { position:absolute; inset-inline-end:2px; inset-block-start:50%; transform:translateY(-50%); display:inline-flex; align-items:center; justify-content:center; inline-size:15px; min-inline-size:15px; block-size:15px; min-block-size:0; padding:0; border:1px solid var(--progress-accent); border-radius:8px; background:#DEF0E3; color:#005C1A; font-size:11px; font-weight:700; line-height:1; cursor:pointer; }
+.concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:3px 20px; text-align:left; }
+.progress-comparison-table .progress-cell-add { position:absolute; inset-inline-end:3px; inset-block-start:50%; transform:translateY(-50%); display:inline-flex; align-items:center; justify-content:center; inline-size:15px; min-inline-size:15px; block-size:15px; min-block-size:0; padding:0; border:1px solid var(--progress-accent); border-radius:8px; background:#DEF0E3; color:#005C1A; font-size:11px; font-weight:700; line-height:1; cursor:pointer; }
 .progress-comparison-table .progress-cell-add:focus-visible { outline:2px solid var(--progress-accent); outline-offset:1px; }
 @media print { .progress-comparison-table .progress-cell-add { display:none; } }
 .progress-page .progress-comparison-table thead th { min-inline-size:0; }
