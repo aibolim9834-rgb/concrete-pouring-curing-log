@@ -15,6 +15,7 @@ import {
   pendingArchive,
   PendingArchive,
   photoArchive,
+  photoHash,
   photoStorageUsage,
   savePhoto,
   storageUsageLabel,
@@ -32,8 +33,9 @@ import {
   PhotoVaultExtraField,
   photoVaultOf,
 } from '@/lib/photo-vaults';
-import { cloudStorageEnabled } from '@/lib/cloud-storage';
+import { blobHash, cloudStorageEnabled } from '@/lib/cloud-storage';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
+import { findDuplicatePhotos, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import {
   buildPhotoZipFilename,
   buildStoredZipBlob,
@@ -42,6 +44,7 @@ import {
   uniqueZipEntryNames,
 } from '@/lib/photo-zip';
 import { askConfirm } from './ConfirmDialog';
+import { PhotoDuplicateModal } from './PhotoDuplicateModal';
 
 function today(): string {
   const d = new Date();
@@ -324,6 +327,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const [detail, setDetail] = useState('');
   const [bulkDetail, setBulkDetail] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [pendingDuplicate, setPendingDuplicate] = useState<{
+    plan: PhotoDuplicatePlan;
+    files: File[];
+    iso: string;
+    building: string;
+    floor: string;
+    detailValue: string;
+    vault: PhotoCategory;
+  } | null>(null);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -476,6 +488,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setSelected([]);
     setBulkError('');
     setUploadError(null);
+    setPendingDuplicate(null);
     setMessage('');
     try {
       const url = new URL(window.location.href);
@@ -503,20 +516,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const fieldError = (field: 'date' | 'building' | 'floor') =>
     uploadError?.field === field ? { 'aria-invalid': true, 'aria-describedby': 'photo-upload-error' } : {};
 
-  async function attach(files: File[]): Promise<void> {
-    if (input.current) input.current.value = '';
-    if (cameraInput.current) cameraInput.current.value = '';
-    if (!files.length) return;
-    if (lock.current || locationSaving || !ready || blocked) {
-      setUploadError({ field: '', text: '사진 저장 준비가 끝나지 않았습니다. 잠시 뒤 다시 넣어주세요.' });
-      return;
-    }
-    if (!uploadInputsValid()) {
-      logEvent({ page: '사진', action: '사진 올리기', outcome: 'warn', siteId: site.id, message: '촬영일·동·층 입력 확인에 막힘', target: `${files.length}장` });
-      return;
-    }
-    const iso = normalizeShortDate(date)!;
-    const detailValue = activeVault.extraField ? (detail || activeVault.extraField.options[0] || '') : '';
+  async function uploadBatch(
+    files: File[],
+    meta: { iso: string; building: string; floor: string; detailValue: string; vault: PhotoCategory },
+    skippedDuplicates = 0,
+  ): Promise<void> {
+    if (!files.length || lock.current) return;
+    const vaultInfo = photoVaultOf(meta.vault);
+    const normBuilding = normalizePhotoBuilding(meta.building);
+    const normFloor = normalizePhotoFloor(meta.floor);
     lock.current = true;
     setBusy(true);
     let saved = 0;
@@ -528,24 +536,24 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         try {
           const file = files[i];
           const id = crypto.randomUUID();
-          const place = `${iso} ${normalizePhotoBuilding(building)} ${normalizePhotoFloor(floor)}`;
+          const place = `${meta.iso} ${normBuilding} ${normFloor}`;
           await tracked(
             {
               page: '사진',
               action: '사진 올리기',
               siteId: site.id,
-              target: `${id} · ${activeVault.title} · ${place} · ${Math.round(file.size / 1024)}KB ${file.type || '형식 모름'} · ${i + 1}/${files.length}`,
+              target: `${id} · ${vaultInfo.title} · ${place} · ${Math.round(file.size / 1024)}KB ${file.type || '형식 모름'} · ${i + 1}/${files.length}`,
             },
             async () => {
               const thumbnail = await makePhotoThumbnail(file);
               const photo: SitePhoto = {
                 id,
                 siteId: site.id,
-                date: iso,
-                building: normalizePhotoBuilding(building),
-                floor: normalizePhotoFloor(floor),
-                ...(vault !== 'alform' ? { category: vault } : {}),
-                ...(detailValue ? { detail: detailValue } : {}),
+                date: meta.iso,
+                building: normBuilding,
+                floor: normFloor,
+                ...(meta.vault !== 'alform' ? { category: meta.vault } : {}),
+                ...(meta.detailValue ? { detail: meta.detailValue } : {}),
                 name: file.name,
                 size: file.size,
                 createdAt: Date.now(),
@@ -560,10 +568,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         }
       }
       if (alive.current) {
-        setMonth(m => m && iso.slice(0, 7));
+        setMonth(m => m && meta.iso.slice(0, 7));
         setFilter('');
-        setDay(photoGroupKey({ date: iso, building: normalizePhotoBuilding(building) }));
-        setMessage(`${saved}장 저장 완료${errors.length ? ` · ${errors.join(' / ')}` : ''}`);
+        setDay(photoGroupKey({ date: meta.iso, building: normBuilding }));
+        const skippedNote = skippedDuplicates > 0 ? ` · 중복 ${skippedDuplicates}장 제외` : '';
+        setMessage(`${saved}장 저장 완료${skippedNote}${errors.length ? ` · ${errors.join(' / ')}` : ''}`);
       }
     } finally {
       lock.current = false;
@@ -572,6 +581,47 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         if (input.current) input.current.value = '';
       }
     }
+  }
+
+  async function attach(files: File[]): Promise<void> {
+    if (input.current) input.current.value = '';
+    if (cameraInput.current) cameraInput.current.value = '';
+    if (!files.length) return;
+    if (lock.current || locationSaving || !ready || blocked) {
+      setUploadError({ field: '', text: '사진 저장 준비가 끝나지 않았습니다. 잠시 뒤 다시 넣어주세요.' });
+      return;
+    }
+    if (!uploadInputsValid()) {
+      logEvent({ page: '사진', action: '사진 올리기', outcome: 'warn', siteId: site.id, message: '촬영일·동·층 입력 확인에 막힘', target: `${files.length}장` });
+      return;
+    }
+    const meta = {
+      iso: normalizeShortDate(date)!,
+      building,
+      floor,
+      detailValue: activeVault.extraField ? (detail || activeVault.extraField.options[0] || '') : '',
+      vault,
+    };
+    lock.current = true;
+    setBusy(true);
+    setMessage('중복 사진 확인 중');
+    let plan: PhotoDuplicatePlan;
+    try {
+      plan = await findDuplicatePhotos(files, own, {
+        getHash: photoHash,
+        hashFile: blobHash,
+      });
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+    if (!alive.current) return;
+    if (plan.duplicates.length > 0) {
+      setMessage('');
+      setPendingDuplicate({ plan, files, ...meta });
+      return;
+    }
+    await uploadBatch(files, meta, 0);
   }
 
   async function remove(targets: SitePhoto[], deleting: boolean): Promise<void> {
@@ -1250,6 +1300,26 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           </>
         )}
       </dialog>
+
+      {pendingDuplicate && (
+        <PhotoDuplicateModal
+          plan={pendingDuplicate.plan}
+          onUploadFresh={() => {
+            const current = pendingDuplicate;
+            setPendingDuplicate(null);
+            void uploadBatch(current.plan.freshFiles, current, current.plan.duplicates.length);
+          }}
+          onUploadAll={() => {
+            const current = pendingDuplicate;
+            setPendingDuplicate(null);
+            void uploadBatch(current.files, current, 0);
+          }}
+          onCancel={() => {
+            setPendingDuplicate(null);
+            setMessage('사진 올리기를 취소했습니다.');
+          }}
+        />
+      )}
     </div>
   );
 }

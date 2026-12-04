@@ -148,6 +148,11 @@ export function photoArchive(photo:SitePhoto):{path:string}|null|undefined{
  const row=rows.get(photo.id);
  return row?.archived_at?{path:row.archive_name||''}:null;
 }
+// 서버 DB에 이미 로드된 원본 SHA-256 해시를 조회해 업로드 전 중복 사진 판별에 사용한다.
+export function photoHash(photo:Pick<SitePhoto,'id'>):string|undefined{
+ if(!cloudStorageEnabled())return undefined;
+ return rows.get(photo.id)?.original_hash;
+}
 async function changePhotos(photos:SitePhoto[],transform:(photo:SitePhoto)=>SitePhoto){
  if(!photos.length||photos.length>1000||photos.some(p=>p.siteId!==photos[0].siteId))throw Error('같은 현장 사진을 1~1000장 선택해주세요.');
  const changes=photos.map(photo=>({id:photo.id,site_id:photo.siteId,expected:photo,next:transform(photo)}));
