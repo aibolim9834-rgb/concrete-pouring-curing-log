@@ -554,6 +554,8 @@
   .concrete-app .progress-page .progress-selection-row > .progress-mobile-editor-close { grid-column:5 / 7; }
   .concrete-app .progress-page .progress-selection-row > .ui-button:not(.progress-mobile-editor-close) { grid-column:span 3; font-size:13px; }
   .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:56px; --progress-date-width:86px; --progress-gap-width:64px; }
+  .concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:4px 26px; }
+  .concrete-app .progress-comparison-table .progress-cell-add { inset-inline-end:3px; inline-size:22px; min-inline-size:22px; block-size:22px; border-radius:11px; font-size:13px; }
 }
 
 /* PWA 앱 설치 버튼(PC 헤더 우측 / 모바일 제목 줄 우측) 및 iOS·카카오톡 설치 안내 모달 */
