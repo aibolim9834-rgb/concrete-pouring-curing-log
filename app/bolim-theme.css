@@ -620,7 +620,8 @@
 @media print {
   .concrete-app .app-install-btn { display:none!important; }
   .concrete-app .weather-hourly-toggle,
-  .concrete-app .weather-hourly-panel { display:none!important; }
+  .concrete-app .weather-hourly-panel,
+  .concrete-app .log-back-top { display:none!important; }
 }
 
 /* 오늘·내일 06~22시 시간별 기온·강수 타임라인 토글 및 펼침 패널 */
@@ -735,4 +736,39 @@
 @media screen and (max-width:760px) {
   .concrete-app .weather-hourly-panel { padding:11px 10px 12px; }
   .concrete-app .wh-grid { grid-template-columns:repeat(17, 56px); min-inline-size:1020px; }
+}
+
+/* 타설일지 PC 2단 표 헤더 고정(Sticky) 및 ↑ 맨 위로 플로팅 버튼 */
+@media screen and (min-width:1260px) {
+  .concrete-app .record-log-card { overflow:clip!important; }
+  .concrete-app .record-log-wrap { overflow-x:clip!important; }
+  .concrete-app .record-log-table { border-collapse:separate; border-spacing:0; }
+  .concrete-app .record-log-table thead { position:sticky; top:var(--log-sticky-top, 108px); z-index:15; }
+  .concrete-app .record-log-table thead th { box-shadow:inset 0 -1px 0 var(--b-line); }
+  .concrete-app .record-log-table thead tr:last-child th,
+  .concrete-app .record-log-table thead th[rowspan="2"] { box-shadow:inset 0 -1px 0 var(--b-line), 0 3px 6px rgb(0 0 0 / .07); }
+}
+@media screen and (min-width:761px) and (max-width:1259px) {
+  .concrete-app .record-log-wrap { max-block-size:calc(100vh - 190px); overflow:auto; }
+  .concrete-app .record-log-table { border-collapse:separate; border-spacing:0; }
+  .concrete-app .record-log-table thead { position:sticky; top:0; z-index:15; }
+  .concrete-app .record-log-table thead th { box-shadow:inset 0 -1px 0 var(--b-line); }
+  .concrete-app .record-log-table thead tr:last-child th,
+  .concrete-app .record-log-table thead th[rowspan="2"] { box-shadow:inset 0 -1px 0 var(--b-line), 0 3px 6px rgb(0 0 0 / .07); }
+}
+@media screen {
+  .concrete-app .log-back-top {
+    position:fixed; right:22px; bottom:22px; z-index:28;
+    display:inline-flex; align-items:center; justify-content:center; gap:5px;
+    min-block-size:36px; height:36px; padding:0 13px;
+    border-radius:999px; border:1px solid #9EC8AA;
+    background:var(--b-surface); color:var(--b-action);
+    font-size:12.5px; font-weight:700; line-height:1; white-space:nowrap;
+    box-shadow:0 6px 18px rgb(0 45 16 / .16); cursor:pointer;
+    transition:background .15s, border-color .15s;
+  }
+  .concrete-app .log-back-top:hover { background:var(--b-selected); border-color:var(--b-action); }
+}
+@media screen and (max-width:760px) {
+  .concrete-app .log-back-top { right:14px; bottom:72px; min-block-size:34px; height:34px; padding:0 11px; font-size:12px; }
 }

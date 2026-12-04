@@ -35,6 +35,7 @@ import {
 } from '@/lib/photo-vaults';
 import { blobHash, cloudStorageEnabled } from '@/lib/cloud-storage';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
+import { extractClipboardImages } from '@/lib/clipboard-images';
 import { findDuplicatePhotos, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import {
   buildPhotoZipFilename,
@@ -349,6 +350,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     building: useRef<HTMLInputElement>(null),
     floor: useRef<HTMLInputElement>(null),
   };
+  const pasteAttachRef = useRef<(files: File[]) => void>(() => {});
+  const pasteBlockedRef = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -420,6 +423,20 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     } catch {
       /* 비브라우저 테스트 환경 무시 */
     }
+  }, []);
+
+  // PC 카톡 이미지 복사·캡처 후 Ctrl+V로 바로 업로드한다(클립보드에 텍스트만 있으면 가로채지 않음).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPaste = (event: ClipboardEvent): void => {
+      if (pasteBlockedRef.current) return;
+      const images = extractClipboardImages(event.clipboardData);
+      if (!images.length) return;
+      event.preventDefault();
+      pasteAttachRef.current(images);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, []);
 
   useEffect(() => {
@@ -623,6 +640,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
     await uploadBatch(files, meta, 0);
   }
+
+  pasteAttachRef.current = files => { void attach(files); };
+  pasteBlockedRef.current = Boolean(viewId || pendingDuplicate || photoBusy || blocked || !ready);
 
   async function remove(targets: SitePhoto[], deleting: boolean): Promise<void> {
     if (lock.current || locationSaving || blocked || !targets.length) return;
@@ -940,7 +960,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           }}
         >
           <strong>
-            <span className="photo-drop-pointer">{activeVault.title} 사진을 여기로 끌어다 놓으세요</span>
+            <span className="photo-drop-pointer">{activeVault.title} 사진을 끌어다 놓거나 Ctrl+V로 붙여넣으세요</span>
             <span className="photo-drop-touch">{activeVault.title} 사진을 찍거나 골라서 올리세요</span>
           </strong>
           <p className="ui-note">여기에 올린 사진은 {activeVault.title} 사진함에만 보관됩니다.</p>
