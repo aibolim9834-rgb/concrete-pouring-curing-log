@@ -1708,6 +1708,46 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(customSelect.props.value,'custom');
     assert(all(customSelect,n=>n.type==='option'&&n.props.value==='custom')[0]);
   });
+  await check('logFieldSuggestions ranks site values by frequency and recency and wires datalists in RecordTable and MobileLogSheet',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const sampleLogs=[
+      {...log,id:'s1',date:'2026-11-01',building:'102동',remicon_company:'유진',strength:'24 MPa',curing_protection:'비닐 보양'},
+      {...log,id:'s2',date:'2026-11-10',building:'101동',remicon_company:'삼표',strength:'27 MPa',curing_protection:'보양 없음'},
+      {...log,id:'s3',date:'2026-11-20',building:'101동',remicon_company:'유진',strength:'27 MPa',curing_protection:'보온덮개'},
+      {...log,id:'s4',date:'2026-11-25',building:'103동',remicon_company:'한라',strength:'',curing_protection:'비닐 보양'},
+    ];
+    const s=data.logFieldSuggestions(sampleLogs);
+    // Count first (101동=2), then latest date (103동 11-25 before 102동 11-01).
+    same(s.building,['101동','103동','102동']);
+    same(s.remicon_company,['유진','한라','삼표']);
+    same(s.strength,['27 MPa','24 MPa']);
+    // Placeholder curing text '보양 없음' is excluded.
+    same(s.curing_protection,['비닐 보양','보온덮개']);
+    const pc=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:sampleLogs,site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,
+    });
+    const pcTree=pc.render();
+    const inputBy=(t,label)=>all(t,n=>n.type==='input'&&n.props?.['aria-label']===label)[0];
+    const listVals=(t,id)=>all(all(t,n=>n.type==='datalist'&&n.props?.id===id)[0],n=>n.type==='option').map(o=>o.props.value);
+    assert.equal(inputBy(pcTree,'새 일지 동·구역').props.list,'log-suggest-building');
+    assert.equal(inputBy(pcTree,'새 일지 레미콘사').props.list,'log-suggest-remicon');
+    assert.equal(inputBy(pcTree,'새 일지 타설강도').props.list,'log-suggest-strength');
+    assert.equal(inputBy(pcTree,'새 일지 보양').props.list,'log-suggest-protection');
+    same(listVals(pcTree,'log-suggest-building'),['101동','103동','102동']);
+    same(listVals(pcTree,'log-suggest-remicon'),['유진','한라','삼표']);
+    same(listVals(pcTree,'log-suggest-strength'),['27 MPa','24 MPa']);
+    same(listVals(pcTree,'log-suggest-protection'),['비닐 보양','보온덮개']);
+    const mob=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{
+      log:null,logs:sampleLogs,site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){},
+    });
+    const mobTree=mob.render();
+    const byId=(t,id)=>all(t,n=>n.type==='input'&&n.props?.id===id)[0];
+    assert.equal(byId(mobTree,'mobile-log-building').props.list,'mobile-log-suggest-building');
+    assert.equal(byId(mobTree,'mobile-log-remicon_company').props.list,'mobile-log-suggest-remicon');
+    assert.equal(byId(mobTree,'mobile-log-strength').props.list,'mobile-log-suggest-strength');
+    assert.equal(byId(mobTree,'mobile-log-curing_protection').props.list,'mobile-log-suggest-protection');
+    same(listVals(mobTree,'mobile-log-suggest-protection'),['비닐 보양','보온덮개']);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

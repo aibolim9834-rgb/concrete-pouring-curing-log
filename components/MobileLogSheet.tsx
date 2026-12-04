@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { newLog } from '@/lib/log-data';
+import { localToday, logFieldSuggestions, newLog } from '@/lib/log-data';
 import { normalizeStrength } from '@/lib/strength';
 import { volumeTruckPreview } from '@/lib/remicon';
 import { nextFloorLabel } from '@/lib/floor';
@@ -15,7 +15,6 @@ import { canFillTodayWeather, CuringSuggestion, evaluateCuringGuide, todayWeathe
 import { dayOffsetFrom } from '@/lib/kma-asos';
 import { fetchSiteDayWeather, useSelectedDateWeather } from '@/lib/use-site-weather';
 import { shortDate } from '@/lib/date-only';
-import { localToday } from '@/lib/log-data';
 import { validDate } from '@/lib/pouring-progress';
 import { MobileCuringNotice } from './WeatherCuringHelper';
 
@@ -104,10 +103,16 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     finally { lock.current = false; setSaving(false); }
   }
 
+  const fieldListIds: Partial<Record<'building' | 'floor' | 'remicon_company' | 'curing_protection', string>> = {
+    building: 'mobile-log-suggest-building',
+    remicon_company: 'mobile-log-suggest-remicon',
+    curing_protection: 'mobile-log-suggest-protection',
+  };
+  const suggestions = logFieldSuggestions(logs);
   const field = (key: 'building' | 'floor' | 'remicon_company' | 'curing_protection', label: string, placeholder = '') => {
     const need = required.some(([name]) => name === key), bad = missing.includes(key);
     return <label htmlFor={`mobile-log-${key}`}><span>{label}{need && <span className="mobile-log-need" aria-hidden="true"> *</span>}</span>
-      <input id={`mobile-log-${key}`} type="text" value={draft[key]} placeholder={placeholder} required={need} aria-invalid={bad || undefined} aria-describedby={bad ? `mobile-log-${key}-error` : undefined}
+      <input id={`mobile-log-${key}`} type="text" list={fieldListIds[key]} value={draft[key]} placeholder={placeholder} required={need} aria-invalid={bad || undefined} aria-describedby={bad ? `mobile-log-${key}-error` : undefined}
         onChange={e => set({ [key]: e.target.value })} />
       {bad && <span id={`mobile-log-${key}-error`} className="mobile-log-error">{`${label}을 입력해주세요.`}</span>}
     </label>;
@@ -304,7 +309,7 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
           <fieldset className="mobile-log-group"><legend>콘크리트</legend>
             {field('remicon_company', '레미콘사')}
             <div className="mobile-log-pair">
-              <label htmlFor="mobile-log-strength">타설강도<input id="mobile-log-strength" type="text" placeholder="예: 27 또는 40-210" value={draft.strength || ''} onChange={e => set({ strength: e.target.value })} onBlur={e => set({ strength: normalizeStrength(e.target.value) })} /></label>
+              <label htmlFor="mobile-log-strength">타설강도<input id="mobile-log-strength" type="text" list="mobile-log-suggest-strength" placeholder="예: 27 또는 40-210" value={draft.strength || ''} onChange={e => set({ strength: e.target.value })} onBlur={e => set({ strength: normalizeStrength(e.target.value) })} /></label>
               <label htmlFor="mobile-log-volume">
                 <span className="mobile-log-label-row">
                   타설물량
@@ -331,6 +336,10 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
           {log && <button type="button" className="mobile-log-delete ui-button ui-danger" onClick={() => onDelete(log.id)}>이 일지 삭제</button>}
         </fieldset>
         {notice && <p className="mobile-log-notice" role="status">{notice}</p>}
+        <datalist id="mobile-log-suggest-building">{suggestions.building.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="mobile-log-suggest-remicon">{suggestions.remicon_company.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="mobile-log-suggest-strength">{suggestions.strength.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="mobile-log-suggest-protection">{suggestions.curing_protection.map(v => <option key={v} value={v} />)}</datalist>
         <footer className="mobile-log-foot">
           <button type="submit" className="mobile-log-primary" disabled={saving}>{saving ? '저장 중…' : '저장'}</button>
           {log ? <button type="button" className="mobile-log-secondary" onClick={requestClose} disabled={saving}>취소</button>

@@ -139,3 +139,39 @@ export function filterLogs(logs: PouringLog[], f: LogFilters) {
   const q = f.search.trim().toLocaleLowerCase();
   return logs.filter(log => (!f.from || log.date >= f.from) && (!f.to || log.date <= f.to) && (!f.building || log.building === f.building) && (!f.floor || log.floor === f.floor) && (!f.member || log.member_type === f.member) && (f.weather === 'ALL' || log.weather === f.weather) && [log.date, log.building, log.floor, log.member_type, log.remicon_company, log.curing_watering, log.curing_protection, log.remarks || ''].some(v => v.toLocaleLowerCase().includes(q)));
 }
+export interface LogFieldSuggestions {
+  building: string[];
+  remicon_company: string[];
+  strength: string[];
+  curing_protection: string[];
+}
+function rankSuggestions(
+  logs: PouringLog[],
+  pick: (log: PouringLog) => string | null | undefined,
+  ignore?: (value: string) => boolean,
+): string[] {
+  const stats = new Map<string, { count: number; latestDate: string }>();
+  for (const log of logs) {
+    const raw = (pick(log) ?? '').trim();
+    if (!raw || (ignore && ignore(raw))) continue;
+    const prev = stats.get(raw);
+    if (!prev) stats.set(raw, { count: 1, latestDate: log.date });
+    else stats.set(raw, { count: prev.count + 1, latestDate: log.date > prev.latestDate ? log.date : prev.latestDate });
+  }
+  return Array.from(stats.entries())
+    .sort(([aVal, aStat], [bVal, bStat]) => (
+      bStat.count - aStat.count
+      || bStat.latestDate.localeCompare(aStat.latestDate)
+      || logCollator.compare(aVal, bVal)
+    ))
+    .map(([value]) => value);
+}
+// 현재 현장의 기존 일지에서 자주·최근 쓰인 동·레미콘사·강도·보양 자동완성 후보를 추출한다.
+export function logFieldSuggestions(logs: PouringLog[]): LogFieldSuggestions {
+  return {
+    building: rankSuggestions(logs, l => l.building),
+    remicon_company: rankSuggestions(logs, l => l.remicon_company),
+    strength: rankSuggestions(logs, l => l.strength),
+    curing_protection: rankSuggestions(logs, l => l.curing_protection, v => v === '보양 없음' || v === '없음'),
+  };
+}

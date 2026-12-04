@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { newLog, filterLogs, localToday, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
+import { newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
@@ -544,6 +544,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 <input
                   ref={newBuildingRef}
                   type="text"
+                  list="log-suggest-building"
                   aria-label="새 일지 동·구역"
                   value={newRowData.building}
                   onChange={(e) => setNewRowData({ ...newRowData, building: e.target.value })}
@@ -624,6 +625,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               <td className="p-1.5 border-r border-slate-800">
                 <input
                   type="text"
+                  list="log-suggest-remicon"
                   placeholder="레미콘사"
                   aria-label="새 일지 레미콘사"
                   value={newRowData.remicon_company}
@@ -635,6 +637,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               <td className="p-1.5 border-r border-slate-800">
                 <input
                   type="text"
+                  list="log-suggest-strength"
                   placeholder="강도"
                   aria-label="새 일지 타설강도"
                   title="숫자만 입력하면 MPa가 자동으로 붙습니다."
@@ -688,6 +691,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               <td className="p-1.5 border-r border-slate-800">
                 <input
                   type="text"
+                  list="log-suggest-protection"
                   placeholder="보양 내용"
                   aria-label="새 일지 보양"
                   value={newRowData.curing_protection}
@@ -735,6 +739,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <td className="p-1 border-r border-slate-800">
                       <input
                         type="text"
+                        list="log-suggest-building"
                         aria-label="수정 일지 동·구역"
                         value={editingRowData.building}
                         onChange={(e) => setEditingRowData({ ...editingRowData, building: e.target.value })}
@@ -801,6 +806,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <td className="p-1 border-r border-slate-800">
                       <input
                         type="text"
+                        list="log-suggest-remicon"
                         aria-label="수정 일지 레미콘사"
                         value={editingRowData.remicon_company}
                         onChange={(e) => setEditingRowData({ ...editingRowData, remicon_company: e.target.value })}
@@ -810,6 +816,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <td className="p-1 border-r border-slate-800">
                       <input
                         type="text"
+                        list="log-suggest-strength"
                         aria-label="수정 일지 타설강도"
                         title="숫자만 입력하면 MPa가 자동으로 붙습니다."
                         value={editingRowData.strength || ''}
@@ -855,6 +862,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <td className="p-1 border-r border-slate-800">
                       <input
                         type="text"
+                        list="log-suggest-protection"
                         aria-label="수정 일지 보양"
                         value={editingRowData.curing_protection}
                         onChange={(e) => setEditingRowData({ ...editingRowData, curing_protection: e.target.value })}
@@ -988,6 +996,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
           </tbody>
         </table>
+        {!readOnly && (() => {
+          const suggestions = logFieldSuggestions(logs);
+          return (
+            <>
+              <datalist id="log-suggest-building">{suggestions.building.map(v => <option key={v} value={v} />)}</datalist>
+              <datalist id="log-suggest-remicon">{suggestions.remicon_company.map(v => <option key={v} value={v} />)}</datalist>
+              <datalist id="log-suggest-strength">{suggestions.strength.map(v => <option key={v} value={v} />)}</datalist>
+              <datalist id="log-suggest-protection">{suggestions.curing_protection.map(v => <option key={v} value={v} />)}</datalist>
+            </>
+          );
+        })()}
       </div>
       {/* Phones show one card per log instead of the wide table; tapping a card opens the edit sheet. */}
       <ul className="log-card-list" aria-label="타설일지 목록">
