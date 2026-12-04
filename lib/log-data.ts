@@ -79,6 +79,46 @@ export function writeStorage(storage: Storage, changes: [string, string | null][
 }
 export interface LogFilters { search: string; weather: string; from: string; to: string; building: string; floor: string; member: string }
 export const emptyLogFilters = (): LogFilters => ({ search: '', weather: 'ALL', from: '', to: '', building: '', floor: '', member: '' });
+export type PeriodPresetKey = 'today' | 'thisWeek' | 'thisMonth' | 'lastMonth';
+export interface PeriodPreset { key: PeriodPresetKey; label: string }
+export const PERIOD_PRESETS: readonly PeriodPreset[] = [
+  { key: 'today', label: '오늘' },
+  { key: 'thisWeek', label: '이번 주' },
+  { key: 'thisMonth', label: '이번 달' },
+  { key: 'lastMonth', label: '지난 달' },
+];
+function formatYmd(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+// 빠른 기간 필터(오늘·이번 주 월~일·이번 달·지난 달)의 시작일·종료일을 로컬 달력 기준으로 계산한다.
+export function periodPresetRange(preset: PeriodPresetKey, baseDate: string = localToday()): { from: string; to: string } {
+  const parts = baseDate.split('-').map(Number);
+  const [year, month, day] = parts.length === 3 && parts.every(Number.isFinite)
+    ? parts
+    : localToday().split('-').map(Number);
+  if (preset === 'today') {
+    const today = formatYmd(year, month, day);
+    return { from: today, to: today };
+  }
+  if (preset === 'thisWeek') {
+    const date = new Date(year, month - 1, day);
+    const offsetToMonday = (date.getDay() + 6) % 7;
+    const monday = new Date(year, month - 1, day - offsetToMonday);
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    return {
+      from: formatYmd(monday.getFullYear(), monday.getMonth() + 1, monday.getDate()),
+      to: formatYmd(sunday.getFullYear(), sunday.getMonth() + 1, sunday.getDate()),
+    };
+  }
+  if (preset === 'thisMonth') {
+    const lastDay = new Date(year, month, 0).getDate();
+    return { from: formatYmd(year, month, 1), to: formatYmd(year, month, lastDay) };
+  }
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevLastDay = new Date(prevYear, prevMonth, 0).getDate();
+  return { from: formatYmd(prevYear, prevMonth, 1), to: formatYmd(prevYear, prevMonth, prevLastDay) };
+}
 export type LogSortKey = 'date' | 'building' | 'floor' | 'member_type' | 'min_temp' | 'max_temp' | 'weather' | 'remicon_company' | 'strength' | 'volume' | 'curing_watering' | 'curing_protection';
 export interface LogSort { key: LogSortKey; direction: 'asc' | 'desc' }
 export const defaultLogSort: LogSort = { key: 'date', direction: 'desc' };
