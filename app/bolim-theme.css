@@ -561,3 +561,62 @@
   .concrete-app .progress-page .progress-selection-row > .ui-button:not(.progress-mobile-editor-close) { grid-column:span 3; font-size:13px; }
   .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:56px; --progress-date-width:86px; --progress-gap-width:64px; }
 }
+
+/* PWA 앱 설치 버튼(PC 헤더 우측 / 모바일 제목 줄 우측) 및 iOS·카카오톡 설치 안내 모달 */
+@media screen {
+  .concrete-app .app-install-btn {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    min-block-size:32px; height:32px; padding:0 12px;
+    border-radius:6px; border:1px solid #B7DEC2;
+    background:var(--b-selected); color:var(--b-action);
+    font-size:12px; font-weight:700; line-height:1; white-space:nowrap;
+    cursor:pointer; flex-shrink:0; transition:background .15s, border-color .15s;
+  }
+  .concrete-app .app-install-btn:hover:not(:disabled) { background:#CCE8D4; border-color:var(--b-action); }
+  .concrete-app .app-install-btn:disabled { opacity:.55; cursor:wait; }
+  .concrete-app .app-install-btn svg { inline-size:14px; block-size:14px; flex-shrink:0; }
+
+  .pwa-guide-dialog {
+    width:min(380px, calc(100vw - 32px)); background:var(--b-surface); color:var(--b-ink);
+    border:1px solid var(--b-line); border-radius:14px; overflow:hidden;
+    box-shadow:0 20px 44px rgb(0 0 0 / .22);
+  }
+  .pwa-guide-head {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:14px 16px; border-block-end:1px solid var(--b-line);
+  }
+  .pwa-guide-head h2 { margin:0; font-size:15px; font-weight:700; color:var(--b-ink); }
+  .pwa-guide-head .ui-button { min-block-size:30px; min-height:30px; padding:4px 6px; }
+  .pwa-guide-body { padding:16px; font-size:13px; color:#36403A; }
+  .pwa-guide-lead { margin:0 0 12px; color:var(--b-muted); font-size:13px; }
+  .pwa-guide-steps { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
+  .pwa-guide-steps li {
+    display:flex; align-items:flex-start; gap:10px; padding:10px 12px;
+    border-radius:9px; background:var(--b-canvas); border:1px solid var(--b-line);
+    line-height:1.45;
+  }
+  .pwa-guide-num {
+    inline-size:22px; block-size:22px; border-radius:999px;
+    background:var(--b-action); color:#FFFFFF; font-size:12px; font-weight:700;
+    display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:1px;
+  }
+  .pwa-guide-actions {
+    display:flex; justify-content:flex-end; padding:12px 16px;
+    border-block-start:1px solid var(--b-line); background:#FAFBF9;
+  }
+}
+@media screen and (min-width:761px) {
+  .concrete-app .app-install-btn.is-mobile { display:none; }
+}
+@media screen and (max-width:760px) {
+  .concrete-app .app-install-btn.is-pc { display:none; }
+  .concrete-app .app-header-title-row { flex-wrap:nowrap; }
+  .concrete-app .app-install-btn.is-mobile {
+    margin-inline-start:auto; min-block-size:28px; height:28px;
+    padding:0 9px; font-size:11.5px; gap:4px;
+  }
+  .concrete-app .app-install-btn.is-mobile svg { inline-size:13px; block-size:13px; }
+}
+@media print {
+  .concrete-app .app-install-btn { display:none!important; }
+}

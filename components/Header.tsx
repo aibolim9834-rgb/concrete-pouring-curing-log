@@ -3,6 +3,7 @@
 import React from 'react';
 import { Site } from '@/lib/types';
 import { Building2, Database } from 'lucide-react';
+import { PwaInstallButton, PwaInstallGuideModal, usePwaInstall } from './PwaInstallButton';
 
 type AppPage = 'logs' | 'progress' | 'photos';
 // One tab per page, in the same place on every page; the current one is marked with aria-current.
@@ -30,6 +31,8 @@ export const Header: React.FC<HeaderProps> = ({
   current,
   onNavigate,
 }) => {
+  const pwaInstall = usePwaInstall();
+
   return (
     <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-30 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3.5">
@@ -51,6 +54,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <Database className="w-3 h-3" aria-hidden="true" />
                   {isSupabase ? '서버에 저장' : '이 기기에만 저장'}
                 </span>
+                <PwaInstallButton state={pwaInstall} slot="mobile" />
               </div>
 
               {/* Site selector dropdown */}
@@ -88,6 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
+          <PwaInstallButton state={pwaInstall} slot="pc" />
         </div>
 
         <nav className="app-nav" aria-label="화면">
@@ -103,6 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
           ))}
         </nav>
       </div>
+      <PwaInstallGuideModal state={pwaInstall} />
     </header>
   );
 };

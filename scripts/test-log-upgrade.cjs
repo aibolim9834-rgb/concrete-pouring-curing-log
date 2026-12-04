@@ -1259,6 +1259,30 @@ function uiHarness(file, name, props, extra = {}) {
     h.effects[0]();
     assert.equal(eventLogStub.isPageLeaving(),false);
   });
+  await check('PWA install mode resolves PC/Android prompt, iOS Safari guide, KakaoTalk in-app guide, and hides when standalone',()=>{
+    const pwa=load('lib/pwa-install.ts');
+    const pcChrome='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    const iosSafari='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const ipadDesktopUa='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const iosChrome='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1';
+    const kakaoIos=`${iosSafari} KAKAOTALK 11.0.0`;
+    const kakaoAndroid='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36 KAKAOTALK 11.0.0';
+    assert.equal(pwa.resolveInstallMode({standalone:true,hasPrompt:true,userAgent:pcChrome}),'hidden');
+    assert.equal(pwa.resolveInstallMode({standalone:true,hasPrompt:false,userAgent:iosSafari}),'hidden');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:true,userAgent:pcChrome}),'prompt');
+    assert.equal(pwa.installButtonLabel('prompt'),'앱 설치');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:pcChrome}),'hidden');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:iosSafari}),'ios');
+    assert.equal(pwa.installButtonLabel('ios'),'홈 화면 추가');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:ipadDesktopUa,maxTouchPoints:5}),'ios');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:ipadDesktopUa,maxTouchPoints:0}),'hidden');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:iosChrome}),'hidden');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:false,userAgent:kakaoIos}),'kakao');
+    assert.equal(pwa.resolveInstallMode({standalone:false,hasPrompt:true,userAgent:kakaoAndroid}),'kakao');
+    assert.equal(pwa.isStandaloneDisplay({matchMedia:()=>({matches:true})}),true);
+    assert.equal(pwa.isStandaloneDisplay({matchMedia:()=>({matches:false}),navigator:{standalone:true}}),true);
+    assert.equal(pwa.isStandaloneDisplay({matchMedia:()=>({matches:false}),navigator:{standalone:false}}),false);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
