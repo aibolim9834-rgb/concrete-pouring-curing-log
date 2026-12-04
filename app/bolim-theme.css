@@ -160,7 +160,8 @@
   .concrete-app .record-row-actions .record-save-button:hover:not(:disabled) { background:var(--b-action-hover); border-color:var(--b-action-hover); }
   /* Strengthen journal text contrast without changing backgrounds or action buttons. */
   .concrete-app .record-log-table { --b-muted:#46534B; }
-  .concrete-app .record-log-table .log-curing-text { color:var(--b-muted); }
+  .concrete-app .record-log-table .log-curing-text { color:var(--b-ink); font-weight:500; }
+  .concrete-app .record-log-table .log-curing-text.is-empty { color:var(--b-muted); font-weight:400; }
   .concrete-app .progress-comparison-table tbody tr:hover > td { background-color:transparent; }
   .app-modal { color:var(--b-ink); }
   .app-modal::backdrop { background:rgb(20 40 25 / .38); backdrop-filter:blur(2px); }

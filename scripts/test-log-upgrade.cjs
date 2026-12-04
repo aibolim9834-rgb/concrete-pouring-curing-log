@@ -1767,6 +1767,21 @@ function uiHarness(file, name, props, extra = {}) {
     addBuildingBtn.props.onClick();
     same(added,[true]);
   });
+  await check('RecordTable marks empty curing placeholders with is-empty while keeping real curing text crisp',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const realLog={...log,id:'c1',curing_watering:'1일 3회 살수',curing_protection:'비닐 보양'};
+    const emptyLog={...log,id:'c2',curing_watering:'',curing_protection:''};
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[realLog,emptyLog],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,
+    });
+    const spans=all(h.render(),n=>n.type==='span'&&String(n.props?.className||'').includes('log-curing-text'));
+    same(spans.map(s=>[s.props.children,String(s.props.className).includes('is-empty')]),[
+      ['1일 3회 살수',false],
+      ['비닐 보양',false],
+      ['없음',true],
+      ['보양 없음',true],
+    ]);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
