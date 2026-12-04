@@ -1,32 +1,66 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KmaRegion, matchAddress, toArea, WeatherArea } from '@/lib/kma-area';
+import { fetchAddressArea } from '@/lib/kakao-area';
 
-// 현장 주소 input plus the 기상 기준 위치 found from it. picked is a place chosen by hand (null = use what the address finds);
+// 현장 주소 input plus the 기상 기준 위치 found from it. picked is a place chosen by hand or resolved via Kakao Local API;
 // the parent clears it whenever the address changes.
 export function SiteAddressFields({ id, autoFocus, address, picked, regions, regionError, onAddressChange, onPick }: {
   id: string; autoFocus?: boolean; address: string; picked: WeatherArea | null; regions: KmaRegion[] | null; regionError: string;
   onAddressChange: (address: string) => void; onPick: (area: WeatherArea | null) => void;
 }) {
   const resultId = `${id}-area`;
+  const trimmed = address.trim();
+  const localMatch = trimmed && regions ? matchAddress(trimmed, regions) : null;
+  const [manualFor, setManualFor] = useState<string>('');
+  const [lookingUp, setLookingUp] = useState<boolean>(false);
+  const manualActive = manualFor !== '' && manualFor === trimmed;
+  const shouldLookup = Boolean(trimmed.length >= 3 && !picked && !manualActive && localMatch && localMatch.status !== 'ok');
+
+  useEffect(() => {
+    if (!shouldLookup) {
+      setLookingUp(false);
+      return;
+    }
+    let alive = true;
+    const controller = new AbortController();
+    setLookingUp(true);
+    const timer = setTimeout(() => {
+      void fetchAddressArea(trimmed, controller.signal).then(area => {
+        if (!alive) return;
+        setLookingUp(false);
+        if (area) onPick(area);
+      });
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldLookup, trimmed, onPick]);
+
   return <div className="site-address-fields">
     <label htmlFor={id}>현장 주소 <small>선택 · 오늘 날씨에 씁니다</small></label>
     {/* The site's address, not the user's, so the browser's saved addresses are not offered. */}
-    <input id={id} type="text" autoFocus={autoFocus} value={address} maxLength={200} autoComplete="off" placeholder="예: 서울특별시 서초구 반포동 1-1"
-      aria-describedby={address.trim() ? resultId : undefined} onChange={e => onAddressChange(e.target.value)} />
-    {address.trim() && <div id={resultId} role="status">
+    <input id={id} type="text" autoFocus={autoFocus} value={address} maxLength={200} autoComplete="off" placeholder="예: 경기도 의왕시 삼동 192-244 또는 도로명 주소"
+      aria-describedby={trimmed ? resultId : undefined} onChange={e => { setManualFor(''); onAddressChange(e.target.value); }} />
+    {trimmed && <div id={resultId} role="status">
       {regionError ? <p className="site-area is-fail">{regionError}</p>
         : !regions ? <p className="ui-note">기상 위치 목록을 불러오는 중입니다.</p>
-        : <AreaResult address={address} picked={picked} regions={regions} onPick={onPick} />}
+        : lookingUp ? <p className="ui-note">기상 기준 위치를 주소에서 찾는 중입니다.</p>
+        : <AreaResult address={trimmed} picked={picked} regions={regions} onPick={onPick} onManual={() => { setManualFor(trimmed); onPick(null); }} />}
     </div>}
   </div>;
 }
 
-function AreaResult({ address, picked, regions, onPick }: { address: string; picked: WeatherArea | null; regions: KmaRegion[]; onPick: (area: WeatherArea | null) => void }) {
+function AreaResult({ address, picked, regions, onPick, onManual }: {
+  address: string; picked: WeatherArea | null; regions: KmaRegion[];
+  onPick: (area: WeatherArea | null) => void; onManual: () => void;
+}) {
   if (picked) return <div className="site-area is-ok">
     <span><b>기상 기준 위치:</b> {picked.label}</span>
-    <button type="button" className="ui-button" onClick={() => onPick(null)}>주소로 다시 찾기</button>
+    <button type="button" className="ui-button" onClick={onManual}>직접 고르기</button>
   </div>;
   const match = matchAddress(address, regions);
   if (match.status === 'ok') return <p className="site-area is-ok"><span><b>기상 기준 위치:</b> {match.area.label}</span></p>;

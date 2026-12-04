@@ -359,5 +359,109 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       { tone: 'ok', text: '전 시간 영상 유지 · 강수 예보 없음' },
     ]);
   });
+
+  await check('Kakao Local address matcher resolves 법정동/도로명 via h_code, admin name, or KMA grid and /api/address-area keeps key off responses', async () => {
+    const kakao = load('lib/kakao-area.ts', { './kma-area': area });
+    // 의왕시 부곡동 (37.321, 126.960) → (60, 121), 서초구 반포1동 (37.504, 127.004) → (60, 125)
+    same(kakao.latLonToKmaGrid(37.321, 126.960), { nx: 60, ny: 121 });
+    same(kakao.latLonToKmaGrid(37.504, 127.004), { nx: 60, ny: 125 });
+    assert.equal(kakao.cleanAddressQuery('경기도 의왕시 삼동 192-244 (2공구) 일원'), '경기도 의왕시 삼동 192-244');
+
+    // 1순위: 10자리 행정동 코드(h_code)로 법정동 '삼동' → 행정동 '부곡동' 즉시 매칭
+    same(
+      kakao.matchKakaoDocument({
+        address_name: '경기 의왕시 삼동 192-244',
+        x: '126.960',
+        y: '37.321',
+        address: {
+          region_1depth_name: '경기',
+          region_2depth_name: '의왕시',
+          region_3depth_name: '삼동',
+          region_3depth_h_name: '부곡동',
+          h_code: '4143052000',
+        },
+      }, rows),
+      { code: '4143052000', label: '경기도 의왕시 부곡동', nx: 60, ny: 121 },
+    );
+
+    // 2순위: h_code가 신설 코드여도 행정동명(region_3depth_h_name)으로 매칭
+    same(
+      kakao.matchKakaoDocument({
+        x: '126.960',
+        y: '37.321',
+        address: {
+          region_1depth_name: '경기',
+          region_2depth_name: '의왕시',
+          region_3depth_name: '삼동',
+          region_3depth_h_name: '부곡동',
+          h_code: '9999999999',
+        },
+      }, rows),
+      { code: '4143052000', label: '경기도 의왕시 부곡동', nx: 60, ny: 121 },
+    );
+
+    // 4순위: 행정동명이 표에 없어도 좌표 격자(nx, ny)로 시군구 내 동일 격자 행정동 또는 라벨 확정
+    const byCoord = kakao.matchKakaoDocument({
+      x: '126.960',
+      y: '37.321',
+      road_address: {
+        region_1depth_name: '경기',
+        region_2depth_name: '의왕시',
+        region_3depth_name: '삼동',
+      },
+    }, rows);
+    same(byCoord, { code: '4143052000', label: '경기도 의왕시 부곡동', nx: 60, ny: 121 });
+
+    // /api/address-area 라우트 검증 (키 누락 503, 짧은 질의 400, 정상 매칭 200, 정제 재시도, 오류 시 키 비노출)
+    const calls = [];
+    const makeRoute = (key, responder) => load('app/api/address-area/route.ts', {
+      '@/lib/kma-regions.json': { default: { rows } },
+      '@/lib/kma-area': area,
+      '@/lib/kakao-area': kakao,
+    }, {
+      URL,
+      process: { env: key ? { KAKAO_REST_API_KEY: key } : {} },
+      Response: { json: (body, init = {}) => ({ status: init.status ?? 200, headers: init.headers ?? {}, body }) },
+      AbortSignal: { timeout: () => undefined },
+      fetch: async (url, init) => {
+        calls.push({ url: new URL(url), init });
+        const out = responder(new URL(url), init);
+        return { ok: out.status < 400, status: out.status, json: async () => out.body };
+      },
+    });
+
+    const noKey = await makeRoute('', () => ({ status: 200, body: {} })).GET({ url: 'https://app.test/api/address-area?q=%EC%9D%98%EC%99%95%EC%8B%9C%20%EC%82%BC%EB%8F%99' });
+    assert.equal(noKey.status, 503);
+    assert.equal(noKey.body.configured, false);
+
+    const shortQ = await makeRoute('secret-kakao-key', () => ({ status: 200, body: {} })).GET({ url: 'https://app.test/api/address-area?q=a' });
+    assert.equal(shortQ.status, 400);
+
+    const okRoute = makeRoute('secret-kakao-key', url => {
+      const q = url.searchParams.get('query');
+      if (q.includes('(2공구)')) return { status: 200, body: { documents: [] } };
+      return {
+        status: 200,
+        body: {
+          documents: [{
+            address_name: '경기 의왕시 삼동 192-244',
+            x: '126.9521',
+            y: '37.3194',
+            address: { region_1depth_name: '경기', region_2depth_name: '의왕시', region_3depth_name: '삼동', region_3depth_h_name: '부곡동', h_code: '4143052000' },
+          }],
+        },
+      };
+    });
+    const retryRes = await okRoute.GET({ url: `https://app.test/api/address-area?q=${encodeURIComponent('경기도 의왕시 삼동 192-244 (2공구)')}` });
+    assert.equal(retryRes.status, 200);
+    same(retryRes.body.area, { code: '4143052000', label: '경기도 의왕시 부곡동', nx: 60, ny: 121 });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].init.headers.Authorization, 'KakaoAK secret-kakao-key');
+    assert.equal(calls[0].init.next.revalidate, 86400);
+
+    const errRes = await makeRoute('secret-kakao-key', () => ({ status: 401, body: {} })).GET({ url: `https://app.test/api/address-area?q=${encodeURIComponent('경기도 의왕시 삼동')}` });
+    assert.equal(errRes.status, 502);
+    assert(!JSON.stringify(errRes.body).includes('secret-kakao-key'));
+  });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

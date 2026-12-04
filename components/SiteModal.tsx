@@ -10,7 +10,8 @@ import { ShortDateInput } from './ShortDateInput';
 import { downloadFile } from '@/lib/pouring-progress';
 import { nextSiteCode } from '@/lib/site-code';
 import { X, Plus, Building2, Trash2, CheckCircle, MoreHorizontal } from 'lucide-react';
-import { KmaRegion, resolveArea, shortAreaLabel, WeatherArea } from '@/lib/kma-area';
+import { KmaRegion, matchAddress, resolveArea, shortAreaLabel, WeatherArea } from '@/lib/kma-area';
+import { fetchAddressArea } from '@/lib/kakao-area';
 import { SiteAddressFields } from './SiteAddressFields';
 import { smoothWheel } from '@/lib/smooth-wheel';
 
@@ -70,11 +71,17 @@ export const SiteModal: React.FC<SiteModalProps> = ({
   if (!isOpen) return null;
 
   // The place saved with an address. Waiting for the table instead of saving without a place the address would have found.
-  const areaFor = (address: string, picked: WeatherArea | null) => {
-    if (!address.trim()) return null;
-    if (regionError) return picked;
+  // If local matching only found 시·군·구 or nothing (e.g. 법정동/도로명), query Kakao Local API before saving.
+  const areaFor = async (address: string, picked: WeatherArea | null): Promise<WeatherArea | null> => {
+    const trimmed = address.trim();
+    if (!trimmed) return null;
+    if (picked) return picked;
+    if (regionError) return null;
     if (!regions) throw new Error('기상 위치 목록을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.');
-    return resolveArea(address, picked, regions);
+    const local = matchAddress(trimmed, regions);
+    if (local.status === 'ok') return local.area;
+    const remote = await fetchAddressArea(trimmed);
+    return remote ?? resolveArea(trimmed, null, regions);
   };
 
   const run = async (action: () => Promise<void>) => {
@@ -102,7 +109,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
     if (!newSiteName.trim()) return;
     void run(async () => {
       assertNewSiteName(sites, newSiteName);
-      await onAddSite(newSiteName.trim(), newAddress.trim(), areaFor(newAddress, newPicked));
+      await onAddSite(newSiteName.trim(), newAddress.trim(), await areaFor(newAddress, newPicked));
       setNewSiteName(''); setNewAddress(''); setNewPicked(null);
     });
   };
@@ -195,7 +202,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
                 );
                 if (addressing?.id === site.id) return (
                   // Esc cancels only the address change, not the whole dialog.
-                  <form key={site.id} className="site-address-row" onSubmit={e => { e.preventDefault(); void run(async () => { await onSaveSiteAddress(site.id, addressing.address.trim(), areaFor(addressing.address, addressing.picked)); setAddressing(null); }); }}
+                  <form key={site.id} className="site-address-row" onSubmit={e => { e.preventDefault(); void run(async () => { await onSaveSiteAddress(site.id, addressing.address.trim(), await areaFor(addressing.address, addressing.picked)); setAddressing(null); }); }}
                     onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAddressing(null); } }}>
                     <b className="truncate">{site.name}</b>
                     <SiteAddressFields id={`site-address-${site.id}`} autoFocus address={addressing.address} picked={addressing.picked} regions={regions} regionError={regionError}
