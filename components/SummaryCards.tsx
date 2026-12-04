@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { PouringLog, Site } from '@/lib/types';
 import { shortAreaLabel } from '@/lib/kma-area';
 import type { SiteWarnings } from '@/lib/kma-warning';
 import { TodayWeatherState, useTodayWeather, useWeatherWarnings, WeatherWarningsState } from '@/lib/use-site-weather';
+import { WeatherHourlyPanel } from './WeatherHourlyPanel';
 import {
   ClipboardList,
   ExternalLink,
@@ -56,6 +57,12 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
   const today = todayWeather ?? fallbackToday;
   const weather = today.weather;
   const alerts = weatherWarnings ?? fallbackAlerts;
+  // 기존 테스트의 state[0]/state[1] 인덱스 호환을 위해 시간별 펼침 상태는 훅 뒤에 둔다.
+  const [hourlyOpen, setHourlyOpen] = useState(false);
+  const [hourlyDay, setHourlyDay] = useState<'today' | 'tomorrow'>('today');
+  const hourlyToday = weather?.hourlyToday ?? [];
+  const hourlyTomorrow = weather?.hourlyTomorrow ?? [];
+  const hasHourly = hourlyToday.length > 0 || hourlyTomorrow.length > 0;
   const firstAlert = alerts.data?.warnings[0];
   const totalCount = logs.length;
   const totalVolume = logs.reduce((sum, log) => sum + Number(log.volume || 0), 0);
@@ -92,6 +99,16 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-slate-400">{`오늘 날씨${area ? ` · ${shortAreaLabel(area)}` : ''}`}</span>
           <div className="flex items-center gap-2">
+            {hasHourly && (
+              <button
+                type="button"
+                className={`weather-hourly-toggle is-full${hourlyOpen ? ' is-open' : ''}`}
+                aria-expanded={hourlyOpen}
+                onClick={() => setHourlyOpen(open => !open)}
+              >
+                {hourlyOpen ? '시간별 ▴' : '시간별 ▾'}
+              </button>
+            )}
             <RadarLink className="is-full" />
             <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg"><Thermometer className="w-4 h-4" /></div>
           </div>
@@ -170,7 +187,19 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
         {firstAlert
           ? <span className={`summary-compact-alert ${firstAlert.level === '주의보' ? 'is-advisory' : 'is-warning'}`}>{`${firstAlert.kind}${firstAlert.level}${alerts.data!.warnings.length > 1 ? ` 외 ${alerts.data!.warnings.length - 1}` : ''}`}</span>
           : (!weather || today.error) && <span className="text-slate-400">{!area ? site?.address ? '위치 선택 필요' : '주소 미등록' : weather ? `${clock(today.at)} 값` : today.error ? '불러오지 못함' : '불러오는 중'}</span>}
-        <RadarLink className="is-compact" />
+        <div className="weather-compact-actions">
+          {hasHourly && (
+            <button
+              type="button"
+              className={`weather-hourly-toggle is-compact${hourlyOpen ? ' is-open' : ''}`}
+              aria-expanded={hourlyOpen}
+              onClick={() => setHourlyOpen(open => !open)}
+            >
+              {hourlyOpen ? '시간별 ▴' : '시간별 ▾'}
+            </button>
+          )}
+          <RadarLink className="is-compact" />
+        </div>
       </div>
       <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">
         <span className="text-slate-400">부위</span>
@@ -179,6 +208,16 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ logs, site, todayWea
           : <span className="text-slate-500">기록 없음</span>}
         {Object.keys(memberCounts).length > 2 && <span className="text-slate-400">외 {Object.keys(memberCounts).length - 2}종</span>}
       </div>
+
+      {hourlyOpen && hasHourly && (
+        <WeatherHourlyPanel
+          day={hourlyDay}
+          onChangeDay={setHourlyDay}
+          onClose={() => setHourlyOpen(false)}
+          hourlyToday={hourlyToday}
+          hourlyTomorrow={hourlyTomorrow}
+        />
+      )}
 
     </div>
   );

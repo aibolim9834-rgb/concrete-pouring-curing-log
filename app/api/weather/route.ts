@@ -1,4 +1,4 @@
-import { forecastBase, KmaItem, kstDate, kstHour, latestForecastBase, nowcastBase, nowcastTemp, rainOutlook, readKmaBody, serviceKeyParam, todayCondition, todayRange, TodayWeather } from '@/lib/kma-weather';
+import { forecastBase, hourlyOutlook, KmaItem, kstDate, kstHour, latestForecastBase, nowcastBase, nowcastTemp, rainOutlook, readKmaBody, serviceKeyParam, todayCondition, todayRange, TodayWeather } from '@/lib/kma-weather';
 
 // 오늘 날씨 for one 단기예보 grid. The 기상청 key stays on the server (KMA_SERVICE_KEY in Vercel).
 // Each 기상청 request is kept 30 minutes in the Next.js data cache, so every viewer of a site shares one call per half hour.
@@ -50,12 +50,16 @@ export async function GET(request: Request) {
     const outlookItems = outlook.status === 'fulfilled' ? outlook.value : [];
     const rest = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, today, kstHour(now)) : { pop: null, rain: null };
     const next = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, tomorrow) : { pop: null, rain: null };
+    const hourlyToday = hourlyOutlook(outlookItems, today, forecastItems);
+    const hourlyTomorrow = hourlyOutlook(outlookItems, tomorrow, forecastItems);
     const weather: TodayWeather = {
       date: kstDate(now),
       ...(nowcast.status === 'fulfilled' ? nowcast.value : { temp: null, observedAt: '' }),
       ...(forecast.status === 'fulfilled' ? todayRange(forecastItems, today) : { min: null, max: null }),
       pop: rest.pop, rain: rest.rain, popTomorrow: next.pop, rainTomorrow: next.rain,
       condition: todayCondition(outlookItems, today, forecastItems),
+      ...(hourlyToday.length ? { hourlyToday } : {}),
+      ...(hourlyTomorrow.length ? { hourlyTomorrow } : {}),
     };
     return reply(weather);
   } catch (e) {

@@ -619,4 +619,120 @@
 }
 @media print {
   .concrete-app .app-install-btn { display:none!important; }
+  .concrete-app .weather-hourly-toggle,
+  .concrete-app .weather-hourly-panel { display:none!important; }
+}
+
+/* 오늘·내일 06~22시 시간별 기온·강수 타임라인 토글 및 펼침 패널 */
+@media screen {
+  .concrete-app .weather-hourly-toggle {
+    display:inline-flex; align-items:center; justify-content:center; gap:3px;
+    border-radius:6px; border:1px solid #B7DEC2;
+    background:var(--b-selected); color:var(--b-action);
+    font-weight:700; line-height:1; white-space:nowrap; cursor:pointer;
+    transition:background .15s, border-color .15s, color .15s;
+  }
+  .concrete-app .weather-hourly-toggle:hover { background:#CCE8D4; border-color:var(--b-action); }
+  .concrete-app .weather-hourly-toggle.is-open { background:var(--b-action); border-color:var(--b-action); color:#FFFFFF; }
+  .concrete-app .weather-hourly-toggle.is-open:hover { background:var(--b-action-hover); }
+  .concrete-app .weather-hourly-toggle.is-full { min-block-size:26px; height:26px; padding:0 8px; font-size:11.5px; }
+  .concrete-app .weather-hourly-toggle.is-compact { min-block-size:22px; height:22px; padding:0 6px; font-size:10.5px; }
+  .concrete-app .weather-compact-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:2px; }
+
+  .concrete-app .weather-hourly-panel {
+    grid-column:1 / -1; background:var(--b-surface); border:1px solid #B7DEC2;
+    border-radius:10px; padding:13px 16px 14px;
+    box-shadow:0 4px 14px rgb(0 119 35 / .06);
+  }
+  .concrete-app .wh-head {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    gap:10px; margin-block-end:12px;
+  }
+  .concrete-app .wh-head-left { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .concrete-app .wh-day-seg {
+    display:inline-flex; background:var(--b-soft); border:1px solid var(--b-line);
+    border-radius:7px; padding:2px; gap:2px;
+  }
+  .concrete-app .wh-day-seg button {
+    border:0; background:transparent; color:var(--b-muted); border-radius:5px;
+    padding:4px 10px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;
+  }
+  .concrete-app .wh-day-seg button.is-active {
+    background:var(--b-surface); color:var(--b-action); box-shadow:0 1px 2px rgb(0 0 0 / .08);
+  }
+  .concrete-app .wh-badges { display:flex; flex-wrap:wrap; gap:6px; }
+  .concrete-app .wh-badge {
+    display:inline-flex; align-items:center; padding:3px 8px; border-radius:999px;
+    font-size:11.5px; font-weight:700; border:1px solid var(--b-line);
+    background:#FAFBF9; color:var(--b-muted);
+  }
+  .concrete-app .wh-badge.is-cold { background:var(--b-info-soft); border-color:#BBD8EA; color:var(--b-info); }
+  .concrete-app .wh-badge.is-rain { background:var(--b-warning-soft); border-color:#EAD18A; color:var(--b-warning); }
+  .concrete-app .wh-badge.is-ok { background:var(--b-selected); border-color:#B7DEC2; color:var(--b-action); }
+  .concrete-app .wh-close {
+    border:1px solid var(--b-line); background:#FAFBF9; color:var(--b-muted);
+    border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600; cursor:pointer;
+  }
+  .concrete-app .wh-close:hover { background:var(--b-soft); color:var(--b-ink); }
+
+  .concrete-app .wh-scroll { overflow-x:auto; padding-block-end:4px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  .concrete-app .wh-grid { display:grid; grid-template-columns:repeat(17, minmax(56px, 1fr)); gap:5px; min-inline-size:960px; }
+  .concrete-app .wh-col {
+    display:flex; flex-direction:column; align-items:center;
+    padding:7px 4px 6px; border-radius:8px; border:1px solid #E8EDE9;
+    background:#FAFBF9; text-align:center;
+  }
+  .concrete-app .wh-col.is-past { opacity:.62; }
+  .concrete-app .wh-col.is-now { border-color:var(--b-action); background:#F1FAF4; box-shadow:inset 0 0 0 1px rgb(0 119 35 / .18); }
+  .concrete-app .wh-col.is-wet { background:#F4F9FC; border-color:#CBE0EC; }
+  .concrete-app .wh-col.is-now.is-wet { border-color:var(--b-action); }
+  .concrete-app .wh-time { font-size:11px; font-weight:700; color:var(--b-muted); line-height:1.2; }
+  .concrete-app .wh-col.is-now .wh-time { color:var(--b-action); }
+  .concrete-app .wh-now-tag {
+    font-size:9.5px; font-weight:800; color:#FFFFFF; background:var(--b-action);
+    border-radius:999px; padding:0 5px; margin-top:2px; line-height:15px;
+  }
+  .concrete-app .wh-now-spacer { block-size:17px; }
+  .concrete-app .wh-icon-box { margin:6px 0 4px; block-size:18px; display:flex; align-items:center; justify-content:center; }
+  .concrete-app .wh-icon { inline-size:16px; block-size:16px; }
+  .concrete-app .wh-icon.is-sun { color:#D48806; }
+  .concrete-app .wh-icon.is-cloud { color:#64748B; }
+  .concrete-app .wh-icon.is-rain { color:#1D6FA5; }
+  .concrete-app .wh-icon.is-snow { color:#2B7CB3; }
+  .concrete-app .wh-icon-dash { font-size:12px; color:var(--b-muted); }
+
+  .concrete-app .wh-temp-track {
+    block-size:44px; inline-size:100%; display:flex; flex-direction:column;
+    justify-content:flex-end; align-items:center;
+  }
+  .concrete-app .wh-temp-val { font-size:12.5px; font-weight:800; line-height:1.1; margin-block-end:3px; color:var(--b-ink); }
+  .concrete-app .wh-temp-val.is-freeze { color:#1D5E96; }
+  .concrete-app .wh-temp-val.is-cold { color:var(--b-info); }
+  .concrete-app .wh-temp-val.is-hot { color:#B44D00; }
+  .concrete-app .wh-temp-bar { inline-size:12px; border-radius:4px 4px 2px 2px; background:#9CC8A8; min-block-size:4px; }
+  .concrete-app .wh-temp-bar.is-freeze { background:#64A5DC; }
+  .concrete-app .wh-temp-bar.is-cold { background:#92BDD4; }
+  .concrete-app .wh-temp-bar.is-hot { background:#E99654; }
+
+  .concrete-app .wh-rain-wrap {
+    margin-top:6px; padding-top:5px; border-block-start:1px dashed #DFE6E1;
+    inline-size:100%; display:flex; flex-direction:column; align-items:center; gap:2px;
+  }
+  .concrete-app .wh-pop-track {
+    inline-size:26px; block-size:22px; background:#ECEFED; border-radius:4px;
+    overflow:hidden; display:flex; align-items:flex-end;
+  }
+  .concrete-app .wh-pop-fill { inline-size:100%; background:#A9C9DC; border-radius:2px 2px 0 0; }
+  .concrete-app .wh-pop-fill.is-high { background:#2478B5; }
+  .concrete-app .wh-pop-text { font-size:10.5px; font-weight:700; color:var(--b-muted); }
+  .concrete-app .wh-pop-text.is-high { color:#1B5F91; }
+  .concrete-app .wh-pcp { font-size:10px; font-weight:700; color:#1B5F91; min-block-size:14px; line-height:14px; }
+  .concrete-app .wh-foot {
+    display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;
+    margin-top:8px; font-size:11px; color:var(--b-muted);
+  }
+}
+@media screen and (max-width:760px) {
+  .concrete-app .weather-hourly-panel { padding:11px 10px 12px; }
+  .concrete-app .wh-grid { grid-template-columns:repeat(17, 56px); min-inline-size:1020px; }
 }

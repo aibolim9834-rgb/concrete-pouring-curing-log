@@ -18,6 +18,22 @@ export interface TodayWeather {
   rainTomorrow: RainSpell | null;
   // 타설 주간 시간대(08~17시) 대표 기상 (강수형태 PTY 우선, 없으면 하늘상태 SKY).
   condition: WeatherCondition | null;
+  // 오늘·내일 06~22시 1시간 단위 예보 (기존 단기예보 응답에서 추출, 추가 호출 없음).
+  hourlyToday?: HourlySlot[];
+  hourlyTomorrow?: HourlySlot[];
+}
+
+export interface HourlySlot {
+  hour: number;
+  temp: number | null;
+  pop: number | null;
+  pcp: string;
+  condition: WeatherCondition | null;
+}
+
+export interface HourlySummaryBadge {
+  tone: 'cold' | 'rain' | 'ok';
+  text: string;
 }
 // e.g. { hours: '14~17시', kind: '비', amount: '약 6mm' }; amount is '' when the issue carries no 강수량 (PCP).
 interface RainSpell { hours: string; kind: string; amount: string }
@@ -153,6 +169,96 @@ export function todayCondition(items: KmaItem[], ymd: string, fallbackItems: Kma
   }
   if (clear === 0 && cloudy === 0) return null;
   return cloudy > clear ? '흐림' : '맑음';
+}
+
+// 시간별 강수량(PCP) 원문을 타임라인 칸에 들어가는 짧은 표기로 정리한다.
+export function compactPcp(raw?: string): string {
+  const v = (raw ?? '').trim();
+  if (!v || v === '강수없음' || v === '0') return '';
+  if (/^1(?:\.0)?\s*mm\s*미만$/.test(v)) return '<1mm';
+  const range = /^(\d+)(?:\.0)?\s*~\s*(\d+)(?:\.0)?\s*mm$/.exec(v);
+  if (range) return `${range[1]}~${range[2]}mm`;
+  const over = /^(\d+)(?:\.0)?\s*mm\s*이상$/.exec(v);
+  if (over) return `${over[1]}mm+`;
+  const exact = /^(\d+(?:\.\d+)?)\s*mm$/.exec(v);
+  if (exact) return `${Number(exact[1])}mm`;
+  return v;
+}
+
+function slotCondition(pty?: string, sky?: string): WeatherCondition | null {
+  const p = (pty ?? '').trim();
+  if (p === '3') return '눈';
+  if (p === '1' || p === '2' || p === '4') return '비';
+  const s = (sky ?? '').trim();
+  if (s === '1') return '맑음';
+  if (s === '3' || s === '4') return '흐림';
+  return null;
+}
+
+// 단기예보 발표본(최신본 + 02시/23시 보조본)에서 지정 날짜의 startHour~endHour(기본 06~22시) 시간별 슬롯을 추출한다.
+export function hourlyOutlook(
+  items: KmaItem[],
+  ymd: string,
+  fallbackItems: KmaItem[] = [],
+  startHour = 6,
+  endHour = 22,
+): HourlySlot[] {
+  const byHour = new Map<number, { tmp?: string; pop?: string; pty?: string; pcp?: string; sky?: string }>();
+  const put = (list: KmaItem[]): void => {
+    for (const item of list) {
+      if (item.fcstDate !== ymd || !item.fcstTime || item.fcstValue == null) continue;
+      const hour = Number(item.fcstTime.slice(0, 2));
+      if (!Number.isInteger(hour) || hour < startHour || hour > endHour) continue;
+      if (item.category !== 'TMP' && item.category !== 'POP' && item.category !== 'PTY' && item.category !== 'PCP' && item.category !== 'SKY') continue;
+      const entry = byHour.get(hour) ?? {};
+      entry[item.category.toLowerCase() as 'tmp' | 'pop' | 'pty' | 'pcp' | 'sky'] = item.fcstValue.trim();
+      byHour.set(hour, entry);
+    }
+  };
+  put(fallbackItems);
+  put(items);
+  return Array.from(byHour.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([hour, e]) => ({
+      hour,
+      temp: num(e.tmp),
+      pop: num(e.pop),
+      pcp: compactPcp(e.pcp),
+      condition: slotCondition(e.pty, e.sky),
+    }));
+}
+
+const hh = (hour: number): string => `${String(hour).padStart(2, '0')}시`;
+
+// 06~22시 슬롯에서 현장 타설 판단용 핵심 요약(영하 전환 시각, 강수 구간)을 계산한다.
+export function summarizeHourlySlots(slots: ReadonlyArray<HourlySlot>): HourlySummaryBadge[] {
+  if (!slots.length) return [];
+  const badges: HourlySummaryBadge[] = [];
+  const freeze = slots.filter(s => s.temp !== null && s.temp <= 0);
+  if (freeze.length) {
+    const morningFreeze = freeze.filter(s => s.hour <= 12);
+    const lastMorning = morningFreeze[morningFreeze.length - 1];
+    const thaw = lastMorning ? slots.find(s => s.hour > lastMorning.hour && s.temp !== null && s.temp > 0) : undefined;
+    if (thaw && lastMorning) {
+      const range = freeze[0].hour === lastMorning.hour ? hh(freeze[0].hour) : `${String(freeze[0].hour).padStart(2, '0')}~${hh(lastMorning.hour)}`;
+      badges.push({ tone: 'cold', text: `영하 ${range} (${hh(thaw.hour)} 영상 전환)` });
+    } else {
+      const first = freeze[0].hour, last = freeze[freeze.length - 1].hour;
+      badges.push({ tone: 'cold', text: first === last ? `영하 ${hh(first)}` : `영하 ${String(first).padStart(2, '0')}~${hh(last)}` });
+    }
+  }
+  const wet = slots.filter(s => s.condition === '비' || s.condition === '눈' || (s.pop !== null && s.pop >= 60));
+  if (wet.length) {
+    const firstWet = wet[0].hour;
+    const lastWet = wet[wet.length - 1].hour;
+    const range = firstWet === lastWet ? hh(firstWet) : `${String(firstWet).padStart(2, '0')}~${hh(lastWet)}`;
+    const dryMorning = firstWet >= 11 ? ` · 오전 06~${hh(firstWet - 1)} 강수 없음` : '';
+    badges.push({ tone: 'rain', text: `강수 ${range}${dryMorning}` });
+  }
+  if (!badges.length) {
+    badges.push({ tone: 'ok', text: '전 시간 영상 유지 · 강수 예보 없음' });
+  }
+  return badges;
 }
 // data.go.kr gives an already-encoded key and a decoded one; either may be pasted into the environment variable.
 export const serviceKeyParam = (key: string) => /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);

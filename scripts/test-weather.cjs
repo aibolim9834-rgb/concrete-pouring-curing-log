@@ -192,7 +192,10 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       : url.searchParams.get('base_time') === '0200' ? ok([{ category: 'TMN', fcstDate: '20261105', fcstValue: '3' }, { category: 'TMX', fcstDate: '20261105', fcstValue: '13' }, f('POP', '20261105', 15, 99)])
       : url.searchParams.get('base_time') === '1400' ? ok(latest) : { status: 500, text: '' }, now);
     const res = await r.get('nx=60&ny=125');
-    same(res.body, { date: '2026-11-05', temp: 12, observedAt: '14:00', min: 3, max: 13, pop: 60, rain: { hours: '15~17시, 20시', kind: '비', amount: '약 6mm' }, popTomorrow: 80, rainTomorrow: { hours: '06~09시', kind: '비·눈', amount: '1mm 미만' }, condition: '비' });
+    const { hourlyToday, hourlyTomorrow, ...summary } = res.body;
+    same(summary, { date: '2026-11-05', temp: 12, observedAt: '14:00', min: 3, max: 13, pop: 60, rain: { hours: '15~17시, 20시', kind: '비', amount: '약 6mm' }, popTomorrow: 80, rainTomorrow: { hours: '06~09시', kind: '비·눈', amount: '1mm 미만' }, condition: '비' });
+    assert(Array.isArray(hourlyToday) && hourlyToday.some(s => s.hour === 15 && s.pop === 60 && s.pcp === '2mm' && s.condition === '비'));
+    assert(Array.isArray(hourlyTomorrow) && hourlyTomorrow.some(s => s.hour === 6 && s.pop === 80 && s.pcp === '<1mm' && s.condition === '눈'));
     const issues = r.calls.filter(c => c.url.pathname.endsWith('getVilageFcst'));
     same(issues.map(c => c.url.searchParams.get('base_time')), ['0200', '1400']);assert(issues.every(c => c.url.searchParams.get('numOfRows') === '1000'));
     // Before the 05시 issue the 02시 issue serves both parts with one call.
@@ -326,6 +329,35 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
 
     const farRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-12-05' });
     assert.equal(farRes.status, 400);
+  });
+
+  await check('hourlyOutlook merges 02시 fallback with latest issue (06~22시) and summarizeHourlySlots flags thaw and rain', () => {
+    const f = (category, date, hour, value) => ({ category, fcstDate: date, fcstTime: String(hour).padStart(2, '0') + '00', fcstValue: String(value) });
+    const fallback = [
+      f('TMP', '20261204', 5, -3),
+      f('TMP', '20261204', 6, -2), f('POP', '20261204', 6, 10), f('SKY', '20261204', 6, 1), f('PTY', '20261204', 6, 0),
+      f('TMP', '20261204', 7, -1), f('POP', '20261204', 7, 10), f('SKY', '20261204', 7, 1), f('PTY', '20261204', 7, 0),
+      f('TMP', '20261204', 8, 1),  f('POP', '20261204', 8, 20), f('SKY', '20261204', 8, 3), f('PTY', '20261204', 8, 0),
+    ];
+    const latest = [
+      f('TMP', '20261204', 8, 2),
+      f('TMP', '20261204', 13, 9), f('POP', '20261204', 13, 70), f('PTY', '20261204', 13, 1), f('PCP', '20261204', 13, '2.0mm'),
+      f('TMP', '20261204', 14, 8), f('POP', '20261204', 14, 80), f('PTY', '20261204', 14, 1), f('PCP', '20261204', 14, '1mm 미만'),
+      f('TMP', '20261204', 23, 0),
+    ];
+    const slots = weather.hourlyOutlook(latest, '20261204', fallback);
+    same(slots.map(s => s.hour), [6, 7, 8, 13, 14]);
+    assert.equal(slots[2].temp, 2); // latest overrides 02시 fallback for 08시
+    assert.equal(slots[3].pcp, '2mm');
+    assert.equal(slots[4].pcp, '<1mm');
+    const summary = weather.summarizeHourlySlots(slots);
+    same(summary, [
+      { tone: 'cold', text: '영하 06~07시 (08시 영상 전환)' },
+      { tone: 'rain', text: '강수 13~14시 · 오전 06~12시 강수 없음' },
+    ]);
+    same(weather.summarizeHourlySlots([{ hour: 9, temp: 10, pop: 10, pcp: '', condition: '맑음' }]), [
+      { tone: 'ok', text: '전 시간 영상 유지 · 강수 예보 없음' },
+    ]);
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });
