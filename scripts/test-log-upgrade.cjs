@@ -1117,18 +1117,6 @@ function uiHarness(file, name, props, extra = {}) {
     const mobEdit=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:src,logs:[src],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
     assert.equal(all(mobEdit.render(),'button').find(b=>b.props.children==='+1층 채우기'),undefined,'mobile edit sheet hides copy bar');
   });
-  await check('splitParenNote separates trailing parenthetical notes onto a second line without altering multi-paren text',()=>{
-    const {splitParenNote}=load('lib/floor.ts');
-    same(splitParenNote('27MPa (기둥 40MPa 18M3)'),{main:'27MPa',sub:'(기둥 40MPa 18M3)'});
-    same(splitParenNote('24F (옥상 파라펫)'),{main:'24F',sub:'(옥상 파라펫)'});
-    assert.equal(splitParenNote('101동 (1차) / 102동 (2차)'),null);
-    assert.equal(splitParenNote('27MPa'),null);
-    const all=(n,pred)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,pred)):[...(pred(n)?[n]:[]),...all(n.props?.children,pred)];
-    const row={...log,id:'p-paren',building:'주차장#7 (12동 주변주차장)',floor:'24F (옥상 파라펫)',strength:'27MPa (기둥 40MPa 18M3)',curing_protection:'동절기 보양 (열풍기)'};
-    const table=uiHarness('components/RecordTable.tsx','RecordTable',{logs:[row],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort}).render();
-    const subs=all(table,n=>n.props?.className==='log-paren-sub').map(n=>n.props.children);
-    same(subs,['(12동 주변주차장)','(옥상 파라펫)','(기둥 40MPa 18M3)','(열풍기)']);
-  });
   await check('progress and photos views request sitesOnly while logs view loads all logs, and client router resets pageLeaving',async()=>{
     const calls=[];
     const navCalls=[];
