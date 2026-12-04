@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { newLog, filterLogs, localToday, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, periodPresetRange, volumeText } from '@/lib/log-data';
+import { newLog, filterLogs, localToday, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
@@ -333,23 +333,37 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             <ShortDateInput id="logs-from" separator="." label="시작일" value={filters.from} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, from: v }); }} />
             <span className="log-filter-tilde" aria-hidden="true">~</span>
             <ShortDateInput id="logs-to" separator="." label="종료일" value={filters.to} onChange={v => { if (!v || validDate(v)) onFiltersChange({ ...filters, to: v }); }} />
-            <div className="log-period-presets" role="group" aria-label="빠른 기간 선택">
-              {PERIOD_PRESETS.map(({ key, label }) => {
+            {(() => {
+              const matchedPreset = PERIOD_PRESETS.find(({ key }) => {
                 const range = periodPresetRange(key);
-                const active = filters.from === range.from && filters.to === range.to;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`log-period-preset${active ? ' is-active' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => onFiltersChange(active ? { ...filters, from: '', to: '' } : { ...filters, from: range.from, to: range.to })}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+                return filters.from === range.from && filters.to === range.to;
+              })?.key ?? '';
+              const hasCustomRange = !matchedPreset && Boolean(filters.from || filters.to);
+              const selectValue = matchedPreset || (hasCustomRange ? 'custom' : '');
+              return (
+                <select
+                  className={`log-period-preset-select${matchedPreset ? ' is-active' : ''}`}
+                  aria-label="빠른 기간 선택"
+                  value={selectValue}
+                  onChange={e => {
+                    const value = e.target.value;
+                    if (!value) {
+                      onFiltersChange({ ...filters, from: '', to: '' });
+                      return;
+                    }
+                    if (value === 'custom') return;
+                    const range = periodPresetRange(value as PeriodPresetKey);
+                    onFiltersChange({ ...filters, from: range.from, to: range.to });
+                  }}
+                >
+                  <option value="">전체</option>
+                  {PERIOD_PRESETS.map(({ key, label }) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                  {hasCustomRange && <option value="custom" disabled>직접 입력</option>}
+                </select>
+              );
+            })()}
           </div>
           {(['building', 'floor', 'member'] as const).map((key, i) => (
             <label key={key} htmlFor={`logs-${key}`}>

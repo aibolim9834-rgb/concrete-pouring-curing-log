@@ -786,34 +786,16 @@
     background:var(--b-selected); color:var(--b-action-hover)!important; font-weight:700;
   }
 
-  /* 타설일지 기간 필터 원클릭 버튼(오늘·이번 주·이번 달·지난 달) */
-  .concrete-app .log-period-presets {
-    display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;
+  /* 타설일지 빠른 기간 선택 드롭다운(전체·오늘·이번 주·이번 달·지난 달) */
+  .concrete-app .log-period-preset-select {
+    inline-size:88px;
   }
-  .concrete-app .log-period-preset {
-    display:inline-flex; align-items:center; justify-content:center;
-    border:1px solid var(--b-line); border-radius:5px;
-    background:var(--b-surface); color:var(--b-ink);
-    font-size:11.5px; font-weight:500; line-height:18px;
-    min-block-size:28px; min-height:28px; padding:2px 7px;
-    white-space:nowrap; cursor:pointer;
-    transition:background .12s, border-color .12s, color .12s;
-  }
-  .concrete-app .log-period-preset:hover:not(:disabled) {
-    background:var(--b-soft); border-color:#B4BEB7;
-  }
-  .concrete-app .log-period-preset.is-active {
-    background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); font-weight:700;
-  }
-  .concrete-app .log-period-preset:focus-visible {
-    outline:2px solid var(--b-action); outline-offset:1px;
+  .concrete-app .log-period-preset-select.is-active {
+    border-color:var(--b-action); background:var(--b-selected); color:var(--b-action-hover); font-weight:600;
   }
 }
 @media screen and (max-width:760px) {
-  .concrete-app .log-period-presets {
-    grid-column:1 / -1; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px;
-  }
-  .concrete-app .log-period-preset {
-    min-block-size:36px; min-height:36px; padding:4px 4px; font-size:13px; border-radius:6px;
+  .concrete-app .log-period-preset-select {
+    grid-column:1 / -1; inline-size:100%;
   }
 }

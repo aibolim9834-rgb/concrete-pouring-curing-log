@@ -1665,7 +1665,7 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(inputBy('새 일지 최고온도').props.value,'');
     assert.equal(selectBy('새 일지 기상').props.value,'');
   });
-  await check('periodPresetRange computes today, Mon-Sun week, this month, and last month including Jan and leap Feb, and RecordTable toggles them',()=>{
+  await check('periodPresetRange computes today, Mon-Sun week, this month, and last month including Jan and leap Feb, and RecordTable dropdown applies and clears them',()=>{
     same(data.periodPresetRange('today','2026-12-04'),{from:'2026-12-04',to:'2026-12-04'});
     same(data.periodPresetRange('thisWeek','2026-12-04'),{from:'2026-11-30',to:'2026-12-06'});
     same(data.periodPresetRange('thisWeek','2026-12-06'),{from:'2026-11-30',to:'2026-12-06'});
@@ -1681,22 +1681,32 @@ function uiHarness(file, name, props, extra = {}) {
       logs:[log],site,filters:baseFilters,sort:data.defaultLogSort,
       onFiltersChange:next=>updates.push(next),
     });
-    const buttons=all(h.render(),n=>n.type==='button'&&String(n.props?.className||'').includes('log-period-preset'));
-    same(buttons.map(b=>b.props.children),['오늘','이번 주','이번 달','지난 달']);
-    assert(buttons.every(b=>b.props['aria-pressed']===false));
-    buttons[2].props.onClick();
+    const select=all(h.render(),n=>n.type==='select'&&n.props?.['aria-label']==='빠른 기간 선택')[0];
+    assert(select);
+    assert.equal(select.props.value,'');
+    const options=all(select,n=>n.type==='option');
+    same(options.map(o=>o.props.children),['전체','오늘','이번 주','이번 달','지난 달']);
+    select.props.onChange({target:{value:'thisMonth'}});
     const expectedMonth=data.periodPresetRange('thisMonth');
     same(updates[0],{...baseFilters,from:expectedMonth.from,to:expectedMonth.to});
-    // Clicking the already active preset clears from/to while keeping other filters.
+    // Active preset reflects in value/class and selecting 전체 clears from/to while keeping other filters.
     const hActive=uiHarness('components/RecordTable.tsx','RecordTable',{
       logs:[log],site,filters:updates[0],sort:data.defaultLogSort,
       onFiltersChange:next=>updates.push(next),
     });
-    const activeButtons=all(hActive.render(),n=>n.type==='button'&&String(n.props?.className||'').includes('log-period-preset'));
-    assert.equal(activeButtons[2].props['aria-pressed'],true);
-    assert(String(activeButtons[2].props.className).includes('is-active'));
-    activeButtons[2].props.onClick();
+    const activeSelect=all(hActive.render(),n=>n.type==='select'&&n.props?.['aria-label']==='빠른 기간 선택')[0];
+    assert.equal(activeSelect.props.value,'thisMonth');
+    assert(String(activeSelect.props.className).includes('is-active'));
+    activeSelect.props.onChange({target:{value:''}});
     same(updates[1],{...baseFilters,from:'',to:''});
+    // Custom typed date range shows 직접 입력 without pretending to be 전체.
+    const hCustom=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[log],site,filters:{...baseFilters,from:'2026-11-05',to:'2026-11-12'},sort:data.defaultLogSort,
+      onFiltersChange:next=>updates.push(next),
+    });
+    const customSelect=all(hCustom.render(),n=>n.type==='select'&&n.props?.['aria-label']==='빠른 기간 선택')[0];
+    assert.equal(customSelect.props.value,'custom');
+    assert(all(customSelect,n=>n.type==='option'&&n.props.value==='custom')[0]);
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
