@@ -160,7 +160,8 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       ? ok([{ category: 'T1H', obsrValue: '12.3' }])
       : ok([{ category: 'TMN', fcstDate: '20261105', fcstValue: '3' }, { category: 'TMX', fcstDate: '20261105', fcstValue: '13' }]), now);
     const res = await r.get('nx=60&ny=125');
-    assert.equal(res.status, 200); assert.equal(res.headers['Cache-Control'], 'no-store');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['Cache-Control'], 'public, max-age=60, s-maxage=900, stale-while-revalidate=1800');
     same(res.body, { date: '2026-11-05', temp: 12.3, observedAt: '14:00', min: 3, max: 13, pop: null, rain: null, popTomorrow: null, rainTomorrow: null, condition: null });
     const [nowcast, forecast] = [r.calls.find(c => c.url.pathname.endsWith('getUltraSrtNcst')), r.calls.find(c => c.url.pathname.endsWith('getVilageFcst'))];
     assert.equal(nowcast.url.searchParams.get('base_time'), '1400'); assert.equal(forecast.url.searchParams.get('base_time'), '0200');
@@ -175,7 +176,9 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
       ? (url.searchParams.get('base_time') === '1400' ? { text: JSON.stringify({ response: { header: { resultCode: '03' } } }) } : ok([{ category: 'T1H', obsrValue: '11' }]))
       : { status: 500, text: '' }, now);
     let res = await r.get('nx=60&ny=125');
-    assert.equal(res.status, 200); same(res.body, { date: '2026-11-05', temp: 11, observedAt: '13:00', min: null, max: null, pop: null, rain: null, popTomorrow: null, rainTomorrow: null, condition: null });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+    same(res.body, { date: '2026-11-05', temp: 11, observedAt: '13:00', min: null, max: null, pop: null, rain: null, popTomorrow: null, rainTomorrow: null, condition: null });
     r = route('k', () => ({ text: '<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>' }), now);
     res = await r.get('nx=60&ny=125');
     assert.equal(res.status, 502); assert.match(res.body.error, /키가 아직 등록되지 않았거나/);
@@ -462,6 +465,39 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     const errRes = await makeRoute('secret-kakao-key', () => ({ status: 401, body: {} })).GET({ url: `https://app.test/api/address-area?q=${encodeURIComponent('경기도 의왕시 삼동')}` });
     assert.equal(errRes.status, 502);
     assert(!JSON.stringify(errRes.body).includes('secret-kakao-key'));
+  });
+
+  await check('browser weather and warning caches serve same-day fresh entries immediately, reject yesterday or expired ones, and cap stored grids', () => {
+    const store = new Map();
+    const fakeWindow = {
+      localStorage: {
+        getItem: k => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+      },
+    };
+    const hookMod = load('lib/use-site-weather.ts', {
+      react: { useState: v => [typeof v === 'function' ? v() : v, () => {}], useEffect() {} },
+      './kma-asos': asos,
+    }, { window: fakeWindow });
+    const t0 = new Date(2026, 11, 7, 8, 15, 0).getTime();
+    const todayW = { date: '2026-12-07', temp: 4.5, observedAt: '08:00', min: 1, max: 9, pop: 10, rain: null, popTomorrow: 20, rainTomorrow: null, condition: '맑음' };
+    hookMod.writeCachedWeather('102,94', todayW, t0);
+    // Fresh same-day entry is returned immediately.
+    same(hookMod.readCachedWeather('102,94', t0 + 10 * 60 * 1000)?.value, todayW);
+    // Expired (>60 min) or next-day entry is ignored so stale/yesterday weather is never shown.
+    assert.equal(hookMod.readCachedWeather('102,94', t0 + 61 * 60 * 1000), null);
+    assert.equal(hookMod.readCachedWeather('102,94', new Date(2026, 11, 8, 8, 15, 0).getTime()), null);
+    // Warnings cache respects 20 min max age.
+    const warn = { issuedAt: '08:00', warnings: [], previews: [] };
+    hookMod.writeCachedWarnings('4711125000', warn, t0);
+    same(hookMod.readCachedWarnings('4711125000', t0 + 5 * 60 * 1000)?.value, warn);
+    assert.equal(hookMod.readCachedWarnings('4711125000', t0 + 21 * 60 * 1000), null);
+    // Storage keeps at most 20 most recent grids.
+    for (let i = 1; i <= 25; i++) hookMod.writeCachedWeather(`${i},100`, todayW, t0 + i * 1000);
+    const persisted = JSON.parse(store.get('cp_weather_cache_v1'));
+    assert.equal(Object.keys(persisted).length, 20);
+    assert('25,100' in persisted);
+    assert(!('1,100' in persisted));
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

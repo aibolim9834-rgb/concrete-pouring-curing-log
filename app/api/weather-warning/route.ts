@@ -10,7 +10,8 @@ const URL_STATUS = 'https://apis.data.go.kr/1360000/WthrWrnInfoService/getPwnSta
 const CACHE_SECONDS = 600;
 const rows = regions.rows as KmaRegion[], zones = warningZones.rows as WarningZone[];
 
-const reply = (body: object, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const WARNING_CDN_CACHE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=600';
+const reply = (body: object, status = 200, cacheControl = 'no-store') => Response.json(body, { status, headers: { 'Cache-Control': cacheControl } });
 
 export async function GET(request: Request) {
   const code = new URL(request.url).searchParams.get('code') ?? '';
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       warnings: status?.t6 ? warningsFor(status.t6, site, zones) : [],
       previews: status?.t7 ? previewsFor(status.t7, site, zones) : [],
     };
-    return reply(body);
+    return reply(body, 200, WARNING_CDN_CACHE);
   } catch (e) {
     return reply({ error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : '기상특보를 받아오지 못했습니다.' }, 502);
   }

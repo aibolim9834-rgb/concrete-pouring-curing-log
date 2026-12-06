@@ -12,7 +12,8 @@ async function kma(operation: string, key: string, params: Record<string, string
   return readKmaBody(await response.text());
 }
 
-const reply = (body: object, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const WEATHER_CDN_CACHE = 'public, max-age=60, s-maxage=900, stale-while-revalidate=1800';
+const reply = (body: object, status = 200, cacheControl = 'no-store') => Response.json(body, { status, headers: { 'Cache-Control': cacheControl } });
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams, nx = Number(params.get('nx')), ny = Number(params.get('ny'));
@@ -61,7 +62,8 @@ export async function GET(request: Request) {
       ...(hourlyToday.length ? { hourlyToday } : {}),
       ...(hourlyTomorrow.length ? { hourlyTomorrow } : {}),
     };
-    return reply(weather);
+    const allFulfilled = nowcast.status === 'fulfilled' && forecast.status === 'fulfilled' && outlook.status === 'fulfilled';
+    return reply(weather, 200, allFulfilled ? WEATHER_CDN_CACHE : 'no-store');
   } catch (e) {
     return reply({ error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : '기상청에서 값을 받아오지 못했습니다.' }, 502);
   }

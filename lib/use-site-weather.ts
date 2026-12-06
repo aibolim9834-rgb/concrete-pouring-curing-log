@@ -19,30 +19,128 @@ export interface WeatherWarningsState {
 }
 
 const WEATHER_REFRESH_MS = 30 * 60 * 1000;
+const WEATHER_FRESH_MS = 15 * 60 * 1000;
+const WEATHER_MAX_AGE_MS = 60 * 60 * 1000;
 const WARNING_REFRESH_MS = 10 * 60 * 1000;
+const WARNING_MAX_AGE_MS = 20 * 60 * 1000;
+const WEATHER_STORAGE_KEY = 'cp_weather_cache_v1';
+const WARNING_STORAGE_KEY = 'cp_warning_cache_v1';
+const MAX_CACHE_ENTRIES = 20;
 
-// 현장 기상 위치의 오늘 날씨를 30분 주기로 조회한다. 실패 시 이전 값을 유지하고 오류 문구를 남긴다.
+interface CachedEntry<T> {
+  value: T;
+  at: number;
+}
+
+const weatherMemCache = new Map<string, CachedEntry<TodayWeather>>();
+const warningMemCache = new Map<string, CachedEntry<SiteWarnings>>();
+
+function todayLocalYmd(now = Date.now()): string {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function readStorageMap<T>(storageKey: string): Record<string, CachedEntry<T>> {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, CachedEntry<T>>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStorageEntry<T>(storageKey: string, key: string, entry: CachedEntry<T>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const map = readStorageMap<T>(storageKey);
+    map[key] = entry;
+    const trimmed = Object.entries(map)
+      .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
+      .slice(0, MAX_CACHE_ENTRIES);
+    window.localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(trimmed)));
+  } catch {
+    // 브라우저 저장 공간 제한·시크릿 모드에서는 메모리 캐시만 사용한다.
+  }
+}
+
+export function readCachedWeather(grid: string, now = Date.now()): CachedEntry<TodayWeather> | null {
+  if (!grid) return null;
+  const today = todayLocalYmd(now);
+  const fromMem = weatherMemCache.get(grid);
+  if (fromMem && fromMem.value.date === today && now - fromMem.at <= WEATHER_MAX_AGE_MS) return fromMem;
+  const fromStore = readStorageMap<TodayWeather>(WEATHER_STORAGE_KEY)[grid];
+  if (fromStore && fromStore.value && fromStore.value.date === today && typeof fromStore.at === 'number' && now - fromStore.at <= WEATHER_MAX_AGE_MS) {
+    weatherMemCache.set(grid, fromStore);
+    return fromStore;
+  }
+  return null;
+}
+
+export function writeCachedWeather(grid: string, weather: TodayWeather, at = Date.now()): void {
+  if (!grid) return;
+  const entry: CachedEntry<TodayWeather> = { value: weather, at };
+  weatherMemCache.set(grid, entry);
+  writeStorageEntry(WEATHER_STORAGE_KEY, grid, entry);
+}
+
+export function readCachedWarnings(code: string, now = Date.now()): CachedEntry<SiteWarnings> | null {
+  if (!code) return null;
+  const fromMem = warningMemCache.get(code);
+  if (fromMem && now - fromMem.at <= WARNING_MAX_AGE_MS) return fromMem;
+  const fromStore = readStorageMap<SiteWarnings>(WARNING_STORAGE_KEY)[code];
+  if (fromStore && fromStore.value && typeof fromStore.at === 'number' && now - fromStore.at <= WARNING_MAX_AGE_MS) {
+    warningMemCache.set(code, fromStore);
+    return fromStore;
+  }
+  return null;
+}
+
+export function writeCachedWarnings(code: string, data: SiteWarnings, at = Date.now()): void {
+  if (!code) return;
+  const entry: CachedEntry<SiteWarnings> = { value: data, at };
+  warningMemCache.set(code, entry);
+  writeStorageEntry(WARNING_STORAGE_KEY, code, entry);
+}
+
+// 현장 기상 위치의 오늘 날씨를 30분 주기로 조회한다. 캐시가 있으면 즉시 표시하고 필요 시 뒤에서 갱신한다.
 export function useTodayWeather(nx?: number, ny?: number): TodayWeatherState {
-  const [state, setState] = useState<TodayWeatherState>({ grid: '', weather: null, at: 0, error: '' });
   const grid = nx && ny ? `${nx},${ny}` : '';
+  const cached = grid ? readCachedWeather(grid) : null;
+  const [state, setState] = useState<TodayWeatherState>(() => (
+    cached ? { grid, weather: cached.value, at: cached.at, error: '' } : { grid: '', weather: null, at: 0, error: '' }
+  ));
 
   useEffect(() => {
     if (!grid) return;
     let alive = true;
-    let last = 0;
+    const initial = readCachedWeather(grid);
+    let last = initial?.at ?? 0;
+    if (initial) {
+      setState({ grid, weather: initial.value, at: initial.at, error: '' });
+    }
     const load = async (): Promise<void> => {
       last = Date.now();
       try {
         const response = await fetch(`/api/weather?nx=${nx}&ny=${ny}`);
         const body = await response.json().catch(() => ({ error: '오늘 날씨를 불러오지 못했습니다.' }));
         if (!response.ok) throw new Error(body.error || '오늘 날씨를 불러오지 못했습니다.');
-        if (alive) setState({ grid, weather: body as TodayWeather, at: Date.now(), error: '' });
+        const fetchedAt = Date.now();
+        writeCachedWeather(grid, body as TodayWeather, fetchedAt);
+        if (alive) setState({ grid, weather: body as TodayWeather, at: fetchedAt, error: '' });
       } catch (e) {
         const error = e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '오늘 날씨를 불러오지 못했습니다. 연결을 확인해주세요.';
         if (alive) setState(prev => (prev.grid === grid ? { ...prev, error } : { grid, weather: null, at: 0, error }));
       }
     };
-    void load();
+    // 15분 이내 신선한 캐시가 있으면 즉시 표시하고 불필요한 재요청은 생략한다.
+    if (!initial || Date.now() - initial.at >= WEATHER_FRESH_MS) {
+      void load();
+    }
     const timer = setInterval(() => void load(), WEATHER_REFRESH_MS);
     const onVisible = (): void => {
       if (document.visibilityState === 'visible' && Date.now() - last >= WEATHER_REFRESH_MS) void load();
@@ -55,30 +153,42 @@ export function useTodayWeather(nx?: number, ny?: number): TodayWeatherState {
     };
   }, [grid, nx, ny]);
 
-  return state.grid === grid ? state : { grid, weather: null, at: 0, error: '' };
+  if (state.grid === grid) return state;
+  if (cached) return { grid, weather: cached.value, at: cached.at, error: '' };
+  return { grid, weather: null, at: 0, error: '' };
 }
 
-// 현장 특보구역의 기상특보를 10분 주기로 조회한다. 실패 시 이전 특보를 유지한다.
+// 현장 특보구역의 기상특보를 10분 주기로 조회한다. 캐시가 있으면 즉시 표시하고 실패 시 이전 특보를 유지한다.
 export function useWeatherWarnings(code?: string): WeatherWarningsState {
-  const [state, setState] = useState<WeatherWarningsState>({ code: '', data: null, error: '' });
+  const cached = code ? readCachedWarnings(code) : null;
+  const [state, setState] = useState<WeatherWarningsState>(() => (
+    cached && code ? { code, data: cached.value, error: '' } : { code: '', data: null, error: '' }
+  ));
 
   useEffect(() => {
     if (!code) return;
     let alive = true;
-    let last = 0;
+    const initial = readCachedWarnings(code);
+    let last = initial?.at ?? 0;
+    if (initial) {
+      setState({ code, data: initial.value, error: '' });
+    }
     const load = async (): Promise<void> => {
       last = Date.now();
       try {
         const response = await fetch(`/api/weather-warning?code=${code}`);
         const body = await response.json().catch(() => ({ error: '기상특보를 불러오지 못했습니다.' }));
         if (!response.ok) throw new Error(body.error || '기상특보를 불러오지 못했습니다.');
+        writeCachedWarnings(code, body as SiteWarnings, Date.now());
         if (alive) setState({ code, data: body as SiteWarnings, error: '' });
       } catch (e) {
         const error = e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '기상특보를 불러오지 못했습니다.';
         if (alive) setState(prev => (prev.code === code ? { ...prev, error } : { code, data: null, error }));
       }
     };
-    void load();
+    if (!initial || Date.now() - initial.at >= WARNING_REFRESH_MS) {
+      void load();
+    }
     const timer = setInterval(() => void load(), WARNING_REFRESH_MS);
     const onVisible = (): void => {
       if (document.visibilityState === 'visible' && Date.now() - last >= WARNING_REFRESH_MS) void load();
@@ -91,7 +201,9 @@ export function useWeatherWarnings(code?: string): WeatherWarningsState {
     };
   }, [code]);
 
-  return state.code === code ? state : { code: code ?? '', data: null, error: '' };
+  if (state.code === code) return state;
+  if (cached && code) return { code, data: cached.value, error: '' };
+  return { code: code ?? '', data: null, error: '' };
 }
 
 const dayWeatherCache = new Map<string, DayWeather>();
