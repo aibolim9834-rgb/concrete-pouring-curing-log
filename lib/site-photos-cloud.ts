@@ -16,14 +16,59 @@ export function photoPurgeLabel(deletedAt:number){const d=photoPurgeTime(deleted
 // 저장 공간: every site's photos share the one site-photos bucket, and the Neon Free plan allows 5GB of object storage.
 // Change both values if the plan changes.
 const PHOTO_STORAGE_LIMIT=5*1024**3, PHOTO_STORAGE_LIMIT_LABEL='5GB';
+const USAGE_CACHE_KEY='cp_photo_usage_cache_v1';
+const USAGE_CACHE_TTL_MS=5*60*1000;
 export type StorageUsage={bytes:number;files:number};
+let usageMemCache:{value:StorageUsage;at:number}|null=null;
+let usageInFlight:Promise<StorageUsage|null>|null=null;
+function readCachedUsage(now=Date.now()):StorageUsage|null{
+ if(usageMemCache && now-usageMemCache.at<=USAGE_CACHE_TTL_MS)return usageMemCache.value;
+ if(typeof window==='undefined'||!window.localStorage)return null;
+ try{
+  const raw=window.localStorage.getItem(USAGE_CACHE_KEY);
+  if(!raw)return null;
+  const parsed=JSON.parse(raw) as {value?:StorageUsage;at?:number};
+  if(parsed?.value && typeof parsed.value.bytes==='number' && typeof parsed.value.files==='number' && typeof parsed.at==='number' && now-parsed.at<=USAGE_CACHE_TTL_MS){
+   usageMemCache={value:parsed.value,at:parsed.at};
+   return parsed.value;
+  }
+ }catch{
+  // 저장소 읽기 실패 시 서버에서 직접 조회한다.
+ }
+ return null;
+}
+function writeCachedUsage(value:StorageUsage,at=Date.now()):void{
+ usageMemCache={value,at};
+ if(typeof window==='undefined'||!window.localStorage)return;
+ try{window.localStorage.setItem(USAGE_CACHE_KEY,JSON.stringify({value,at}));}
+ catch{
+  // 시크릿 모드·저장 공간 제한 시 메모리 캐시만 유지한다.
+ }
+}
+/** 사진 업로드·삭제 후 다음 조회에서 최신 버킷 용량을 다시 계산하도록 캐시를 비웁니다. */
+export function invalidatePhotoStorageUsageCache():void{
+ usageMemCache=null;
+ if(typeof window==='undefined'||!window.localStorage)return;
+ try{window.localStorage.removeItem(USAGE_CACHE_KEY);}catch{/* 무시 */}
+}
 // Bucket total from the photo_storage_usage() DB function; null when photos stay in this browser.
-export async function photoStorageUsage():Promise<StorageUsage|null>{
+export async function photoStorageUsage(force=false):Promise<StorageUsage|null>{
  if(!cloudStorageEnabled())return null;
- const {data,error}=await timed(signal=>supabase.rpc('photo_storage_usage').abortSignal(signal),READ_TIMEOUT_MESSAGE);
- if(error)throw Error('저장 공간을 불러오지 못했습니다. '+error.message);
- const row=(Array.isArray(data)?data[0]:data) as {bytes?:number|string;files?:number|string}|null;
- return {bytes:Number(row?.bytes??0),files:Number(row?.files??0)};
+ if(!force){
+  const cached=readCachedUsage();
+  if(cached)return cached;
+  if(usageInFlight)return usageInFlight;
+ }
+ const run=(async():Promise<StorageUsage|null>=>{
+  const {data,error}=await timed(signal=>supabase.rpc('photo_storage_usage').abortSignal(signal),READ_TIMEOUT_MESSAGE);
+  if(error)throw Error('저장 공간을 불러오지 못했습니다. '+error.message);
+  const row=(Array.isArray(data)?data[0]:data) as {bytes?:number|string;files?:number|string}|null;
+  const result:StorageUsage={bytes:Number(row?.bytes??0),files:Number(row?.files??0)};
+  writeCachedUsage(result);
+  return result;
+ })();
+ usageInFlight=run;
+ try{return await run;}finally{if(usageInFlight===run)usageInFlight=null;}
 }
 // "저장 공간 103MB / 1GB", the share used, and when to warn (80%) or alarm (95%).
 export function storageUsageLabel(bytes:number,limit=PHOTO_STORAGE_LIMIT,limitLabel=PHOTO_STORAGE_LIMIT_LABEL){
@@ -39,6 +84,14 @@ type PhotoRow = {id:string;site_id:string;metadata:SitePhoto;original_path:strin
 const rows = new Map<string,PhotoRow>();
 const migrating = new Map<string,Promise<void>>();
 async function serverRows(site:string):Promise<PhotoRow[]> {
+ const loadAll=supabase.loadSitePhotos;
+ if(typeof loadAll==='function'){
+  const {data,error}=await timed(signal=>loadAll(site,signal),READ_TIMEOUT_MESSAGE);
+  if(error||!data)throw Error('사진 정보를 서버에서 불러오지 못했습니다. '+(error?.message||''));
+  const result:PhotoRow[]=[],ids=new Set<string>();
+  for(const row of data){if(typeof row.id!=='string'||ids.has(row.id))throw Error('조회 중 서버 사진이 변경되었습니다. 새로고침해주세요.');ids.add(row.id);result.push(row);}
+  result.forEach(row=>rows.set(row.id,row));return result;
+ }
  const result:PhotoRow[]=[],ids=new Set<string>();
  for(let start=0;;){
   const {data,error}=await timed(signal=>supabase.from('site_photos').select('*').eq('site_id',site).order('id').abortSignal(signal).range(start,start+499),READ_TIMEOUT_MESSAGE);
@@ -89,22 +142,38 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
  const {error}=await timed(signal=>supabase.from('site_photos').insert(row).abortSignal(signal),WRITE_TIMEOUT_MESSAGE);
  if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
  rows.set(photo.id,row);
+ invalidatePhotoStorageUsageCache();
 }
-async function migrate(site:string){
- const source=await local.listPhotos(site),server=await serverRows(site),byId=new Map(server.map(r=>[r.id,r]));
+async function migrate(site:string):Promise<PhotoRow[]|null>{
+ const source=await local.listPhotos(site);
+ // 로컬 브라우저에 이전할 사진이 없으면 불필요한 서버 선조회 없이 즉시 종료한다.
+ if(!source.length)return null;
+ const server=await serverRows(site),byId=new Map(server.map(r=>[r.id,r]));
+ let uploaded=false;
  for(const photo of source){
   const key=`cp_photo_cloud_import:${photo.id}`,signature=canonical(photo),marker=localStorage.getItem(key),existing=byId.get(photo.id);
   if(marker && marker!==signature)throw Error('서버 이전 후 브라우저 사진 정보가 변경되었습니다. 양쪽 자료를 보존했습니다.');
   if(marker && existing)continue;
   await cloudSave(photo,await local.photoBlob(photo,true),await local.photoBlob(photo));
   localStorage.setItem(key,signature);
+  uploaded=true;
  }
+ return uploaded?null:server;
 }
 export async function listPhotos(site:string){
  if(!cloudStorageEnabled())return local.listPhotos(site);
  let pending=migrating.get(site);
- if(!pending){pending=migrate(site);migrating.set(site,pending);pending.catch(()=>migrating.delete(site));}
- await pending;return (await serverRows(site)).map(r=>r.metadata);
+ let prefetched:PhotoRow[]|null=null;
+ if(!pending){
+  const run=migrate(site);
+  pending=run.then(()=>undefined);
+  migrating.set(site,pending);
+  pending.catch(()=>migrating.delete(site));
+  prefetched=await run;
+ }else{
+  await pending;
+ }
+ return (prefetched??await serverRows(site)).map(r=>r.metadata);
 }
 export async function savePhoto(photo:SitePhoto,original:Blob,thumbnail:Blob){
  if(!cloudStorageEnabled())return local.savePhoto(photo,original,thumbnail);
@@ -165,7 +234,9 @@ async function changePhotos(photos:SitePhoto[],transform:(photo:SitePhoto)=>Site
 export async function markPhotosDeleted(photos:SitePhoto[],deleted:boolean){
  if(!cloudStorageEnabled())return local.markPhotosDeleted(photos,deleted);
  const deletedAt=Date.now(),deletionBatchId=crypto.randomUUID();
- return changePhotos(photos,p=>{if(deleted?!!p.deletedAt:!p.deletedAt)throw Error('삭제 상태가 바뀌었습니다. 새로고침해주세요.');const next={...p};if(deleted){next.deletedAt=deletedAt;next.deletionBatchId=deletionBatchId;}else{delete next.deletedAt;delete next.deletionBatchId;}return next;});
+ const result=await changePhotos(photos,p=>{if(deleted?!!p.deletedAt:!p.deletedAt)throw Error('삭제 상태가 바뀌었습니다. 새로고침해주세요.');const next={...p};if(deleted){next.deletedAt=deletedAt;next.deletionBatchId=deletionBatchId;}else{delete next.deletedAt;delete next.deletionBatchId;}return next;});
+ invalidatePhotoStorageUsageCache();
+ return result;
 }
 export async function updatePhotoLocations(photos:SitePhoto[],building:string,floor:string,detail?:string){
  if(!cloudStorageEnabled())return local.updatePhotoLocations(photos,building,floor,detail);

@@ -23,9 +23,13 @@ const WEATHER_FRESH_MS = 15 * 60 * 1000;
 const WEATHER_MAX_AGE_MS = 60 * 60 * 1000;
 const WARNING_REFRESH_MS = 10 * 60 * 1000;
 const WARNING_MAX_AGE_MS = 20 * 60 * 1000;
+const PAST_DAY_WEATHER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const FORECAST_DAY_WEATHER_MAX_AGE_MS = 60 * 60 * 1000;
 const WEATHER_STORAGE_KEY = 'cp_weather_cache_v1';
 const WARNING_STORAGE_KEY = 'cp_warning_cache_v1';
+const DAY_WEATHER_STORAGE_KEY = 'cp_day_weather_cache_v1';
 const MAX_CACHE_ENTRIES = 20;
+const MAX_DAY_CACHE_ENTRIES = 60;
 
 interface CachedEntry<T> {
   value: T;
@@ -54,14 +58,19 @@ function readStorageMap<T>(storageKey: string): Record<string, CachedEntry<T>> {
   }
 }
 
-function writeStorageEntry<T>(storageKey: string, key: string, entry: CachedEntry<T>): void {
+function writeStorageEntry<T>(
+  storageKey: string,
+  key: string,
+  entry: CachedEntry<T>,
+  maxEntries = MAX_CACHE_ENTRIES,
+): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     const map = readStorageMap<T>(storageKey);
     map[key] = entry;
     const trimmed = Object.entries(map)
       .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
-      .slice(0, MAX_CACHE_ENTRIES);
+      .slice(0, maxEntries);
     window.localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(trimmed)));
   } catch {
     // 브라우저 저장 공간 제한·시크릿 모드에서는 메모리 캐시만 사용한다.
@@ -206,9 +215,34 @@ export function useWeatherWarnings(code?: string): WeatherWarningsState {
   return { code: code ?? '', data: null, error: '' };
 }
 
-const dayWeatherCache = new Map<string, DayWeather>();
+const dayWeatherCache = new Map<string, CachedEntry<DayWeather>>();
 
-// 선택한 날짜의 날씨(과거 ASOS 실측 또는 오늘~모레 단기예보)를 조회하고 브라우저 세션 동안 캐시한다.
+function isFreshDayWeather(entry: CachedEntry<DayWeather> | undefined, now: number): entry is CachedEntry<DayWeather> {
+  if (!entry || !entry.value || typeof entry.at !== 'number') return false;
+  const maxAge = entry.value.source === 'asos' ? PAST_DAY_WEATHER_MAX_AGE_MS : FORECAST_DAY_WEATHER_MAX_AGE_MS;
+  return now - entry.at <= maxAge;
+}
+
+export function readCachedDayWeather(cacheKey: string, now = Date.now()): DayWeather | null {
+  if (!cacheKey) return null;
+  const fromMem = dayWeatherCache.get(cacheKey);
+  if (isFreshDayWeather(fromMem, now)) return fromMem.value;
+  const fromStore = readStorageMap<DayWeather>(DAY_WEATHER_STORAGE_KEY)[cacheKey];
+  if (isFreshDayWeather(fromStore, now)) {
+    dayWeatherCache.set(cacheKey, fromStore);
+    return fromStore.value;
+  }
+  return null;
+}
+
+export function writeCachedDayWeather(cacheKey: string, data: DayWeather, at = Date.now()): void {
+  if (!cacheKey) return;
+  const entry: CachedEntry<DayWeather> = { value: data, at };
+  dayWeatherCache.set(cacheKey, entry);
+  writeStorageEntry(DAY_WEATHER_STORAGE_KEY, cacheKey, entry, MAX_DAY_CACHE_ENTRIES);
+}
+
+// 선택한 날짜의 날씨(과거 ASOS 실측 또는 오늘~모레 단기예보)를 조회하고 브라우저에 캐시한다.
 export async function fetchSiteDayWeather(
   nx: number,
   ny: number,
@@ -219,14 +253,14 @@ export async function fetchSiteDayWeather(
     return { date, min: todayWeather.min, max: todayWeather.max, condition: todayWeather.condition, source: 'forecast', station: '' };
   }
   const cacheKey = `${nx},${ny}:${date}`;
-  const cached = dayWeatherCache.get(cacheKey);
+  const cached = readCachedDayWeather(cacheKey);
   if (cached) return cached;
   try {
     const response = await fetch(`/api/weather-day?nx=${nx}&ny=${ny}&date=${encodeURIComponent(date)}`);
     const body = await response.json().catch(() => ({ error: '해당 날짜 날씨를 불러오지 못했습니다.' }));
     if (!response.ok) throw new Error(body.error || '해당 날짜 날씨를 불러오지 못했습니다.');
     const result = body as DayWeather;
-    dayWeatherCache.set(cacheKey, result);
+    writeCachedDayWeather(cacheKey, result);
     return result;
   } catch (e) {
     throw new Error(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '해당 날짜 날씨를 불러오지 못했습니다. 연결을 확인해주세요.');
@@ -251,11 +285,14 @@ export function useSelectedDateWeather(
   const offset = nx && ny ? dayOffsetFrom(date, todayRef) : null;
   const shouldFetch = Boolean(nx && ny && offset !== null && offset !== 0 && offset <= 2);
   const targetKey = shouldFetch ? `${nx},${ny}:${date}` : '';
-  const [state, setState] = useState<SelectedDateWeatherState>({ key: '', data: null, loading: false, error: '' });
+  const initialCached = targetKey ? readCachedDayWeather(targetKey) : null;
+  const [state, setState] = useState<SelectedDateWeatherState>(() => (
+    initialCached ? { key: targetKey, data: initialCached, loading: false, error: '' } : { key: '', data: null, loading: false, error: '' }
+  ));
 
   useEffect(() => {
     if (!shouldFetch || !nx || !ny) return;
-    const cached = dayWeatherCache.get(targetKey);
+    const cached = readCachedDayWeather(targetKey);
     if (cached) {
       setState({ key: targetKey, data: cached, loading: false, error: '' });
       return;
@@ -275,7 +312,7 @@ export function useSelectedDateWeather(
   }, [shouldFetch, targetKey, nx, ny, date, todayWeather]);
 
   if (!shouldFetch) return { key: '', data: null, loading: false, error: '' };
-  const cached = dayWeatherCache.get(targetKey);
+  const cached = readCachedDayWeather(targetKey);
   if (cached) return { key: targetKey, data: cached, loading: false, error: '' };
   return state.key === targetKey ? state : { key: targetKey, data: null, loading: true, error: '' };
 }

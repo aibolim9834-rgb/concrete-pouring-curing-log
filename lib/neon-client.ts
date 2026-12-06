@@ -244,6 +244,19 @@ export async function fetchCombinedLogData(
   return callApi<{ sites: Site[]; logs: PouringLog[] }>(url, { method: 'GET' }, signal);
 }
 
+/** 현장 사진 전체 목록(/api/db/photos?siteId=...)을 페이지 분할 없이 1회 요청으로 조회합니다. */
+export async function fetchSitePhotos(
+  localOnly: boolean,
+  siteId: string,
+  signal?: AbortSignal,
+): Promise<DbResult<SitePhotoDbRow[]>> {
+  if (localOnly) {
+    return Promise.reject(new Error('로컬 전용 실행에서는 서버 DB 요청을 보내지 않습니다.'));
+  }
+  const qs = new URLSearchParams({ siteId });
+  return callApi<SitePhotoDbRow[]>(`/api/db/photos?${qs.toString()}`, { method: 'GET' }, signal);
+}
+
 /** Neon DB/Storage RPC(update_site_photo_metadata, photo_storage_usage)를 API 경로로 실행합니다. */
 export function createNeonRpc(name: string, args: Record<string, unknown> | undefined, localOnly: boolean) {
   let signal: AbortSignal | undefined;

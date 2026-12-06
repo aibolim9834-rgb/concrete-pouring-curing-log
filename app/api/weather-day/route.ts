@@ -5,8 +5,12 @@ const FORECAST_BASE = 'https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0
 const ASOS_BASE = 'https://apis.data.go.kr/1360000/AsosDalyInfoService/getWthrDataList';
 const FORECAST_CACHE_SECONDS = 1800;
 const HISTORY_CACHE_SECONDS = 86400;
+// 과거 확정 실측(ASOS)은 변하지 않으므로 서울 CDN에 24시간, 단기예보(오늘~모레)는 15분 캐시한다.
+const PAST_WEATHER_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
+const FORECAST_WEATHER_CACHE_CONTROL = 'public, max-age=60, s-maxage=900, stale-while-revalidate=1800';
 
-const reply = (body: object, status = 200): Response => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const reply = (body: object, status = 200, cacheControl = 'no-store'): Response =>
+  Response.json(body, { status, headers: { 'Cache-Control': cacheControl } });
 
 async function fetchKma<T>(url: string, revalidate: number): Promise<T[]> {
   const response = await fetch(url, { next: { revalidate }, signal: AbortSignal.timeout(8000) });
@@ -83,7 +87,7 @@ export async function GET(request: Request): Promise<Response> {
     if (!result) {
       return reply({ error: diff === -1 ? '어제 기상청 일자료가 아직 올라오지 않았습니다. 잠시 뒤 다시 시도하거나 직접 입력해주세요.' : '해당 날짜의 기상청 자료가 없습니다.' }, 404);
     }
-    return reply(result);
+    return reply(result, 200, diff < 0 ? PAST_WEATHER_CACHE_CONTROL : FORECAST_WEATHER_CACHE_CONTROL);
   } catch (e) {
     return reply({ error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : '기상청에서 값을 받아오지 못했습니다.' }, 502);
   }

@@ -323,15 +323,18 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     });
     const pastRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-11-15' });
     assert.equal(pastRes.status, 200);
+    assert.match(pastRes.headers['Cache-Control'], /s-maxage=86400/);
     same(pastRes.body, { date: '2026-11-15', min: 8.8, max: 17.1, condition: '맑음', source: 'asos', station: '서울' });
     assert.equal(calls[0].init.next.revalidate, 86400);
 
     const tomorrowRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-12-03' });
     assert.equal(tomorrowRes.status, 200);
+    assert.match(tomorrowRes.headers['Cache-Control'], /s-maxage=900/);
     same(tomorrowRes.body, { date: '2026-12-03', min: -1, max: 7, condition: '흐림', source: 'forecast', station: '' });
 
     const farRes = await dayMod.GET({ url: 'https://app.test/api/weather-day?nx=59&ny=125&date=2026-12-05' });
     assert.equal(farRes.status, 400);
+    assert.equal(farRes.headers['Cache-Control'], 'no-store');
   });
 
   await check('hourlyOutlook merges 02시 fallback with latest issue (06~22시) and summarizeHourlySlots flags thaw and rain', () => {
@@ -498,6 +501,14 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(Object.keys(persisted).length, 20);
     assert('25,100' in persisted);
     assert(!('1,100' in persisted));
+    // Day weather cache keeps ASOS history across days and expires forecast entries after 60 min.
+    const pastDay = { date: '2026-12-01', min: -2, max: 6, condition: '맑음', source: 'asos', station: '서울' };
+    const fcstDay = { date: '2026-12-08', min: 0, max: 8, condition: '흐림', source: 'forecast', station: '' };
+    hookMod.writeCachedDayWeather('60,125:2026-12-01', pastDay, t0);
+    hookMod.writeCachedDayWeather('60,125:2026-12-08', fcstDay, t0);
+    same(hookMod.readCachedDayWeather('60,125:2026-12-01', t0 + 10 * 24 * 60 * 60 * 1000), pastDay);
+    same(hookMod.readCachedDayWeather('60,125:2026-12-08', t0 + 30 * 60 * 1000), fcstDay);
+    assert.equal(hookMod.readCachedDayWeather('60,125:2026-12-08', t0 + 61 * 60 * 1000), null);
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

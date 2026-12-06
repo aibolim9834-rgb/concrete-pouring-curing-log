@@ -48,6 +48,28 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(await photosCloud(false,undefined,false).photoStorageUsage(),null); // photos kept in this browser: no figure
   await assert.rejects(photosCloud(false,{data:null,error:{message:'permission denied'}}).photoStorageUsage(),/저장 공간을 불러오지 못했습니다/);
  });
+ await check('listPhotos loads in a single server call without duplicate migrate fetch and photoStorageUsage caches until invalidated',async()=>{
+  let listCalls=0, usageCalls=0;
+  const rows=[{id:'p1',site_id:site.id,metadata:{id:'p1',siteId:site.id,name:'a.jpg'},original_path:`${site.id}/p1/original-1`,thumbnail_path:`${site.id}/p1/thumbnail-1`,original_hash:'1'}];
+  const store=new Map();
+  const fakeWindow={localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)}};
+  const supabase={
+   async loadSitePhotos(sid){listCalls++;assert.equal(sid,site.id);return {data:rows,error:null};},
+   rpc(name){assert.equal(name,'photo_storage_usage');return {async abortSignal(){usageCalls++;return {data:[{bytes:String(usageCalls*1048576),files:String(usageCalls)}],error:null};}};},
+  };
+  const api=load('lib/site-photos-cloud.ts',{'./site-photos':{listPhotos:async()=>[]},'./supabase':{supabase},'./cloud-storage':{cloudStorageEnabled:()=>true},'./request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})},{window:fakeWindow});
+  const first=await api.listPhotos(site.id);
+  assert.equal(first.length,1);
+  assert.equal(listCalls,1);
+  // Concurrent and repeated usage checks reuse cache until invalidated.
+  const [u1,u2]=await Promise.all([api.photoStorageUsage(),api.photoStorageUsage()]);
+  const u3=await api.photoStorageUsage();
+  assert.equal(usageCalls,1);
+  assert.equal(u1.bytes,1048576);assert.equal(u2.bytes,1048576);assert.equal(u3.bytes,1048576);
+  api.invalidatePhotoStorageUsageCache();
+  const u4=await api.photoStorageUsage();
+  assert.equal(usageCalls,2);assert.equal(u4.bytes,2097152);
+ });
  await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
   const enc=s=>new TextEncoder().encode(s);
   assert.equal(md5.md5Hex(enc('')),'d41d8cd98f00b204e9800998ecf8427e');
