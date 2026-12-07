@@ -115,7 +115,7 @@ body {
 .log-print-table :is(th,td) { padding-inline: 2px; white-space: normal; overflow-wrap: anywhere; }
 .log-print-table thead { display: table-header-group; }
 /* Same columns as the screen table: numbers (온도·강도·물량) on the right, 보양 on the left, 기상·레미콘사·살수 centered; headers stay centered. */
-.log-print-table { font-variant-numeric: tabular-nums; }
+.log-print-page, .log-print-table { font-variant-numeric: tabular-nums; }
 .log-print-table .log-print-num { text-align: right; padding-inline-end: 5px; }
 .log-print-table .log-print-text { text-align: left; padding-inline-start: 5px; }
 .log-print-table tr { break-inside: avoid; }
@@ -211,7 +211,7 @@ body {
 .concrete-app button { white-space: nowrap; flex-shrink: 0; font-size: var(--ui-body); line-height: var(--ui-line); font-weight: 500; font-variant-numeric: inherit; }
 .concrete-app button svg { flex-shrink: 0; }
 .concrete-app button[class*="bg-amber-500"] { font-weight: 600; }
-.concrete-app input:not([type=checkbox]):not([type=radio]), .concrete-app select, .concrete-app textarea { min-width: 0; font-size: var(--ui-body); line-height: var(--ui-line); }
+.concrete-app input:not([type=checkbox]):not([type=radio]), .concrete-app select, .concrete-app textarea { min-width: 0; font-size: var(--ui-body); line-height: var(--ui-line); font-variant-numeric: inherit; }
 .concrete-app input::placeholder, .concrete-app textarea::placeholder { color: #94a3b8; opacity: 1; }
 .concrete-app h2 { font-size: 1rem; line-height: 1.5rem; font-weight: 700; }
 .concrete-app h1, .concrete-app h2, .concrete-app h3 { text-wrap: balance; }
