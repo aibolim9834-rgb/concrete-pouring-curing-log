@@ -546,6 +546,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   type="text"
                   list="log-suggest-building"
                   aria-label="새 일지 동·구역"
+                  placeholder="동·구역"
                   value={newRowData.building}
                   onChange={(e) => setNewRowData({ ...newRowData, building: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
@@ -558,8 +559,10 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   ref={newFloorRef}
                   type="text"
                   aria-label="새 일지 층"
+                  placeholder="층"
                   value={newRowData.floor}
-                  onChange={(e) => setNewRowData({ ...newRowData, floor: e.target.value })}                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                  onChange={(e) => setNewRowData({ ...newRowData, floor: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
                 />
               </td>
 

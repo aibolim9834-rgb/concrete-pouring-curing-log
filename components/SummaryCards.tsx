@@ -212,30 +212,36 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
         <strong className="text-slate-100">{totalCount}건</strong>
         <span className="text-slate-400">{totalVolume.toLocaleString('ko-KR')} m³</span>
       </div>
-      <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">
-        {/* The big figure is the current temperature, as on the PC card; the forecast range sits below it. */}
-        <span className="text-slate-400">{weather ? '현재 기온' : '오늘 날씨'}</span>
-        <strong className="text-slate-100">{weather ? degrees(weather.temp) : '-'}</strong>
-        {weather && <span className="text-slate-400">{`예보 ${weather.min ?? '-'}~${weather.max ?? '-'}°`}</span>}
-        {weather?.pop != null && <span className={popClass(weather.pop, 'text-slate-400')}>{`강수 ${weather.pop}%`}</span>}
-        {weather?.rain && <span className="summary-compact-alert is-advisory">{`${weather.rain.kind} ${weather.rain.hours}`}</span>}
-        {weather?.rain?.amount && <span className="summary-compact-alert is-advisory">{weather.rain.amount}</span>}
-        {weather?.popTomorrow != null && <span className={popClass(weather.popTomorrow, 'text-slate-400')}>{`내일 강수 ${weather.popTomorrow}%`}</span>}
-        {firstAlert
-          ? <span className={`summary-compact-alert ${firstAlert.level === '주의보' ? 'is-advisory' : 'is-warning'}`}>{`${firstAlert.kind}${firstAlert.level}${alerts.data!.warnings.length > 1 ? ` 외 ${alerts.data!.warnings.length - 1}` : ''}`}</span>
-          : (!weather || today.error) && <span className="text-slate-400">{!area ? site?.address ? '위치 선택 필요' : '주소 미등록' : weather ? `${clock(today.at)} 값` : today.error ? '불러오지 못함' : '불러오는 중'}</span>}
-        <div className="weather-compact-actions">
-          {hasHourly && (
-            <button
-              type="button"
-              className={`weather-hourly-toggle is-compact${hourlyOpen ? ' is-open' : ''}`}
-              aria-expanded={hourlyOpen}
-              onClick={() => setHourlyOpen(open => !open)}
-            >
-              {hourlyOpen ? '시간별 ▴' : '시간별 ▾'}
-            </button>
-          )}
-          <RadarLink className="is-compact" />
+      <div className="summary-card-compact summary-card-compact-weather bg-slate-900 border border-slate-800 rounded-xl">
+        {/* 모바일 상단 풀폭 날씨 카드: 1줄에 현재 기온·예보·버튼, 2줄에 강수·특보 요약을 배치해 세로 여백을 줄인다. */}
+        <div className="summary-compact-weather-top">
+          <div className="summary-compact-weather-main">
+            <span className="text-slate-400">{weather ? '현재 기온' : '오늘 날씨'}</span>
+            <strong className="text-slate-100">{weather ? degrees(weather.temp) : '-'}</strong>
+            {weather && <span className="text-slate-400">{`예보 ${weather.min ?? '-'}~${weather.max ?? '-'}°`}</span>}
+          </div>
+          <div className="weather-compact-actions">
+            {hasHourly && (
+              <button
+                type="button"
+                className={`weather-hourly-toggle is-compact${hourlyOpen ? ' is-open' : ''}`}
+                aria-expanded={hourlyOpen}
+                onClick={() => setHourlyOpen(open => !open)}
+              >
+                {hourlyOpen ? '시간별 ▴' : '시간별 ▾'}
+              </button>
+            )}
+            <RadarLink className="is-compact" />
+          </div>
+        </div>
+        <div className="summary-compact-weather-meta">
+          {weather?.pop != null && <span className={popClass(weather.pop, 'text-slate-400')}>{`강수 ${weather.pop}%`}</span>}
+          {weather?.rain && <span className="summary-compact-alert is-advisory">{`${weather.rain.kind} ${weather.rain.hours}`}</span>}
+          {weather?.rain?.amount && <span className="summary-compact-alert is-advisory">{weather.rain.amount}</span>}
+          {weather?.popTomorrow != null && <span className={popClass(weather.popTomorrow, 'text-slate-400')}>{`내일 강수 ${weather.popTomorrow}%`}</span>}
+          {firstAlert
+            ? <span className={`summary-compact-alert ${firstAlert.level === '주의보' ? 'is-advisory' : 'is-warning'}`}>{`${firstAlert.kind}${firstAlert.level}${alerts.data!.warnings.length > 1 ? ` 외 ${alerts.data!.warnings.length - 1}` : ''}`}</span>
+            : (!weather || today.error) && <span className="text-slate-400">{!area ? site?.address ? '위치 선택 필요' : '주소 미등록' : weather ? `${clock(today.at)} 값` : today.error ? '불러오지 못함' : '불러오는 중'}</span>}
         </div>
       </div>
       <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">

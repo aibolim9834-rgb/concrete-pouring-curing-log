@@ -16,6 +16,7 @@ interface HeaderProps {
   onOpenAddSite: () => void;
   onOpenHome: () => void;
   isSupabase: boolean;
+  loading?: boolean;
   current: AppPage;
   // Leaving a page goes through its own checks (unsaved photo work, a selected site).
   onNavigate: (page: AppPage) => void;
@@ -28,6 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAddSite,
   onOpenHome,
   isSupabase,
+  loading = false,
   current,
   onNavigate,
 }) => {
@@ -47,12 +49,14 @@ export const Header: React.FC<HeaderProps> = ({
                   <button type="button" className="app-home-button" onClick={onOpenHome} title="타설일지 첫 화면으로 이동">골조 타설 · 현장 관리</button>
                 </h1>
                 <span className={`app-header-status px-2 py-0.5 text-xs rounded-full font-medium flex items-center gap-1 border ${
-                  isSupabase
-                    ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
-                    : 'bg-amber-950 text-amber-300 border-amber-800'
-                }`} title={isSupabase ? '일지·현황·사진이 서버에 저장되어 다른 기기에서도 보입니다.' : '이 브라우저에만 저장됩니다. 다른 기기에서는 보이지 않습니다.'}>
+                  loading
+                    ? 'bg-slate-800 text-slate-300 border-slate-700'
+                    : isSupabase
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                      : 'bg-amber-950 text-amber-300 border-amber-800'
+                }`} title={loading ? '서버 연결 상태를 확인하고 있습니다.' : isSupabase ? '일지·현황·사진이 서버에 저장되어 다른 기기에서도 보입니다.' : '이 브라우저에만 저장됩니다. 다른 기기에서는 보이지 않습니다.'}>
                   <Database className="w-3 h-3" aria-hidden="true" />
-                  {isSupabase ? '서버에 저장' : '이 기기에만 저장'}
+                  {loading ? '연결 확인 중' : isSupabase ? '서버에 저장' : '이 기기에만 저장'}
                 </span>
                 <PwaInstallButton state={pwaInstall} slot="mobile" />
               </div>
@@ -73,6 +77,10 @@ export const Header: React.FC<HeaderProps> = ({
                       </option>
                     ))}
                   </select>
+                ) : loading ? (
+                  <span className="text-xs text-slate-300 bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-md">
+                    현장 불러오는 중…
+                  </span>
                 ) : (
                   <button
                     onClick={onOpenAddSite}

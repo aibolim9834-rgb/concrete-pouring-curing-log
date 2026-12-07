@@ -190,10 +190,17 @@
   .concrete-app .app-header-site-row { flex-wrap:nowrap; margin-top:8px; }
   .concrete-app .app-header-site-row select { inline-size:auto; flex:1 1 auto; }
 
-  /* Logs: one-line summary, collapsible filters, and the row number and date columns pinned while the table scrolls sideways. */
+  /* Logs: 모바일 요약 카드는 상단 풀폭 날씨 + 하단 2열(타설 기록·부위) 1+2 구조로 세로 여백을 줄인다. */
   .concrete-app .summary-cards > .summary-card-full { display:none; }
   .concrete-app .summary-cards > .summary-card-compact { display:grid; }
-  .concrete-app .summary-cards { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  .concrete-app .summary-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .concrete-app .summary-cards > .summary-card-compact-weather { grid-column:1 / -1; order:-1; gap:6px; padding:10px 12px; }
+  .concrete-app .summary-compact-weather-top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .concrete-app .summary-compact-weather-main { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; min-inline-size:0; }
+  .concrete-app .summary-compact-weather-main > strong { font-size:18px; line-height:22px; font-weight:800; }
+  .concrete-app .summary-compact-weather-top .weather-compact-actions { margin-top:0; }
+  .concrete-app .summary-compact-weather-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:12.5px; }
+  .concrete-app .summary-compact-weather-meta:empty { display:none; }
   .concrete-app .log-filters-toggle { display:flex; }
   .concrete-app .log-filters.is-collapsed { display:none; }
   .concrete-app .record-log-table :is(thead tr:first-child > th, tbody td):nth-child(-n+2) { position:sticky; z-index:1; background:var(--b-surface); }
@@ -272,23 +279,23 @@
   .concrete-app .summary-cards > .summary-card-full { padding: 10px 14px; }
   .concrete-app .summary-cards > .summary-card-full .mt-3 { margin-top: 6px; }
   .concrete-app .summary-cards > .summary-card-full .p-2 { padding: 4px; }
-  .concrete-app .log-toolbar { display:flex; flex-wrap:wrap; align-items:safe center; gap:8px 10px; padding:8px 14px; }
+  .concrete-app .log-toolbar { display:flex; flex-wrap:wrap; align-items:safe center; gap:6px 8px; padding:8px 12px; }
   .concrete-app .log-toolbar-heading { flex:none; }
   .concrete-app .log-toolbar-divider { display:inline-block; inline-size:1px; block-size:20px; background:var(--b-line); flex:none; }
   .concrete-app .log-toolbar input { padding-block: 4px; }
-  .concrete-app .log-filters { padding:0; border-bottom:0; background:transparent; gap:6px 8px; align-items:safe center; }
-  .concrete-app .log-filters label { flex-direction: row; align-items: center; gap: 5px; white-space: nowrap; }
-  .concrete-app .log-filter-period { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:500; color:var(--b-muted); white-space:nowrap; }
+  .concrete-app .log-filters { padding:0; border-bottom:0; background:transparent; gap:5px 6px; align-items:safe center; }
+  .concrete-app .log-filters label { flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
+  .concrete-app .log-filter-period { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; color:var(--b-muted); white-space:nowrap; }
   .concrete-app .log-filter-tilde { color:var(--b-muted); }
   .concrete-app .log-filters :is(input, select, .ui-button) { min-height: 30px; min-block-size: 30px; padding-block: 2px; }
-  .concrete-app .log-filters .short-date-field { inline-size: 7.25rem; }
+  .concrete-app .log-filters .short-date-field { inline-size: 6.4rem; }
   .concrete-app :is(.log-filter-building, .log-filter-floor, .log-filter-member) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .concrete-app .log-filter-building { inline-size: 160px; }
-  .concrete-app .log-filter-floor { inline-size: 92px; }
-  .concrete-app .log-filter-member { inline-size: 88px; }
+  .concrete-app .log-filter-building { inline-size: 118px; }
+  .concrete-app .log-filter-floor { inline-size: 74px; }
+  .concrete-app .log-filter-member { inline-size: 76px; }
   .concrete-app .log-toolbar .log-tools { margin-inline-start: auto; gap: 6px; }
   .concrete-app .log-toolbar .log-search-row { display: flex; align-items: center; flex: none; }
-  .concrete-app .log-toolbar .log-search { inline-size: 180px; flex: none; }
+  .concrete-app .log-toolbar .log-search { inline-size: 146px; flex: none; }
   .concrete-app .log-filter-date-error { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--b-line); border-radius: 0; }
   .concrete-app .record-log-table .record-display-row > td { padding-block: 2px; }
   .concrete-app .record-log-table .record-display-row > td span[class*="py-0.5"] { padding-block: 0; line-height: 20px; }
@@ -534,8 +541,9 @@
 }
 @media screen and (max-width:760px) {
   .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:none; -webkit-overflow-scrolling:touch; padding-inline-end:12px; mask-image:linear-gradient(to right, #000 88%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 88%, transparent 100%); }
-  .concrete-app .photo-vault-tabs::-webkit-scrollbar { display:none; }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:#B7C4BC transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:4px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
+  .concrete-app .photo-vault-tabs::-webkit-scrollbar { height:3px; }
+  .concrete-app .photo-vault-tabs::-webkit-scrollbar-thumb { background:#B7C4BC; border-radius:999px; }
   .concrete-app .photo-vault-tab { flex:none; min-block-size:36px; padding:5px 9px; font-size:12.5px; }
   .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:0; min-block-size:36px; padding:5px 9px; font-size:12px; }
   /* 모바일 현장 사진: 저장 공간 막대를 제목 아래 별도 1줄로 내려 우측 잘림 방지 */
@@ -553,9 +561,9 @@
   .concrete-app .progress-page .progress-selection-row > .progress-selection-name { grid-column:3 / 5; }
   .concrete-app .progress-page .progress-selection-row > .progress-mobile-editor-close { grid-column:5 / 7; }
   .concrete-app .progress-page .progress-selection-row > .ui-button:not(.progress-mobile-editor-close) { grid-column:span 3; font-size:13px; }
-  .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:56px; --progress-date-width:86px; --progress-gap-width:64px; }
-  .concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:4px 26px; }
-  .concrete-app .progress-comparison-table .progress-cell-add { inset-inline-end:3px; inline-size:22px; min-inline-size:22px; block-size:22px; border-radius:11px; font-size:13px; }
+  .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:54px; --progress-date-width:96px; --progress-gap-width:66px; }
+  .concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:4px 24px; }
+  .concrete-app .progress-comparison-table .progress-cell-add { inset-inline-end:3px; inline-size:19px; min-inline-size:19px; block-size:19px; border-radius:10px; font-size:12px; }
 }
 
 /* PWA 앱 설치 버튼(PC 헤더 우측 / 모바일 제목 줄 우측) 및 iOS·카카오톡 설치 안내 모달 */
@@ -790,7 +798,7 @@
 
   /* 타설일지 빠른 기간 선택 드롭다운(전체·오늘·이번 주·이번 달·지난 달) */
   .concrete-app .log-period-preset-select {
-    inline-size:88px;
+    inline-size:74px;
   }
   .concrete-app .log-period-preset-select.is-active {
     border-color:var(--b-action); background:var(--b-selected); color:var(--b-action-hover); font-weight:600;

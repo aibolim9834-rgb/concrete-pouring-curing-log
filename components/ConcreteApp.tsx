@@ -458,6 +458,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         onOpenAddSite={openSiteManager}
         onOpenHome={() => { if (initialView !== 'logs') { if (currentSite || loading) openPage('logs'); else if (canLeavePhotos()) { navigateTo('/'); } } }}
         isSupabase={isSupabase}
+        loading={loading}
         current={initialView}
         onNavigate={openPage}
       />

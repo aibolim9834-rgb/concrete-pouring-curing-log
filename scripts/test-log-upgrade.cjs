@@ -1782,6 +1782,24 @@ function uiHarness(file, name, props, extra = {}) {
       ['보양 없음',false],
     ]);
   });
+  await check('Header hides local-only and add-site flashes while loading, and RecordTable quick-add shows building and floor placeholders',()=>{
+    const textOf=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(textOf).join(''):textOf(n.props?.children);
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const headerLoading=uiHarness('components/Header.tsx','Header',{
+      sites:[],selectedSiteId:'',onSelectSite(){},onOpenAddSite(){},onOpenHome(){},isSupabase:false,loading:true,current:'logs',onNavigate(){},
+    },{ './PwaInstallButton':{ PwaInstallButton:'PwaInstallButton', PwaInstallGuideModal:'PwaInstallGuideModal', usePwaInstall:()=>({}) } });
+    const loadingText=textOf(headerLoading.render());
+    assert(loadingText.includes('연결 확인 중'));
+    assert(loadingText.includes('현장 불러오는 중'));
+    assert(!loadingText.includes('이 기기에만 저장'));
+    assert(!loadingText.includes('+ 첫 현장 등록하기'));
+    const rec=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,
+    });
+    const tree=rec.render();
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 동·구역')[0]?.props.placeholder,'동·구역');
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 층')[0]?.props.placeholder,'층');
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

@@ -1220,7 +1220,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                           {p.detail && (
                             <span className={`photo-detail-pill is-${detailTone(p.detail)}`}>{p.detail}</span>
                           )}
-                          <p>{p.name}</p>
+                          <p className="photo-filename" title={p.name}>{p.name}</p>
                           {archiveChip(p)}
                           <div className="photo-card-actions">
                             <PhotoLocationEditor

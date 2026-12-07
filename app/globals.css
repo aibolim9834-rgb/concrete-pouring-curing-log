@@ -6,7 +6,7 @@
 .progress-page .progress-work.has-panel:has(> .progress-structure) { grid-template-columns: minmax(0,1fr) 320px; }
 /* The panel fills the viewport height so the stage list, not the page, absorbs the spare space. */
 /* Sits below the sticky app header and selection bar, whose heights are measured in PouringProgress. */
-.progress-page .progress-structure { align-self:start; position:sticky; top:calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px) + 8px); background:#fff; display:flex; flex-direction:column; max-height:calc(100vh - var(--app-header-height, 104px) - var(--selection-bar-height, 0px) - 72px); overflow-y:auto; }
+.progress-page .progress-structure { align-self:start; position:sticky; top:calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px) + 8px); z-index:25; background:#fff; display:flex; flex-direction:column; max-height:calc(100vh - var(--app-header-height, 104px) - var(--selection-bar-height, 0px) - 72px); overflow-y:auto; }
 .progress-structure > fieldset { display:flex; flex-direction:column; flex:1; min-height:0; }
 .progress-structure .structure-building-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .progress-structure .structure-building-row { display:flex; align-items:center; gap:6px; }
