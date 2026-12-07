@@ -142,6 +142,31 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(batchCalls,1);
   assert.equal(await (await reloadedMod.photoBlob(list2[0],false)).text(),okPath);
   assert.equal(downloadCalls,2);
+
+  // 2: prefetchViewData starts progress/photos GETs in parallel and serves them once without duplicate fetches.
+  const fetchedUrls=[];
+  const neonMod=load('lib/neon-client.ts',{},{
+   window:{},URLSearchParams,
+   fetch:async(url)=>{fetchedUrls.push(url);return {ok:true,status:200,json:async()=>({data:{document:{version:1,buildings:[]},revision:2},error:null})};}
+  });
+  const uuid='2e8810f2-1f3e-490f-9812-86e8fa0a9962';
+  neonMod.prefetchViewData(false,'progress','not-a-uuid');
+  assert.equal(fetchedUrls.length,0);
+  neonMod.prefetchViewData(false,'progress',uuid);
+  assert.equal(fetchedUrls.length,1);
+  assert.equal(fetchedUrls[0],`/api/db/progress?siteId=${uuid}`);
+  const firstRead=await neonMod.createTableQuery('pouring_progress',false).select('document,revision').eq('site_id',uuid).maybeSingle();
+  assert.equal(firstRead.data.revision,2);
+  assert.equal(fetchedUrls.length,1); // reused prefetched response without a 2nd fetch
+  const secondRead=await neonMod.createTableQuery('pouring_progress',false).select('document,revision').eq('site_id',uuid).maybeSingle();
+  assert.equal(secondRead.data.revision,2);
+  assert.equal(fetchedUrls.length,2); // consumed once, so subsequent reads fetch fresh
+  neonMod.prefetchViewData(false,'photos',uuid);
+  assert.equal(fetchedUrls.length,4);
+  assert.equal(fetchedUrls[2],`/api/db/photos?siteId=${uuid}`);
+  assert.equal(fetchedUrls[3],'/api/db/photos?mode=pending-archive');
+  await neonMod.fetchSitePhotos(false,uuid);
+  assert.equal(fetchedUrls.length,4); // reused prefetched photo list
  });
  await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
   const enc=s=>new TextEncoder().encode(s);

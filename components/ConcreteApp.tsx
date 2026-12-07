@@ -143,6 +143,8 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         let healthy = combinedCloud;
         let loaded;
         if (combinedCloud) {
+          // 타설현황·현장 사진 첫 진입/새로고침 시 sites 조회와 병렬로 본문 API를 선행 요청해 직렬 대기를 제거한다.
+          if (!needLogs) supabase.prefetchView?.(initialView, preferred);
           loaded = await loadCloudLogData(needLogs ? undefined : { sitesOnly: true });
         } else {
           healthy = await checkSupabaseHealth();
@@ -175,7 +177,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     };
     window.addEventListener('storage', changed);
     return () => { active = false; window.removeEventListener('storage', changed); };
-  }, [appPage, needLogs]);
+  }, [appPage, initialView, needLogs]);
 
   function assertWritable() {
     if (!ready || dataIssue) throw new Error(dataIssue || '자료를 불러온 뒤 다시 시도해주세요.');

@@ -50,7 +50,17 @@ interface QueryState {
   expectSingle: 'none' | 'single' | 'maybeSingle';
 }
 
-async function callApi<T>(
+const PREFETCH_TTL_MS = 10_000;
+const PREFETCH_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const prefetchedGets = new Map<string, { promise: Promise<DbResult<unknown>>; at: number }>();
+
+function prunePrefetchedGets(now = Date.now()): void {
+  for (const [key, entry] of Array.from(prefetchedGets.entries())) {
+    if (now - entry.at > PREFETCH_TTL_MS) prefetchedGets.delete(key);
+  }
+}
+
+async function callApiDirect<T>(
   url: string,
   init: RequestInit,
   signal?: AbortSignal,
@@ -99,6 +109,58 @@ async function callApi<T>(
     const message = error instanceof Error ? error.message : String(error);
     return { data: null, error: { code: '', message } };
   }
+}
+
+/** GET 응답을 1회용으로 선행 요청해 직후 마운트되는 화면이 진행 중인 응답을 그대로 이어받게 합니다. */
+export function prefetchApiGet(url: string): void {
+  if (typeof window === 'undefined' || !url) return;
+  const now = Date.now();
+  prunePrefetchedGets(now);
+  if (prefetchedGets.has(url)) return;
+  const promise = callApiDirect<unknown>(url, { method: 'GET' });
+  prefetchedGets.set(url, { promise, at: now });
+  void promise.then(res => {
+    // 오류 응답은 재사용하지 않아 정상 경로에서 재시도와 오류 기록이 정확히 동작하게 한다.
+    if (res.error && prefetchedGets.get(url)?.promise === promise) prefetchedGets.delete(url);
+  });
+}
+
+/** 타설현황·현장 사진 첫 진입/새로고침 시 sites 조회와 병렬로 본문 API를 선행 요청합니다. */
+export function prefetchViewData(
+  localOnly: boolean,
+  view: 'logs' | 'progress' | 'photos',
+  siteId: string | null | undefined,
+): void {
+  if (localOnly || typeof window === 'undefined') return;
+  const id = (siteId ?? '').trim();
+  if (!PREFETCH_UUID_PATTERN.test(id)) return;
+  const qs = new URLSearchParams({ siteId: id }).toString();
+  if (view === 'progress') {
+    prefetchApiGet(`/api/db/progress?${qs}`);
+  } else if (view === 'photos') {
+    prefetchApiGet(`/api/db/photos?${qs}`);
+    prefetchApiGet('/api/db/photos?mode=pending-archive');
+  }
+}
+
+async function callApi<T>(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<DbResult<T>> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET' && !init.body) {
+    const entry = prefetchedGets.get(url);
+    if (entry) {
+      prefetchedGets.delete(url);
+      if (Date.now() - entry.at <= PREFETCH_TTL_MS) {
+        if (signal?.aborted) return { data: null, error: { code: '', message: 'AbortError' } };
+        const result = (await entry.promise) as DbResult<T>;
+        if (!result.error) return result;
+      }
+    }
+  }
+  return callApiDirect<T>(url, init, signal);
 }
 
 async function executeSelect<T>(s: QueryState): Promise<DbResult<T>> {
