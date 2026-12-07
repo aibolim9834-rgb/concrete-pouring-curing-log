@@ -316,7 +316,10 @@ export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: {
     const wrap = wrapRef.current, anchor = anchorRef.current, { head, groups, leaves } = tableHeader(wrap);
     if (!wrap || !anchor || !head || !groups.length) return;
     const top = anchor.getBoundingClientRect().top, show = head.getBoundingClientRect().bottom < top + 1;
-    const next = { show, left: wrap.getBoundingClientRect().left - anchor.getBoundingClientRect().left, width: wrap.clientWidth,
+    const table = wrap.querySelector('table');
+    // 동 수가 적어 표가 래퍼보다 좁을 때 오른쪽 빈 공간까지 그림자 막대가 뻗지 않도록 표 실제 폭으로 제한한다.
+    const width = table ? Math.min(wrap.clientWidth, table.offsetWidth) : wrap.clientWidth;
+    const next = { show, left: wrap.getBoundingClientRect().left - anchor.getBoundingClientRect().left, width,
       columns: leaves.map(cell => cell.offsetWidth), groupHeight: groups[0]?.offsetHeight ?? 0 };
     setLayout(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
   });

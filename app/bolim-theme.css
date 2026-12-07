@@ -883,11 +883,13 @@
   .concrete-app .record-log-table colgroup col:nth-child(13) { width:15.5%!important; }
 }
 @media screen and (min-width:1600px) {
-  /* 1920px급 와이드 모니터에서 타설일지 본문과 헤더를 1560px 중앙 정렬로 정돈한다. */
-  .concrete-app:has(.record-log-table) > header > .max-w-7xl,
-  .concrete-app:has(.record-log-table) > .max-w-7xl {
-    max-inline-size:1560px;
+  /* 세 탭(타설일지·타설현황·현장 사진)의 헤더·본문을 내부 1800px(외곽 1856px) 중앙 정렬로 통일해
+     탭 전환 시 헤더 점프를 없애고 6개 동(1728px)이 가로 스크롤 없이 한 화면에 들어가도록 맞춘다. */
+  .concrete-app { --con1-page-gutter:28px; }
+  .concrete-app > header > .max-w-7xl,
+  .concrete-app > .max-w-7xl {
+    max-inline-size:1856px;
     margin-inline:auto;
   }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:17%!important; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:20%!important; }
 }
