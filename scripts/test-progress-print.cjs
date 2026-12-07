@@ -47,4 +47,12 @@ assert.deepEqual(
   d2.glyphs.map(g => g.centerOffset),
   'every digit and dot aligns at identical horizontal offsets',
 );
-console.log('Print layout: A4 portrait 6 improvements, 1F alignment, caps, dynamic floor width, name split, and tabular JPG dates verified');
+const f11 = layoutTabularText('11F', propMeasure);
+const f12 = layoutTabularText('12F', propMeasure);
+assert.equal(f11.totalWidth, f12.totalWidth, '11F and 12F share identical tabular width');
+assert.deepEqual(f11.glyphs.map(g => g.centerOffset), f12.glyphs.map(g => g.centerOffset));
+const b1 = layoutTabularText('B1F', propMeasure);
+const b4 = layoutTabularText('B4F', propMeasure);
+assert.equal(b1.totalWidth, b4.totalWidth, 'B1F and B4F share identical tabular width');
+assert.deepEqual(b1.glyphs.map(g => g.centerOffset), b4.glyphs.map(g => g.centerOffset));
+console.log('Print layout: A4 portrait 6 improvements, 1F alignment, caps, dynamic floor width, name split, and tabular JPG dates/floors verified');

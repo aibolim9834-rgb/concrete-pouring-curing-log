@@ -144,7 +144,8 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
       stages.forEach((stage, sIdx) => {
         const record = building.records[stage.id], background = progressColor(record), color = background ? ink(background) : '#111';
         const label = record?.date ? pourDatesLabel(record) : '';
-        cell(x, top, floorWidth, row, '#f1f4f1', '#111', 600, [stage.name], font, row);
+        // 숫자가 포함된 층 이름(1F~44F, B1F~B4F, PH1 등)도 날짜와 동일하게 고정폭 숫자로 정렬한다.
+        cell(x, top, floorWidth, row, '#f1f4f1', '#111', 600, [stage.name], font, row, /\d/.test(stage.name));
         // Several pour dates (25.09.26, 10.10) take two half-height lines inside the same row.
         if (record?.dates && record.dates.length > 1) {
           const half = Math.max(5.5, (row - 2) / 2), size = Math.min(font * 0.92, half);
