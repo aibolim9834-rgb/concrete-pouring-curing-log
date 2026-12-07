@@ -24,7 +24,7 @@ import { readLocalData, writeLocalData, validateLogInput, filterLogs, emptyLogFi
 import { BackupManager } from './BackupManager';
 import { askConfirm, ConfirmHost } from '@/components/ConfirmDialog';
 import { nextSiteCode } from '@/lib/site-code';
-import { loadCloudLogData } from '@/lib/cloud-log-data';
+import { loadCloudLogData, readCloudLogTabCache, writeCloudLogTabCache } from '@/lib/cloud-log-data';
 import { LOG_COLUMNS, logRows, logSheetOptions } from '@/lib/log-export';
 import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
 import { normalizeWatering, normalizeProtection } from '@/lib/watering';
@@ -38,19 +38,35 @@ import { useTodayWeather, useWeatherWarnings } from '@/lib/use-site-weather';
 export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | 'progress' | 'photos' }) {
   // 작업 기록 (lib/event-log.ts): which screen an event came from.
   const appPage = initialView === 'progress' ? '타설현황' : initialView === 'photos' ? '사진' : '일지';
-  const [sites, setSiteList] = useState<Site[]>([]);
+  const needLogs = initialView === 'logs';
+  // 클라이언트 탭 전환 시 이전 화면에서 로드한 현장·일지 캐시가 있으면 즉시 복원하고 뒤에서 최신본을 동기화한다.
+  const warmCache = typeof readCloudLogTabCache === 'function' ? readCloudLogTabCache() : null;
+  const warmSites = warmCache ? sortSites(warmCache.sites) : [];
+  const warmReady = Boolean(warmCache && warmSites.length > 0 && (!needLogs || warmCache.hasLogs));
+  const pickSiteId = (list: Site[]): string => {
+    let preferred: string | null = null;
+    try {
+      preferred = typeof window !== 'undefined'
+        ? (new URLSearchParams(window.location.search).get('site') || localStorage.getItem('cp_selected_site'))
+        : null;
+    } catch {
+      preferred = null;
+    }
+    return list.find(site => site.id === preferred)?.id || list.find(site => !isClosedSite(site))?.id || list[0]?.id || '';
+  };
+  const [sites, setSiteList] = useState<Site[]>(() => warmSites);
   // Every change to the list (load, add, rename, delete, restore) goes through here, so it stays in name order.
   const setSites = (update: Site[] | ((prev: Site[]) => Site[])) => setSiteList(prev => sortSites(typeof update === 'function' ? update(prev) : update));
-  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
-  const [logs, setLogs] = useState<PouringLog[]>([]);
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(() => (warmSites.length ? pickSiteId(warmSites) : ''));
+  const [logs, setLogs] = useState<PouringLog[]>(() => (warmCache?.hasLogs ? warmCache.logs : []));
   
   const [isSiteModalOpen, setIsSiteModalOpen] = useState(false);
   const [isPrintViewOpen, setIsPrintViewOpen] = useState(false);
   
-  const [isSupabase, setIsSupabase] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [isSupabase, setIsSupabase] = useState(() => Boolean(warmCache?.isSupabase));
+  const [loading, setLoading] = useState(() => !warmReady);
   const [dataIssue, setDataIssue] = useState('');
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(() => warmReady);
   const [logBusy, setLogBusy] = useState(false);
   const [operationError, setOperationError] = useState('');
   const [notice, setNotice] = useState('');
@@ -62,7 +78,6 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   const logWorkPending = useRef(false);
   const progressWorkPending = useRef(false);
   const router = useRouter();
-  const needLogs = initialView === 'logs';
   // A timed-out insert may still have landed. Resending the same input reuses its id, so the retry meets 23505 and
   // adopts the stored row instead of adding a twin; any definite answer from the server forgets the id.
   const pendingInserts = useRef(new Map<string, string>());
@@ -127,9 +142,14 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         setIsSupabase(healthy);
         if (!active) return;
         const loadedSites = sortSites(loaded.sites);
-        setSites(loadedSites); setLogs(loaded.logs);
-        // A remembered 종료 site stays open (it was being viewed); otherwise start on the first 진행 site.
-        setSelectedSiteId(loadedSites.find(site => site.id === preferred)?.id || loadedSites.find(site => !isClosedSite(site))?.id || loadedSites[0]?.id || '');
+        // 사용자가 캐시 화면에서 이미 편집·저장을 시작했다면 백그라운드 응답이 입력을 덮어쓰지 않도록 건너뛴다.
+        if (!siteLock.current && !logWorkPending.current) {
+          setSites(loadedSites);
+          if (needLogs) setLogs(loaded.logs);
+          // A remembered 종료 site stays open (it was being viewed); otherwise start on the first 진행 site.
+          setSelectedSiteId(loadedSites.find(site => site.id === preferred)?.id || loadedSites.find(site => !isClosedSite(site))?.id || loadedSites[0]?.id || '');
+        }
+        writeCloudLogTabCache?.({ sites: loadedSites, logs: loaded.logs, hasLogs: needLogs, isSupabase: healthy });
         setReady(true); setDataIssue('');
       } catch (e) {
         if (!active || isPageLeaving()) return;
@@ -223,6 +243,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       }
       const nextLogs = id ? logs.map(log => log.id === id ? saved : log) : [saved, ...logs];
       if (!isSupabase) writeLocalData(localStorage, { sites, logs }, { sites, logs: nextLogs });
+      writeCloudLogTabCache?.({ sites, logs: nextLogs, hasLogs: true, isSupabase });
       setLogs(nextLogs); setNotice('일지를 저장했습니다.');
       return saved.id;
     } catch (e) { setOperationError(e instanceof Error ? e.message : '저장에 실패했습니다.'); throw e; }
@@ -254,6 +275,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         }
         const nextLogs = logs.filter(log => log.id !== id);
         if (!isSupabase) writeLocalData(localStorage, { sites, logs }, { sites, logs: nextLogs });
+        writeCloudLogTabCache?.({ sites, logs: nextLogs, hasLogs: true, isSupabase });
         setLogs(nextLogs); setNotice('일지를 삭제했습니다.');
         logEvent({ page: appPage, action: '일지 삭제', outcome: 'ok', siteId: deleting.siteId, target: deleting.target, durationMs: Date.now() - deleting.at });
       } finally { siteLock.current = false; setLogBusy(false); }
@@ -283,7 +305,9 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       } else {
         writeLocalData(localStorage, { sites, logs }, { sites: [...sites, newSite], logs });
       }
-      setSites(prev => [...prev, newSite]); setSelectedSiteId(newSite.id);
+      const nextSites = sortSites([...sites, newSite]);
+      writeCloudLogTabCache?.({ sites: nextSites, logs, hasLogs: needLogs, isSupabase });
+      setSites(nextSites); setSelectedSiteId(newSite.id);
     } finally { siteLock.current = false; }
   };
 
@@ -305,6 +329,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       } else {
         writeLocalData(localStorage, { sites, logs }, { sites: renamed, logs });
       }
+      writeCloudLogTabCache?.({ sites: sortSites(renamed), logs, hasLogs: needLogs, isSupabase });
       setSites(renamed);
     } finally { siteLock.current = false; }
   };
@@ -326,6 +351,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       } else {
         writeLocalData(localStorage, { sites, logs }, { sites: updated, logs });
       }
+      writeCloudLogTabCache?.({ sites: sortSites(updated), logs, hasLogs: needLogs, isSupabase });
       setSites(updated);
     } finally { siteLock.current = false; }
   };
@@ -348,6 +374,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       } else {
         writeLocalData(localStorage, { sites, logs }, { sites: updated, logs });
       }
+      writeCloudLogTabCache?.({ sites: sortSites(updated), logs, hasLogs: needLogs, isSupabase });
       setSites(updated);
       // Closing the site being worked on moves to the first 진행 site, so the screen does not turn read-only by surprise.
       if (closedAt && selectedSiteId === id) setSelectedSiteId(sortSites(updated).find(site => !isClosedSite(site))?.id || id);
@@ -397,6 +424,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         const next = removeLocalSite(localStorage, sites, logs, archive);
         remaining = next.sites; remainingLogs = next.logs;
       }
+      writeCloudLogTabCache?.({ sites: sortSites(remaining), logs: remainingLogs, hasLogs: needLogs, isSupabase });
       setSites(remaining); setLogs(remainingLogs);
       if (selectedSiteId === id) setSelectedSiteId(remaining.find(site => !isClosedSite(site))?.id || remaining[0]?.id || '');
     } finally { siteLock.current = false; }

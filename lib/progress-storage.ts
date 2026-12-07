@@ -16,6 +16,30 @@ export function isProgressConflictError(error: unknown): boolean {
   return error instanceof ProgressConflictError || (error instanceof Error && (error as { isProgressConflict?: boolean }).isProgressConflict === true);
 }
 const storageKey = (site: string) => `cp_pouring_progress_v1:${site}`;
+const PROGRESS_CACHE_TTL_MS = 10 * 60 * 1000;
+const progressTabCache = new Map<string, { snapshot: ProgressSnapshot; at: number }>();
+
+/** 브라우저 세션 내 탭 전환 시 직전 타설현황을 즉시 복원하기 위한 메모리 캐시를 읽습니다. */
+export function readCachedProgress(site: string, now = Date.now()): ProgressSnapshot | null {
+  if (typeof window === 'undefined' || !site) return null;
+  const entry = progressTabCache.get(site);
+  if (!entry) return null;
+  if (now - entry.at > PROGRESS_CACHE_TTL_MS) {
+    progressTabCache.delete(site);
+    return null;
+  }
+  return entry.snapshot;
+}
+
+/** 서버에서 불러오거나 저장한 타설현황 스냅샷을 탭 전환 메모리 캐시에 저장합니다. */
+export function writeCachedProgress(site: string, snapshot: ProgressSnapshot, at = Date.now()): void {
+  if (typeof window === 'undefined' || !site || snapshot.mode !== 'cloud') return;
+  progressTabCache.set(site, { snapshot, at });
+}
+
+export function clearCachedProgress(): void {
+  progressTabCache.clear();
+}
 export async function loadProgress(site: string, connected: boolean): Promise<ProgressSnapshot> {
   if (connected) {
     const local = await loadProgress(site, false);
@@ -36,7 +60,9 @@ export async function loadProgress(site: string, connected: boolean): Promise<Pr
       if (!marker && local.revision > 0 && canonical(data.document)!==source) throw new Error('서버와 브라우저에 서로 다른 타설현황이 있습니다. 덮어쓰지 않았습니다. 자료를 비교해주세요.');
       localStorage.setItem(markerKey,source);
     }
-    return {document:data?.document || emptyProgress(),revision:data?.revision || 0,mode:'cloud'};
+    const snapshot: ProgressSnapshot = {document:data?.document || emptyProgress(),revision:data?.revision || 0,mode:'cloud'};
+    writeCachedProgress(site, snapshot);
+    return snapshot;
   }
   const saved = localStorage.getItem(storageKey(site));
   if (!saved) return { document: emptyProgress(), revision: 0, mode: 'local' };
@@ -64,7 +90,9 @@ export async function saveProgress(site: string, current: ProgressSnapshot, docu
     localStorage.setItem(storageKey(site), raw);
     if (localStorage.getItem(storageKey(site)) !== raw) throw new Error('현황을 저장하지 못했습니다. 입력을 유지하고 브라우저 저장 공간을 확인해주세요.');
   }
-  return { document, revision, mode: current.mode };
+  const saved: ProgressSnapshot = { document, revision, mode: current.mode };
+  if (saved.mode === 'cloud') writeCachedProgress(site, saved);
+  return saved;
 }
 
 /** 이미 클라우드 모드로 열린 화면에서 로컬 마이그레이션 검사를 생략하고 서버 최신본만 조회합니다. */
@@ -75,7 +103,9 @@ export async function fetchCloudProgress(site: string): Promise<ProgressSnapshot
   );
   if (error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', error);
   if (data) validateProgress(data.document);
-  return { document: data?.document || emptyProgress(), revision: data?.revision || 0, mode: 'cloud' };
+  const snapshot: ProgressSnapshot = { document: data?.document || emptyProgress(), revision: data?.revision || 0, mode: 'cloud' };
+  writeCachedProgress(site, snapshot);
+  return snapshot;
 }
 
 /**

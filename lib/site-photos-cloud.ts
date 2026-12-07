@@ -83,6 +83,30 @@ const bucket = () => supabase.storage.from('site-photos');
 type PhotoRow = {id:string;site_id:string;metadata:SitePhoto;original_path:string;thumbnail_path:string;original_hash:string;archived_at?:string|null;archive_name?:string|null};
 const rows = new Map<string,PhotoRow>();
 const migrating = new Map<string,Promise<void>>();
+const PHOTO_LIST_CACHE_TTL_MS = 10 * 60 * 1000;
+const photoListCache = new Map<string, { photos: SitePhoto[]; at: number }>();
+
+/** 브라우저 세션 내 탭 전환 시 직전 현장 사진 목록을 즉시 복원하기 위한 메모리 캐시를 읽습니다. */
+export function readCachedPhotoList(site: string, now = Date.now()): SitePhoto[] | null {
+ if (typeof window === 'undefined' || !site || !cloudStorageEnabled()) return null;
+ const entry = photoListCache.get(site);
+ if (!entry) return null;
+ if (now - entry.at > PHOTO_LIST_CACHE_TTL_MS) {
+  photoListCache.delete(site);
+  return null;
+ }
+ return entry.photos;
+}
+
+function writeCachedPhotoList(site: string, photos: SitePhoto[], at = Date.now()): void {
+ if (typeof window === 'undefined' || !site) return;
+ photoListCache.set(site, { photos, at });
+}
+
+export function clearCachedPhotoList(site?: string): void {
+ if (site) photoListCache.delete(site);
+ else photoListCache.clear();
+}
 async function serverRows(site:string):Promise<PhotoRow[]> {
  const loadAll=supabase.loadSitePhotos;
  if(typeof loadAll==='function'){
@@ -104,14 +128,103 @@ async function serverRows(site:string):Promise<PhotoRow[]> {
 }
 const blobCache = new Map<string,Blob>();
 const BLOB_CACHE_MAX = 120;
+const THUMB_DISK_CACHE = 'cp-site-photo-thumbs-v1';
+const THUMB_DISK_CACHE_MAX = 300;
+const inFlightDownloads = new Map<string, Promise<Blob>>();
+const pendingThumbPrefetch = new Map<string, Promise<void>>();
+
+const isThumbPath = (path: string): boolean => path.includes('/thumbnail-');
+const thumbCacheKey = (path: string): string => `https://photo-thumb.local/${encodeURIComponent(path)}`;
+
+function setMemBlob(path: string, blob: Blob): void {
+ blobCache.set(path, blob);
+ if (blobCache.size > BLOB_CACHE_MAX) {
+  const oldest = blobCache.keys().next().value;
+  if (oldest) blobCache.delete(oldest);
+ }
+}
+
+async function readDiskThumb(path: string): Promise<Blob | null> {
+ if (!isThumbPath(path) || typeof window === 'undefined' || !('caches' in window) || !window.caches) return null;
+ try {
+  const cache = await window.caches.open(THUMB_DISK_CACHE);
+  const res = await cache.match(thumbCacheKey(path));
+  return res ? await res.blob() : null;
+ } catch {
+  return null;
+ }
+}
+
+async function writeDiskThumb(path: string, blob: Blob): Promise<void> {
+ if (!isThumbPath(path) || typeof window === 'undefined' || !('caches' in window) || !window.caches || typeof Response === 'undefined') return;
+ try {
+  const cache = await window.caches.open(THUMB_DISK_CACHE);
+  await cache.put(thumbCacheKey(path), new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }));
+  const keys = await cache.keys();
+  if (keys.length > THUMB_DISK_CACHE_MAX) {
+   const excess = keys.slice(0, keys.length - THUMB_DISK_CACHE_MAX);
+   await Promise.all(excess.map(k => cache.delete(k)));
+  }
+ } catch (error) {
+  // 저장 공간 한도 초과 시 썸네일 캐시만 비워 정상 동작을 유지한다.
+  if (error instanceof Error && error.name === 'QuotaExceededError') {
+   try { await window.caches.delete(THUMB_DISK_CACHE); } catch { /* 무시 */ }
+  }
+ }
+}
+
+/** 날짜 그룹을 펼칠 때 디스크 캐시를 먼저 채우고 미적중 썸네일의 Presigned URL을 1회 배치 요청으로 준비합니다. */
+export async function prefetchPhotoThumbnails(photos: SitePhoto[]): Promise<void> {
+ if (!cloudStorageEnabled() || !photos.length) return;
+ const paths = Array.from(new Set(
+  photos.map(p => rows.get(p.id)?.thumbnail_path).filter((p): p is string => Boolean(p) && !blobCache.has(p!)),
+ ));
+ if (!paths.length) return;
+ const task = (async (): Promise<void> => {
+  try {
+   const missing: string[] = [];
+   await Promise.all(paths.map(async path => {
+    const disk = await readDiskThumb(path);
+    if (disk) setMemBlob(path, disk);
+    else missing.push(path);
+   }));
+   if (!missing.length) return;
+   const storageBucket = bucket() as { presignDownloads?: (p: string[], opts?: { signal?: AbortSignal }) => Promise<{ data: Record<string, string> | null; error: unknown }> };
+   if (typeof storageBucket.presignDownloads === 'function') {
+    await timed(signal => storageBucket.presignDownloads!(missing, { signal }), READ_TIMEOUT_MESSAGE);
+   }
+  } catch {
+   // 배치 프리페치 실패 시 개별 사진 다운로드 경로로 자연스럽게 폴백한다.
+  }
+ })();
+ for (const path of paths) pendingThumbPrefetch.set(path, task);
+ try { await task; } finally {
+  for (const path of paths) if (pendingThumbPrefetch.get(path) === task) pendingThumbPrefetch.delete(path);
+ }
+}
+
 async function download(path:string){
  const cached=blobCache.get(path);
  if(cached)return cached;
- const {data,error}=await timed(signal=>bucket().download(path,undefined,{signal}),READ_TIMEOUT_MESSAGE);
- if(error||!data)throw dbError('서버 사진을 불러오지 못했습니다.',error);
- blobCache.set(path,data);
- if(blobCache.size>BLOB_CACHE_MAX){const oldest=blobCache.keys().next().value;if(oldest)blobCache.delete(oldest);}
- return data;
+ const wait=pendingThumbPrefetch.get(path);
+ if(wait){
+  await wait;
+  const warmed=blobCache.get(path);
+  if(warmed)return warmed;
+ }
+ const existing=inFlightDownloads.get(path);
+ if(existing)return existing;
+ const run=(async():Promise<Blob>=>{
+  const disk=await readDiskThumb(path);
+  if(disk){setMemBlob(path,disk);return disk;}
+  const {data,error}=await timed(signal=>bucket().download(path,undefined,{signal}),READ_TIMEOUT_MESSAGE);
+  if(error||!data)throw dbError('서버 사진을 불러오지 못했습니다.',error);
+  setMemBlob(path,data);
+  void writeDiskThumb(path,data);
+  return data;
+ })();
+ inFlightDownloads.set(path,run);
+ try{return await run;}finally{if(inFlightDownloads.get(path)===run)inFlightDownloads.delete(path);}
 }
 async function uploadVerified(path:string,blob:Blob,hash:string){
  const {data,error}=await bucket().upload(path,blob,{upsert:false,contentType:blob.type});
@@ -142,6 +255,7 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
  const {error}=await timed(signal=>supabase.from('site_photos').insert(row).abortSignal(signal),WRITE_TIMEOUT_MESSAGE);
  if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
  rows.set(photo.id,row);
+ clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
 }
 async function migrate(site:string):Promise<PhotoRow[]|null>{
@@ -173,7 +287,9 @@ export async function listPhotos(site:string){
  }else{
   await pending;
  }
- return (prefetched??await serverRows(site)).map(r=>r.metadata);
+ const list=(prefetched??await serverRows(site)).map(r=>r.metadata);
+ writeCachedPhotoList(site,list);
+ return list;
 }
 export async function savePhoto(photo:SitePhoto,original:Blob,thumbnail:Blob){
  if(!cloudStorageEnabled())return local.savePhoto(photo,original,thumbnail);
@@ -230,6 +346,7 @@ async function changePhotos(photos:SitePhoto[],transform:(photo:SitePhoto)=>Site
  if(error&&/changed elsewhere/i.test(error.message))throw Error('사진 정보를 저장하지 못했습니다. 다른 화면에서 변경했는지 확인 후 새로고침해주세요.');
  if(error)throw dbError('사진 정보를 저장하지 못했습니다. 선택은 그대로입니다.',error,{changes});
  for(const c of changes){const row=rows.get(c.id);if(row)rows.set(c.id,{...row,metadata:c.next});}
+ clearCachedPhotoList(photos[0]?.siteId);
 }
 export async function markPhotosDeleted(photos:SitePhoto[],deleted:boolean){
  if(!cloudStorageEnabled())return local.markPhotosDeleted(photos,deleted);

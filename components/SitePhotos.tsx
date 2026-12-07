@@ -17,6 +17,8 @@ import {
   photoArchive,
   photoHash,
   photoStorageUsage,
+  prefetchPhotoThumbnails,
+  readCachedPhotoList,
   savePhoto,
   storageUsageLabel,
   updatePhotoLocation,
@@ -298,8 +300,9 @@ interface SitePhotosProps {
 }
 
 export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosProps) {
-  const [photos, setPhotos] = useState<SitePhoto[]>([]);
-  const [ready, setReady] = useState(false);
+  const initialCachedPhotos = typeof readCachedPhotoList === 'function' ? readCachedPhotoList(site.id) : null;
+  const [photos, setPhotos] = useState<SitePhoto[]>(() => initialCachedPhotos ?? []);
+  const [ready, setReady] = useState(() => Boolean(initialCachedPhotos));
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState(() => shortDate(today(), '.'));
@@ -355,12 +358,20 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
 
   useEffect(() => {
     alive.current = true;
-    setLoading(true);
-    setMessage(
-      cloudStorageEnabled()
-        ? '서버 사진 확인 중입니다. 기존 브라우저 사진이 있으면 원본을 보존하며 이전합니다.'
-        : '사진을 불러오는 중입니다.',
-    );
+    const cached = typeof readCachedPhotoList === 'function' ? readCachedPhotoList(site.id) : null;
+    if (cached) {
+      setPhotos(cached);
+      setReady(true);
+      setMessage('');
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setMessage(
+        cloudStorageEnabled()
+          ? '서버 사진 확인 중입니다. 기존 브라우저 사진이 있으면 원본을 보존하며 이전합니다.'
+          : '사진을 불러오는 중입니다.',
+      );
+    }
     listPhotos(site.id)
       .then(rows => {
         if (alive.current) {
@@ -1097,7 +1108,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                   aria-label={`${shortDate(g.date, '.')} ${g.building} 사진 보기`}
                   aria-expanded={expanded}
                   onClick={() => {
-                    setDay(day === g.key ? '' : g.key);
+                    const nextDay = day === g.key ? '' : g.key;
+                    if (nextDay) void prefetchPhotoThumbnails?.(g.photos);
+                    setDay(nextDay);
                     setSelected([]);
                     setBulkError('');
                   }}

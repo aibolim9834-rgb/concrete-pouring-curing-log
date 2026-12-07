@@ -17,7 +17,7 @@ import { Site } from '@/lib/types';
 import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
 import { reorderBuildings } from '@/lib/progress-structure';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
-import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, saveProgressWithRebase } from '@/lib/progress-storage';
+import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, readCachedProgress, saveProgressWithRebase } from '@/lib/progress-storage';
 import { rebaseCellChanges } from '@/lib/progress-rebase';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
@@ -46,7 +46,9 @@ const panelKey = 'cp_progress_structure_panel';
 // onPrint: the app checks that the data loaded and nothing is mid-edit, then prints this table.
 interface Props { site: Site; readOnly?: boolean; onWorkPending?: (pending: boolean) => void; onPrint?: () => void }
 export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint }: Props) {
-  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => (
+    cloudStorageEnabled() && typeof readCachedProgress === 'function' ? readCachedProgress(site.id) : null
+  ));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
@@ -193,9 +195,18 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
 
   useEffect(() => {
     let active = true;
+    const cached = cloudStorageEnabled() && typeof readCachedProgress === 'function' ? readCachedProgress(site.id) : null;
+    if (cached) {
+      setSnapshot(cached); setStale(false); resetEditorRef.current(cached.document);
+      const first = cached.document.buildings[0];
+      if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(cached.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
+    }
     // Preserve local originals when importing existing records into cloud storage.
     loadProgress(site.id, cloudStorageEnabled()).then(value => { if (active) {
       lastSyncAtRef.current = Date.now();
+      // 캐시 화면에서 이미 편집·저장을 시작했다면 진행 중인 편집을 덮어쓰지 않고 저장 시점의 버전 검사에 맡긴다.
+      if (cached && (lock.current || inlineKeyRef.current || structureEditingRef.current)) return;
+      if (cached && value.mode === cached.mode && value.revision === cached.revision) return;
       setSnapshot(value); setStale(false); resetEditorRef.current(value.document);
       const first = value.document.buildings[0];
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(value.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }

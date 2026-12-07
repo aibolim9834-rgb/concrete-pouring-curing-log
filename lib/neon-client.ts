@@ -289,11 +289,65 @@ export interface StorageUploadResult {
   error: (DbErrorShape & { statusCode?: string }) | null;
 }
 
+const PRESIGN_CLIENT_TTL_MS = 240_000;
+const PRESIGN_CACHE_MAX = 500;
+const PRESIGN_BATCH_SIZE = 50;
+
 /** Neon Object Storage Presigned URL을 사용하는 브라우저 스토리지 클라이언트입니다. */
 export function createNeonStorage(localOnly: boolean) {
+  const presignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+  const getCachedPresignUrl = (objectPath: string): string | null => {
+    const entry = presignedUrlCache.get(objectPath);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      presignedUrlCache.delete(objectPath);
+      return null;
+    }
+    return entry.url;
+  };
+  const setCachedPresignUrl = (objectPath: string, url: string): void => {
+    presignedUrlCache.set(objectPath, { url, expiresAt: Date.now() + PRESIGN_CLIENT_TTL_MS });
+    if (presignedUrlCache.size > PRESIGN_CACHE_MAX) {
+      const oldest = presignedUrlCache.keys().next().value;
+      if (oldest) presignedUrlCache.delete(oldest);
+    }
+  };
   return {
     from(_bucket: string) {
       return {
+        async presignDownloads(
+          paths: string[],
+          opts?: { signal?: AbortSignal },
+        ): Promise<DbResult<Record<string, string>>> {
+          if (localOnly) {
+            return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 다운로드를 보내지 않습니다.' } };
+          }
+          const result: Record<string, string> = {};
+          const missing: string[] = [];
+          for (const p of Array.from(new Set(paths))) {
+            const cached = getCachedPresignUrl(p);
+            if (cached) result[p] = cached;
+            else missing.push(p);
+          }
+          for (let i = 0; i < missing.length; i += PRESIGN_BATCH_SIZE) {
+            const chunk = missing.slice(i, i + PRESIGN_BATCH_SIZE);
+            const res = await callApi<{ urls?: Record<string, string> }>(
+              '/api/storage/presign-download',
+              { method: 'POST', body: JSON.stringify({ paths: chunk }) },
+              opts?.signal,
+            );
+            if (res.error || !res.data?.urls) {
+              return { data: null, error: res.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 일괄 발급하지 못했습니다.' } };
+            }
+            for (const [p, url] of Object.entries(res.data.urls)) {
+              if (typeof url === 'string' && url) {
+                setCachedPresignUrl(p, url);
+                result[p] = url;
+              }
+            }
+          }
+          return { data: result, error: null };
+        },
         async upload(
           objectPath: string,
           blob: Blob,
@@ -353,18 +407,24 @@ export function createNeonStorage(localOnly: boolean) {
           if (localOnly) {
             return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 다운로드를 보내지 않습니다.' } };
           }
-          const qs = new URLSearchParams({ path: objectPath });
-          const presign = await callApi<{ url?: string }>(
-            `/api/storage/presign-download?${qs.toString()}`,
-            { method: 'GET' },
-            opts?.signal,
-          );
-          if (presign.error || !presign.data?.url) {
-            return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
+          let signedUrl = getCachedPresignUrl(objectPath);
+          if (!signedUrl) {
+            const qs = new URLSearchParams({ path: objectPath });
+            const presign = await callApi<{ url?: string }>(
+              `/api/storage/presign-download?${qs.toString()}`,
+              { method: 'GET' },
+              opts?.signal,
+            );
+            if (presign.error || !presign.data?.url) {
+              return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
+            }
+            signedUrl = presign.data.url;
+            setCachedPresignUrl(objectPath, signedUrl);
           }
           try {
-            const getRes = await fetch(presign.data.url, { method: 'GET', signal: opts?.signal });
+            const getRes = await fetch(signedUrl, { method: 'GET', signal: opts?.signal });
             if (!getRes.ok) {
+              presignedUrlCache.delete(objectPath);
               return { data: null, error: { code: `HTTP_${getRes.status}`, message: `사진 다운로드 실패 (${getRes.status})` } };
             }
             return { data: await getRes.blob(), error: null };

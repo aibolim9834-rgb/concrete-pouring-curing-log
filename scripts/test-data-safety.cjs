@@ -70,6 +70,79 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const u4=await api.photoStorageUsage();
   assert.equal(usageCalls,2);assert.equal(u4.bytes,2097152);
  });
+ await check('tab caches retain sites/logs across sitesOnly refreshes, cache cloud progress, and batch-presign + Cache API thumbnails',async()=>{
+  // 4-A: cloud-log-data tab cache preserves logs on sitesOnly refresh and respects TTL.
+  const logCacheMod=load('lib/cloud-log-data.ts',{'./supabase':{supabase:{}},'./log-data':data,'./request-timeout':requestTimeout,'./db-error':dbError},{window:{}});
+  logCacheMod.writeCloudLogTabCache({sites:[site],logs:[records[0]],hasLogs:true,isSupabase:true},1000);
+  logCacheMod.writeCloudLogTabCache({sites:[site],hasLogs:false,isSupabase:true},2000);
+  const kept=logCacheMod.readCloudLogTabCache(3000);
+  assert.equal(kept.hasLogs,true);assert.equal(kept.logs.length,1);
+  assert.equal(logCacheMod.readCloudLogTabCache(2000+11*60*1000),null);
+
+  // 4-A: progress tab cache stores cloud snapshots only and respects TTL.
+  const progMod=load('lib/progress-storage.ts',{'./supabase':{supabase:{}},'./pouring-progress':load('lib/pouring-progress.ts',{}),'./cloud-storage':{canonical:JSON.stringify},'./request-timeout':requestTimeout,'./db-error':dbError},{window:{}});
+  const snap={document:{version:1,buildings:[]},revision:3,mode:'cloud'};
+  progMod.writeCachedProgress(site.id,snap,1000);
+  assert.equal(progMod.readCachedProgress(site.id,2000).revision,3);
+  assert.equal(progMod.readCachedProgress(site.id,1000+11*60*1000),null);
+
+  // 5: batch presign-download route validates paths and caps at 50.
+  let signedCount=0;
+  const routeMod=load('app/api/storage/presign-download/route.ts',{
+   '@/lib/neon':{dbErrorResponse:(e,m)=>({status:500,body:{error:m}}),noStoreJson:(body,status=200)=>({status,body})},
+   '@/lib/neon-storage':{isValidPhotoPath:p=>p.includes('/thumbnail-'),presignNeonDownload:async p=>{signedCount++;return `https://s3.test/${p}`;}}
+  },{URL});
+  const okPath=`${site.id}/p1/thumbnail-${'a'.repeat(64)}`;
+  const okPath2=`${site.id}/p2/thumbnail-${'b'.repeat(64)}`;
+  const batchOk=await routeMod.POST({json:async()=>({paths:[okPath,okPath,okPath2]})});
+  assert.equal(batchOk.status,200);assert.equal(signedCount,2);assert.equal(batchOk.body.urls[okPath],`https://s3.test/${okPath}`);
+  assert.equal((await routeMod.POST({json:async()=>({paths:[]})})).status,400);
+  assert.equal((await routeMod.POST({json:async()=>({paths:['bad/path']})})).status,400);
+  assert.equal((await routeMod.POST({json:async()=>({paths:Array.from({length:51},(_,i)=>`${site.id}/p${i}/thumbnail-${'a'.repeat(64)}`)})})).status,400);
+
+  // 5: prefetchPhotoThumbnails uses 1 batch presign call, stores thumbnails in Cache API, and skips network on reload hit.
+  const disk=new Map();
+  const fakeCaches={async open(){return {
+   async match(k){return disk.has(k)?{blob:async()=>disk.get(k)}:undefined;},
+   async put(k,res){disk.set(k,await res.blob());},
+   async keys(){return Array.from(disk.keys());},
+   async delete(k){disk.delete(k);}
+  };},async delete(){disk.clear();}};
+  let batchCalls=0, downloadCalls=0;
+  const rows=[
+   {id:'p1',site_id:site.id,metadata:{id:'p1',siteId:site.id,name:'a.jpg'},original_path:`${site.id}/p1/original-${'a'.repeat(64)}`,thumbnail_path:okPath,original_hash:'a'.repeat(64)},
+   {id:'p2',site_id:site.id,metadata:{id:'p2',siteId:site.id,name:'b.jpg'},original_path:`${site.id}/p2/original-${'b'.repeat(64)}`,thumbnail_path:okPath2,original_hash:'b'.repeat(64)},
+  ];
+  const makePhotoMod=()=>load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    async loadSitePhotos(){return {data:rows,error:null};},
+    storage:{from(){return {
+     async presignDownloads(paths){batchCalls++;return {data:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`])),error:null};},
+     async download(p){downloadCalls++;return {data:new Blob([p],{type:'image/jpeg'}),error:null};}
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{window:{caches:fakeCaches},Response,Blob});
+  const firstMod=makePhotoMod();
+  const list=await firstMod.listPhotos(site.id);
+  assert.equal(firstMod.readCachedPhotoList(site.id).length,2);
+  await firstMod.prefetchPhotoThumbnails(list);
+  assert.equal(batchCalls,1);
+  assert.equal(await (await firstMod.photoBlob(list[0],false)).text(),okPath);
+  assert.equal(await (await firstMod.photoBlob(list[1],false)).text(),okPath2);
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(downloadCalls,2);
+  assert.equal(disk.size,2);
+  // Fresh module (simulating page reload): thumbnails load from Cache API with 0 batch presigns and 0 downloads!
+  const reloadedMod=makePhotoMod();
+  const list2=await reloadedMod.listPhotos(site.id);
+  await reloadedMod.prefetchPhotoThumbnails(list2);
+  assert.equal(batchCalls,1);
+  assert.equal(await (await reloadedMod.photoBlob(list2[0],false)).text(),okPath);
+  assert.equal(downloadCalls,2);
+ });
  await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
   const enc=s=>new TextEncoder().encode(s);
   assert.equal(md5.md5Hex(enc('')),'d41d8cd98f00b204e9800998ecf8427e');

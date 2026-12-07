@@ -4,6 +4,48 @@ import { validateLogs, validateSites } from './log-data';
 import { READ_TIMEOUT_MESSAGE, timed } from './request-timeout';
 import { dbError } from './db-error';
 
+export interface CloudLogTabCache {
+  sites: Site[];
+  logs: PouringLog[];
+  hasLogs: boolean;
+  isSupabase: boolean;
+  at: number;
+}
+
+const TAB_CACHE_TTL_MS = 10 * 60 * 1000;
+let cloudLogTabCache: CloudLogTabCache | null = null;
+
+/** 브라우저 세션 내 탭 전환 시 직전 현장·일지 목록을 즉시 복원하기 위한 메모리 캐시를 읽습니다. */
+export function readCloudLogTabCache(now = Date.now()): CloudLogTabCache | null {
+  if (typeof window === 'undefined' || !cloudLogTabCache) return null;
+  if (now - cloudLogTabCache.at > TAB_CACHE_TTL_MS) {
+    cloudLogTabCache = null;
+    return null;
+  }
+  return cloudLogTabCache;
+}
+
+/** 서버·로컬 로드 및 저장 이후 탭 전환 메모리 캐시를 최신 상태로 갱신합니다. */
+export function writeCloudLogTabCache(
+  next: { sites: Site[]; logs?: PouringLog[]; hasLogs?: boolean; isSupabase: boolean },
+  at = Date.now(),
+): void {
+  if (typeof window === 'undefined') return;
+  const keepLogs = next.hasLogs === false && cloudLogTabCache?.hasLogs && cloudLogTabCache.isSupabase === next.isSupabase;
+  cloudLogTabCache = {
+    sites: next.sites,
+    logs: next.hasLogs === false ? (keepLogs ? cloudLogTabCache!.logs : []) : (next.logs ?? []),
+    hasLogs: next.hasLogs === false ? Boolean(keepLogs) : true,
+    isSupabase: next.isSupabase,
+    at,
+  };
+}
+
+/** 테스트·로그아웃 등에서 탭 전환 메모리 캐시를 비웁니다. */
+export function clearCloudLogTabCache(): void {
+  cloudLogTabCache = null;
+}
+
 // Read every page; a failed page must never become a successful partial list.
 async function readRows(table: 'sites' | 'pouring_logs', column: string, ascending: boolean) {
   const rows: Record<string, unknown>[] = [], ids = new Set<string>();
