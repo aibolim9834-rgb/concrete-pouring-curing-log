@@ -128,7 +128,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
             onClick={onClose}
             aria-label="현장 관리 닫기"
             disabled={busy}
-            className="text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition"
+            className="site-modal-close text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition"
           >
             <X className="w-5 h-5" />
           </button>

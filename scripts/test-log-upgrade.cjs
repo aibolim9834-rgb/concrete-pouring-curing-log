@@ -1315,6 +1315,11 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(mobNew.states[1].building,'아파트동');assert.equal(mobNew.states[1].floor,'15F');assert.equal(mobNew.states[1].volume,'');
     const mobEdit=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:src,logs:[src],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
     assert.equal(all(mobEdit.render(),'button').find(b=>b.props.children==='+1층 채우기'),undefined,'mobile edit sheet hides copy bar');
+    // Non-incrementable floor (e.g. PH1) omits misleading (+1층) / PH1 -> PH1 text.
+    const mobPh=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{log:null,logs:[{...src,floor:'PH1'}],site,onAdd:async()=>{},onUpdate:async()=>{},onDelete(){},onClose(){}});
+    const phTree=mobPh.render();
+    assert.ok(all(phTree,'button').find(b=>b.props.children==='직전 채우기'),'non-incrementable floor shows 직전 채우기');
+    assert.equal(all(phTree,'button').find(b=>b.props.children==='+1층 채우기'),undefined);
   });
   await check('progress and photos views request sitesOnly while logs view loads all logs, and client router resets pageLeaving',async()=>{
     const calls=[];

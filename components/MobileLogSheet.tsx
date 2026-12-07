@@ -242,10 +242,18 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
           {latestLog && latestNextFloor && (
             <div className="mobile-log-copy-bar">
               <div className="mobile-log-copy-text">
-                <strong>직전 타설 불러오기 (+1층)</strong>
-                <span>{latestLog.building} {latestLog.floor} → {latestNextFloor.value}{latestLog.remicon_company ? ` · ${latestLog.remicon_company}` : ''}{latestLog.strength ? ` · ${latestLog.strength}` : ''}</span>
+                <strong>{latestNextFloor.incremented ? '직전 타설 불러오기 (+1층)' : '직전 타설 불러오기'}</strong>
+                <span>
+                  {latestNextFloor.incremented
+                    ? `${latestLog.building} ${latestLog.floor} → ${latestNextFloor.value}`
+                    : `${latestLog.building} ${latestLog.floor} (층 직접 수정)`}
+                  {latestLog.remicon_company ? ` · ${latestLog.remicon_company}` : ''}
+                  {latestLog.strength ? ` · ${latestLog.strength}` : ''}
+                </span>
               </div>
-              <button type="button" className="ui-button ui-primary mobile-log-copy-btn" onClick={copyLatestToDraft}>+1층 채우기</button>
+              <button type="button" className="ui-button ui-primary mobile-log-copy-btn" onClick={copyLatestToDraft}>
+                {latestNextFloor.incremented ? '+1층 채우기' : '직전 채우기'}
+              </button>
             </div>
           )}
 

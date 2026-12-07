@@ -503,10 +503,12 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     if (!changed) { setNotice('채울 칸이 없습니다.'); return; }
     if (await commitDoc(next)) setNotice(`${changed}칸을 월별 색으로 채웠습니다.`);
   }
-  // Below 1200px the panel sits under the table, so opening it brings it into view.
+  // Below 1200px the panel sits under the table, so opening it brings it into view after React commits the DOM.
   function showPanel() {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1200px)').matches) {
-      requestAnimationFrame(() => window.document.getElementById('structure-panel')?.scrollIntoView({ block: 'start' }));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.document.getElementById('structure-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }));
     }
   }
   function openBuildingForm() {
