@@ -36,4 +36,15 @@ assert.equal(mixed.groupMeta[0].blocks[0].topPad, 0);
 assert.equal(mixed.groupMeta[0].blocks[1].topPad, 2);
 assert.equal(mixed.groupMeta[0].blocks[1].groundIndex, 1);
 assert.ok(mixed.floorFactor > 4.2, '6-char stage name widens floor column');
-console.log('Print layout: A4 portrait 6 improvements, 1F alignment, caps, dynamic floor width, and name split verified');
+// Verify tabular date layout in JPG export aligns dates with different '1' counts identically.
+const { layoutTabularText } = load('progress-image');
+const propMeasure = ch => (ch === '1' ? 5 : ch === '.' ? 3 : 8);
+const d1 = layoutTabularText('26.12.04', propMeasure);
+const d2 = layoutTabularText('26.11.13', propMeasure);
+assert.equal(d1.totalWidth, d2.totalWidth, '26.12.04 and 26.11.13 share identical tabular width');
+assert.deepEqual(
+  d1.glyphs.map(g => g.centerOffset),
+  d2.glyphs.map(g => g.centerOffset),
+  'every digit and dot aligns at identical horizontal offsets',
+);
+console.log('Print layout: A4 portrait 6 improvements, 1F alignment, caps, dynamic floor width, name split, and tabular JPG dates verified');

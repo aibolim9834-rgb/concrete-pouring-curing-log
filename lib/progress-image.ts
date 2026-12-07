@@ -8,17 +8,40 @@ import { shortDate } from './date-only';
 // 3 pixels per CSS px is about 290 dpi.
 const MM = 96 / 25.4, MARGIN = 10 * MM, PAGE_W = 210 * MM, PAGE_H = 297 * MM, SCALE = 3;
 const FONT = '"Pretendard Variable", Pretendard, sans-serif';
+const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
+// HTML5 Canvas는 CSS tabular-nums를 지원하지 않으므로 숫자(0~9)에 동일한 칸 폭을 적용해 날짜 자릿수와 점(.)을 세로로 정렬한다.
+export function layoutTabularText(
+  text: string,
+  measure: (sample: string) => number,
+): { totalWidth: number; glyphs: { char: string; centerOffset: number }[] } {
+  if (!text) return { totalWidth: 0, glyphs: [] };
+  const digitWidth = Math.max(...DIGITS.map(d => measure(d)));
+  const glyphs: { char: string; centerOffset: number }[] = [];
+  let cursor = 0;
+  for (const char of text) {
+    const slotWidth = char >= '0' && char <= '9' ? digitWidth : measure(char);
+    glyphs.push({ char, centerOffset: cursor + slotWidth / 2 });
+    cursor += slotWidth;
+  }
+  return { totalWidth: cursor, glyphs };
+}
 
 // Breaks text where the printed table does: at spaces, and inside a word only when the word alone is too wide.
-function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
+function wrap(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  width: number,
+  measureWidth: (value: string) => number = value => ctx.measureText(value).width,
+): string[] {
   const lines: string[] = [];
   for (const word of text.split(' ').filter(Boolean)) {
     const last = lines[lines.length - 1];
-    if (last && ctx.measureText(`${last} ${word}`).width <= width) { lines[lines.length - 1] = `${last} ${word}`; continue; }
+    if (last && measureWidth(`${last} ${word}`) <= width) { lines[lines.length - 1] = `${last} ${word}`; continue; }
     let rest = word;
-    while (rest.length > 1 && ctx.measureText(rest).width > width) {
+    while (rest.length > 1 && measureWidth(rest) > width) {
       let cut = rest.length - 1;
-      while (cut > 1 && ctx.measureText(rest.slice(0, cut)).width > width) cut--;
+      while (cut > 1 && measureWidth(rest.slice(0, cut)) > width) cut--;
       lines.push(rest.slice(0, cut)); rest = rest.slice(cut);
     }
     lines.push(rest);
@@ -46,7 +69,24 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
   canvas.width = Math.round(PAGE_W * SCALE); canvas.height = Math.round(PAGE_H * SCALE);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('이 브라우저에서는 이미지를 만들 수 없습니다.');
-  const setFont = (weight: number, size: number) => { ctx.font = `${weight} ${size}px ${FONT}`; };
+  const setFont = (weight: number, size: number): void => { ctx.font = `${weight} ${size}px ${FONT}`; };
+  const charWidths = new Map<string, number>();
+  const measureChar = (weight: number, size: number, sample: string): number => {
+    const key = `${weight}:${size}:${sample}`;
+    const cached = charWidths.get(key);
+    if (cached !== undefined) return cached;
+    const width = ctx.measureText(sample).width;
+    charWidths.set(key, width);
+    return width;
+  };
+  const drawTabularLine = (line: string, x: number, centerY: number, w: number, weight: number, size: number): void => {
+    const { totalWidth, glyphs } = layoutTabularText(line, sample => measureChar(weight, size, sample));
+    if (!glyphs.length) return;
+    const maxW = Math.max(1, w - 4);
+    const scaleX = totalWidth > maxW ? maxW / totalWidth : 1;
+    const startX = x + (w - totalWidth * scaleX) / 2;
+    for (const glyph of glyphs) ctx.fillText(glyph.char, startX + glyph.centerOffset * scaleX, centerY);
+  };
   ctx.scale(SCALE, SCALE);
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, PAGE_W, PAGE_H); // JPG has no transparency
   ctx.translate(MARGIN, MARGIN);
@@ -56,12 +96,16 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
   let y = titleY;
 
   // A table cell: 1px #7b8780 border, 2px side padding, text centered and cut at the cell edge.
-  const cell = (x: number, top: number, w: number, h: number, background: string | undefined, color: string, weight: number, textLines: string[], size: number, lineHeight: number) => {
+  const cell = (x: number, top: number, w: number, h: number, background: string | undefined, color: string, weight: number, textLines: string[], size: number, lineHeight: number, tabular = false): void => {
     if (background) { ctx.fillStyle = background; ctx.fillRect(x, top, w, h); }
     ctx.strokeStyle = '#7b8780'; ctx.lineWidth = 1; ctx.strokeRect(x, top, w, h);
     ctx.save(); ctx.beginPath(); ctx.rect(x + 2, top, w - 4, h); ctx.clip();
     setFont(weight, size); ctx.fillStyle = color;
-    textLines.forEach((line, i) => ctx.fillText(line, x + w / 2, top + h / 2 + (i - (textLines.length - 1) / 2) * lineHeight));
+    textLines.forEach((line, i) => {
+      const centerY = top + h / 2 + (i - (textLines.length - 1) / 2) * lineHeight;
+      if (tabular) drawTabularLine(line, x, centerY, w, weight, size);
+      else ctx.fillText(line, x + w / 2, centerY);
+    });
     ctx.restore();
   };
 
@@ -105,8 +149,9 @@ export async function progressImage(buildings: ProgressBuilding[], siteName: str
         if (record?.dates && record.dates.length > 1) {
           const half = Math.max(5.5, (row - 2) / 2), size = Math.min(font * 0.92, half);
           setFont(600, size);
-          cell(x + floorWidth, top, dateWidth, row, background, color, 600, wrap(ctx, label, dateWidth - 4), size, half);
-        } else cell(x + floorWidth, top, dateWidth, row, background, color, 600, [label], font, row);
+          const lines = wrap(ctx, label, dateWidth - 4, value => layoutTabularText(value, s => measureChar(600, size, s)).totalWidth);
+          cell(x + floorWidth, top, dateWidth, row, background, color, 600, lines, size, half, true);
+        } else cell(x + floorWidth, top, dateWidth, row, background, color, 600, [label], font, row, true);
         if (sIdx === groundIndex) {
           ctx.save();
           ctx.strokeStyle = '#1b3824'; ctx.lineWidth = 2.2;

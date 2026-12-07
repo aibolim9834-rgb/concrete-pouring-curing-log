@@ -96,7 +96,7 @@ body {
   .progress-print-only .progress-print-sheet p { color: #333; margin: 0 0 .85vw; font-size: 1.35vw; line-height: 1.8vw; text-align: center; }
   .progress-print-row { display: flex; justify-content: center; gap: 1.4vw; align-items: flex-start; }
   .progress-print-row + .progress-print-row { margin-top: 1.25vw; }
-  .progress-print-block { flex: none; inline-size: calc(var(--print-block-vw, 100) * 1vw); table-layout: fixed; border-collapse: collapse; font-size: var(--print-font, 12px); color: #111; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .progress-print-block { flex: none; inline-size: calc(var(--print-block-vw, 100) * 1vw); table-layout: fixed; border-collapse: collapse; font-size: var(--print-font, 12px); font-variant-numeric: tabular-nums; color: #111; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .progress-print-block :is(th,td) { block-size: var(--print-row, 20px); border: 1px solid #7b8780; padding: 0 2px; line-height: calc(var(--print-row, 20px) - 2px); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   .progress-print-block col.progress-print-floor { inline-size: calc(var(--print-floor-em, 4.2) * 1em + .8vw); }
   .progress-print-block tr.is-head-name th { block-size: calc(var(--print-row, 20px) * var(--print-name-factor, 1.05)); background: #e8efea; color: #111; font-weight: 700; white-space: normal; line-height: 1.15; word-break: keep-all; overflow-wrap: anywhere; }
