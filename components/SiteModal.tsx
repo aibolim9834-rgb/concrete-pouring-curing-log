@@ -59,6 +59,8 @@ export const SiteModal: React.FC<SiteModalProps> = ({
   const [addressing, setAddressing] = useState<{ id: string; address: string; picked: WeatherArea | null } | null>(null);
   // The official region table (about 250 KB) loads only when this window opens.
   const [regions, setRegions] = useState<KmaRegion[] | null>(null), [regionError, setRegionError] = useState('');
+  // 기존 현장이 있을 때는 등록 폼을 접어 목록을 바로 보여주고, 버튼으로 필요 시 펼친다.
+  const [showAddForm, setShowAddForm] = useState(false);
   useEffect(() => {
     if (!isOpen || regions) return;
     let alive = true;
@@ -69,6 +71,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
   }, [isOpen, regions]);
 
   if (!isOpen) return null;
+  const addFormOpen = showAddForm || sites.length === 0;
 
   // The place saved with an address. Waiting for the table instead of saving without a place the address would have found.
   // If local matching only found 시·군·구 or nothing (e.g. 법정동/도로명), query Kakao Local API before saving.
@@ -110,7 +113,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
     void run(async () => {
       assertNewSiteName(sites, newSiteName);
       await onAddSite(newSiteName.trim(), newAddress.trim(), await areaFor(newAddress, newPicked));
-      setNewSiteName(''); setNewAddress(''); setNewPicked(null);
+      setNewSiteName(''); setNewAddress(''); setNewPicked(null); setShowAddForm(false);
     });
   };
 
@@ -119,19 +122,33 @@ export const SiteModal: React.FC<SiteModalProps> = ({
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
         
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-amber-400" />
-            <h2 id="site-modal-title" className="text-base font-bold text-slate-100">현장 관리 (해당 현장 목록)</h2>
+        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Building2 className="w-5 h-5 text-amber-400 shrink-0" />
+            <h2 id="site-modal-title" className="text-base font-bold text-slate-100 truncate">현장 관리 (해당 현장 목록)</h2>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="현장 관리 닫기"
-            disabled={busy}
-            className="site-modal-close text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {sites.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { setShowAddForm(open => !open); setError(''); }}
+                disabled={busy}
+                aria-expanded={addFormOpen}
+                className={`site-modal-add-toggle${addFormOpen ? ' is-open' : ''}`}
+              >
+                {!addFormOpen && <Plus className="w-3.5 h-3.5" />}
+                {addFormOpen ? '등록 닫기' : '신규 현장 등록'}
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              aria-label="현장 관리 닫기"
+              disabled={busy}
+              className="site-modal-close text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Content */}
@@ -141,6 +158,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
           <fieldset disabled={busy} className="space-y-6">
           
           {/* Add Site Form */}
+          {addFormOpen && (
           <form onSubmit={handleAdd} className="bg-slate-950/80 border border-slate-800 p-4 rounded-xl space-y-3">
             <h3 className="text-xs font-bold text-amber-400">신규 현장 등록</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -178,6 +196,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
               <Plus className="w-4 h-4" /> 현장 목록에 추가
             </button>
           </form>
+          )}
 
           {/* Current Site List */}
           <div>

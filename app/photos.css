@@ -24,7 +24,7 @@
 .photo-list-summary{flex:0 0 auto;min-width:170px}.photo-list-summary .photo-heading{margin-bottom:6px}
 .photo-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:0 0 0 auto;min-width:0}
 .photo-date-row{display:grid;grid-template-columns:120px 1fr 60px 76px;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--b-line)}
-.photo-date-row>span{overflow-wrap:anywhere}.photo-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;padding:16px 0}
+.photo-date-row>span{overflow-wrap:anywhere}.photo-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;gap:16px;padding:16px 0}
 .photo-card{border:1px solid var(--b-line);border-radius:8px;overflow:hidden;min-width:0}
 .concrete-app .photo-thumb{display:flex;align-items:center;justify-content:center;padding:0;width:100%;height:185px;background:var(--b-head);border:0;border-radius:0}
 .photo-thumb img{width:100%;height:100%;object-fit:cover}.photo-info{padding:14px}.photo-info p{overflow-wrap:anywhere;font-size:12px;margin:8px 0;color:var(--b-muted)}.photo-info p.photo-filename{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
@@ -39,11 +39,13 @@
 /* All three pages share the existing header and body gutters. */
 @media screen{.concrete-app>main{padding-bottom:24px}.concrete-app .progress-page{padding:24px}@media(max-width:640px){.concrete-app .progress-page{padding:16px}}}
 
-.photo-location-editor{display:grid;gap:8px;margin:10px 0}.photo-location-editor>div{display:flex;gap:8px}.photo-location-editor p[role=alert]{color:var(--b-danger)}
+.photo-location-editor{display:grid;gap:8px;margin:10px 0}.photo-location-editor>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.photo-location-editor p[role=alert]{color:var(--b-danger)}
 .photo-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .photo-card-actions .photo-edit-location{flex:1 1 auto;margin-bottom:0}
 .photo-card-actions .photo-location-editor{flex:1 1 100%;margin:0}
-.photo-bulk-tools{display:flex;flex-wrap:wrap;align-items:end;gap:12px;padding:14px;margin-top:12px;background:var(--b-selected);border:1px solid var(--b-line);border-radius:6px}
+.photo-card:has(.photo-location-editor) .photo-delete{display:none}
+.photo-bulk-tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;padding:14px;margin-top:12px;background:var(--b-selected);border:1px solid var(--b-line);border-radius:6px}
+.photo-bulk-tools>label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--b-muted)}
 .photo-bulk-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.photo-bulk-tools p[role=alert]{width:100%;color:var(--b-danger)}
 .photo-bulk-tools .photo-bulk-hint{width:100%;font-size:12px;color:var(--b-muted)}
 .site-photos .photo-select{display:flex;align-items:center;gap:8px;padding:10px 12px;color:var(--b-ink);cursor:pointer}.site-photos .photo-select input{width:18px;height:18px;min-height:0;accent-color:var(--b-action)}

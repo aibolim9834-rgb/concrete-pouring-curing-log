@@ -669,15 +669,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     {/* The 동·층 관리 panel switches to the building picked here; on phones tapping a chip switches the single visible building. */}
     <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings}
       activeId={activeMobileBuildingId}
+      layoutKey={panel ?? ''}
       canReorder={!activeMobileBuildingId && !!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
       onReorder={(fromId, toIndex) => { void reorderBuilding(fromId, toIndex); }}
       onPick={id => { if (activeMobileBuildingId) { setBuildingId(id); setStageId(''); setSelected([]); setMobileEditorOpen(false); } else if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
     </div>
-    <ProgressFloatingHeader wrapRef={tableWrapRef} buildings={floatBuildings}/>
     <ProgressPrint buildings={filteredBuildings} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
-      <div>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
+      <div><ProgressFloatingHeader wrapRef={tableWrapRef} buildings={floatBuildings} layoutKey={panel ?? ''}/>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
         <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': inlineEdit ? 1 : 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
           <caption>{site.name} 타설현황 · {shortDate(basis)} 기준 · 동별 입면 정렬(층·예정일·타설일·차이)</caption>
           {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}

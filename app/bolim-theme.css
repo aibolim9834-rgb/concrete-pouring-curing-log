@@ -81,6 +81,8 @@
   .concrete-app .record-log-table .record-display-row > td { padding-block:5px; }
   .concrete-app .record-log-table thead tr:first-child > th:first-child { white-space:nowrap; }
   .concrete-app .record-log-table tbody td:is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(9),:nth-child(10)) { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+  /* 동(구역) 열 폭을 넓힌 뒤 한글 단어가 글자 단위로 쪼개지지 않도록 break-word를 적용한다. */
+  .concrete-app .record-log-table tbody td:nth-child(3) { word-break:keep-all; overflow-wrap:break-word; }
   .concrete-app .record-log-table tbody td:nth-child(9) { max-inline-size:none; overflow:visible; text-overflow:clip; }
   .concrete-app .record-log-table tbody :is(td:nth-child(5),td:nth-child(9),td:nth-child(12),td:nth-child(13)),
   .concrete-app .record-log-table tbody :is(td:nth-child(5),td:nth-child(9),td:nth-child(12),td:nth-child(13)) :is(input,select) { text-align:center; }
@@ -242,6 +244,7 @@
   .concrete-app .daily-report-items input { inline-size:16px; block-size:16px; }
   .concrete-app .daily-report-seg button, .concrete-app .daily-report select { min-block-size:38px; }
   .concrete-app .site-modal-close { min-inline-size:40px; min-block-size:40px; display:inline-flex; align-items:center; justify-content:center; }
+  .concrete-app .site-modal-add-toggle { min-block-size:38px; padding:0 12px; font-size:13px; }
   .concrete-app .site-row-select { min-block-size:38px; padding:0 12px; font-size:13px; }
   .concrete-app .site-actions-trigger { inline-size:38px; min-inline-size:38px; min-block-size:38px; }
   .concrete-app .site-status-tabs button { min-block-size:40px; }
@@ -324,21 +327,24 @@
   .concrete-app .record-log-table thead .log-sort-button { font-size: inherit; gap: 0 2px; min-block-size: 24px; padding: 1px 2px; }
   .concrete-app .record-log-table thead .log-sort-icon { font-size: 10px; }
 
-  /* 타설현황: unified 1-row controls + selection toolbar on wide PC, notice pill beside heading actions. */
-  .concrete-app .progress-page .progress-heading { margin-block-end: 8px; }
+  /* 타설현황: 노트북(1280x800)에서도 표 가시 영역을 넓게 확보하도록 상단 고정 툴바 여백을 압축한다. */
+  .concrete-app .progress-page { padding: 14px 20px; }
+  .concrete-app .progress-page .progress-heading { margin-block-end: 5px; }
   .concrete-app .progress-page .progress-heading-actions { gap: 6px; }
   .concrete-app .progress-page .progress-heading-divider { display: inline-block; inline-size: 1px; block-size: 18px; background: var(--b-line); flex: none; }
   .concrete-app .progress-page .progress-fill-months-btn { min-block-size: 28px; min-height: 28px; padding: 2px 9px; background: #EEF7F0; color: var(--b-action-hover); border-color: #8FB89A; font-weight: 600; }
   .concrete-app .progress-page .progress-fill-months-btn:hover:not(:disabled) { background: var(--b-selected); border-color: var(--b-action); }
   .concrete-app .progress-page .progress-status-notice { display: inline-flex; align-items: center; max-inline-size: 360px; margin-inline-end: 2px; padding: 3px 10px; border: 1px solid #BDD6E4; border-radius: 999px; background: var(--b-info-soft); color: var(--b-info); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .concrete-app .progress-page .progress-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border-block-start: 1px solid var(--b-line); padding-block: 4px; max-inline-size: 100%; }
-  .concrete-app .progress-page .progress-controls { flex: 0 1 auto; margin-block-end: 0; gap: 8px 10px; }
-  .concrete-app .progress-page .progress-controls :is(input, select) { min-height: 30px; min-block-size: 30px; padding-block: 2px; }
-  .concrete-app .progress-page .progress-heading-actions .ui-button { min-block-size: 30px; min-height: 30px; padding-block: 2px; }
+  .concrete-app .progress-page .progress-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-block-start: 1px solid var(--b-line); padding-block: 3px; max-inline-size: 100%; }
+  .concrete-app .progress-page .progress-controls { flex: 0 1 auto; margin-block-end: 0; gap: 6px 8px; }
+  .concrete-app .progress-page .progress-controls :is(input, select) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }
+  .concrete-app .progress-page .progress-heading-actions .ui-button { min-block-size: 28px; min-height: 28px; padding-block: 2px; }
   .concrete-app .progress-page .progress-selection-tools { flex: 1 1 auto; border-block: 0; padding-block: 0; min-inline-size: 0; max-inline-size: 100%; }
-  .concrete-app .progress-page .progress-selection-row { max-inline-size: 100%; }
-  .concrete-app .progress-page .progress-selection-name { max-inline-size: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .concrete-app .progress-page .progress-selection-row .ui-button { min-block-size: 30px; min-height: 30px; padding-block: 2px; }
+  .concrete-app .progress-page .progress-selection-row { max-inline-size: 100%; gap: 6px; }
+  .concrete-app .progress-page .progress-selection-name { max-inline-size: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .concrete-app .progress-page .progress-selection-row .ui-button { min-block-size: 28px; min-height: 28px; padding-block: 2px; }
+  .concrete-app .progress-page .progress-swatches button { inline-size: 24px; block-size: 24px; }
+  .concrete-app .progress-page .progress-extra-row { gap: 4px; padding-block: 3px; }
   .concrete-app .progress-page .progress-comparison-table caption { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .concrete-app .progress-page .progress-comparison-table thead tr:first-child th { padding-block: 4px; }
   .concrete-app .progress-page .progress-comparison-table thead small { margin-top: 0; }
@@ -606,6 +612,19 @@
   .concrete-app .app-install-btn:hover:not(:disabled) { background:#CCE8D4; border-color:var(--b-action); }
   .concrete-app .app-install-btn:disabled { opacity:.55; cursor:wait; }
   .concrete-app .app-install-btn svg { inline-size:14px; block-size:14px; flex-shrink:0; }
+
+  /* 현장 관리 모달 헤더의 신규 현장 등록 접기/펼치기 버튼 */
+  .concrete-app .site-modal-add-toggle {
+    display:inline-flex; align-items:center; justify-content:center; gap:4px;
+    min-block-size:30px; padding:0 11px; border-radius:7px;
+    border:1px solid var(--b-action); background:var(--b-action); color:#FFFFFF;
+    font-size:12px; font-weight:700; line-height:1; white-space:nowrap;
+    cursor:pointer; flex-shrink:0; transition:background .15s, border-color .15s, color .15s;
+  }
+  .concrete-app .site-modal-add-toggle:hover:not(:disabled) { background:var(--b-action-hover); border-color:var(--b-action-hover); }
+  .concrete-app .site-modal-add-toggle.is-open { background:var(--b-surface); color:var(--b-ink); border-color:var(--b-control); }
+  .concrete-app .site-modal-add-toggle.is-open:hover:not(:disabled) { background:var(--b-soft); }
+  .concrete-app .site-modal-add-toggle:disabled { opacity:.5; cursor:not-allowed; }
 
   .pwa-guide-dialog {
     width:min(380px, calc(100vw - 32px)); background:var(--b-surface); color:var(--b-ink);

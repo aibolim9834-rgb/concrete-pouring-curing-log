@@ -493,7 +493,7 @@ body {
 html.is-reordering-buildings, html.is-reordering-buildings * { cursor: grabbing !important; }
 /* The floating building header: a zero-height sticky anchor right under the toolbar block, so it never moves the page. */
 .progress-page .progress-float-anchor { position: sticky; top: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px)); z-index: 24; block-size: 0; }
-.progress-page .progress-float-header { position: absolute; top: 0; overflow-x: auto; scrollbar-width: none; background: var(--progress-surface); box-shadow: 0 3px 6px rgb(0 0 0 / .12); }
+.progress-page .progress-float-header { position: absolute; top: 0; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; background: var(--progress-surface); box-shadow: 0 3px 6px rgb(0 0 0 / .12); }
 .progress-page .progress-float-header::-webkit-scrollbar { display: none; }
 /* The always-visible horizontal scrollbar in the toolbar block, lined up with the table and moving it. */
 .progress-page .progress-building-scroll { max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; block-size: 16px; border-radius: 8px; }

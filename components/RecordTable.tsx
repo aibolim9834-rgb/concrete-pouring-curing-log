@@ -390,7 +390,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               <input
                 type="text"
                 aria-label="일지 검색"
-                placeholder="날짜, 위치, 레미콘사 검색..."
+                placeholder="동·층·레미콘사 검색"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-slate-500"
@@ -460,7 +460,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 일자·층·부위·기상·업체·강도·물량·살수·관리는 입력칸과 머리글이 들어가는 고정 폭이고(층은 "19F(옥상 파라펫)", 업체는 "레미콘사 ↕" 머리글,
                 강도는 "21, 27MPa"처럼 강도가 둘인 날, 물량은 "1386 m³ (231대)", 살수는 입력 줄의 "1일 3회 살수"가 한 줄에 들어가는 폭),
                 너비가 없는 동이 남는 폭을 모두 받습니다. */}
-            {['38px', '86px', undefined, '86px', '82px', '76px', '76px', '78px', '84px', '88px', '110px', '104px', '10%', '92px'].map((width, index) => <col key={index} style={width ? { width } : undefined} />)}
+            {['34px', '84px', undefined, '74px', '76px', '64px', '64px', '68px', '78px', '74px', '106px', '100px', '9.5%', '84px'].map((width, index) => <col key={index} style={width ? { width } : undefined} />)}
           </colgroup>
           <thead>
             {/* Row 1 Headers */}

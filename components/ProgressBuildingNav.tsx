@@ -8,6 +8,7 @@ interface ProgressBuildingNavProps {
   wrapRef: React.RefObject<HTMLDivElement | null>;
   buildings: NavBuilding[];
   activeId?: string;
+  layoutKey?: string;
   onPick?: (id: string) => void;
   onReorder?: (fromId: string, toIndex: number) => void;
   canReorder?: boolean;
@@ -101,7 +102,7 @@ function setRootDragging(active: boolean): void {
 // One button per building (the one in focus is marked) and a horizontal scrollbar that moves the table,
 // both in the fixed toolbar block so the table can be moved sideways from the top of the screen.
 // When canReorder is enabled, dragging a chip (or Alt+ArrowLeft/Right) reorders buildings directly.
-export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
+export function ProgressBuildingNav({ wrapRef, buildings, activeId, layoutKey = '', onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
   const [state, setState] = useState({ overflow: false, active: 0, left: 0, width: 0, inner: 0 });
   const [dragUi, setDragUi] = useState<{ from: number; dx: number } | null>(null);
   const chipsRef = useRef<HTMLDivElement>(null), trackRef = useRef<HTMLDivElement>(null);
@@ -130,7 +131,7 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick, onRe
     wrap.addEventListener('scroll', measure, { passive: true }); window.addEventListener('resize', measure);
     measure();
     return () => { observer.disconnect(); wrap.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-  }, [wrapRef, orderKey, measure]);
+  }, [wrapRef, orderKey, layoutKey, measure]);
 
   const showRow = buildings.length > 1;
   const showScroll = !activeId && showRow && state.overflow;
@@ -307,7 +308,7 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, onPick, onRe
 
 // A copy of the building header that sticks under the toolbar once the real header has scrolled away.
 // It scrolls sideways with the table (wheel or drag), without a scrollbar of its own: the toolbar block has one.
-export function ProgressFloatingHeader({ wrapRef, buildings }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[] }) {
+export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[]; layoutKey?: string }) {
   const [layout, setLayout] = useState<{ show: boolean; left: number; width: number; columns: number[]; groupHeight: number } | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null), stripRef = useRef<HTMLDivElement>(null);
   const orderKey = buildings.map(b => b.id).join(',');
@@ -327,7 +328,7 @@ export function ProgressFloatingHeader({ wrapRef, buildings }: { wrapRef: React.
     window.addEventListener('scroll', measure, { passive: true }); window.addEventListener('resize', measure);
     measure();
     return () => { observer.disconnect(); window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-  }, [wrapRef, orderKey, measure]);
+  }, [wrapRef, orderKey, layoutKey, measure]);
   // Cells reached with the arrow keys scroll clear of this row too.
   useEffect(() => {
     const root = document.documentElement.style;

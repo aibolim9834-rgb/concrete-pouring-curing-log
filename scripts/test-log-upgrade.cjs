@@ -1808,6 +1808,22 @@ function uiHarness(file, name, props, extra = {}) {
     const tree=rec.render();
     assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 동·구역')[0]?.props.placeholder,'동·구역');
     assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 층')[0]?.props.placeholder,'층');
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='일지 검색')[0]?.props.placeholder,'동·층·레미콘사 검색');
+  });
+  await check('SiteModal collapses 신규 현장 등록 when sites exist and opens automatically when empty',()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const one=(tree,pred)=>all(tree,pred)[0];
+    const base={isOpen:true,onClose(){},selectedSiteId:site.id,onSelectSite(){},onAddSite:async()=>{},onRenameSite:async()=>{},onDeleteSite:async()=>{},archives:[],archiveError:'',canRestore:true,onRestoreSite:async()=>{}};
+    const h=uiHarness('components/SiteModal.tsx','SiteModal',{...base,sites:[site]});
+    assert(!one(h.render(),n=>n.props?.['aria-label']==='신규 현장명'));
+    const toggle=one(h.render(),n=>String(n.props?.className||'').includes('site-modal-add-toggle'));
+    assert(toggle);assert.equal(toggle.props['aria-expanded'],false);
+    toggle.props.onClick();
+    assert(one(h.render(),n=>n.props?.['aria-label']==='신규 현장명'));
+    assert.equal(one(h.render(),n=>String(n.props?.className||'').includes('site-modal-add-toggle')).props['aria-expanded'],true);
+    const empty=uiHarness('components/SiteModal.tsx','SiteModal',{...base,sites:[],selectedSiteId:''});
+    assert(one(empty.render(),n=>n.props?.['aria-label']==='신규 현장명'));
+    assert(!one(empty.render(),n=>String(n.props?.className||'').includes('site-modal-add-toggle')));
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
