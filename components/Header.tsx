@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Site } from '@/lib/types';
 import { Building2, Database } from 'lucide-react';
 import { PwaInstallButton, PwaInstallGuideModal, usePwaInstall } from './PwaInstallButton';
@@ -34,9 +34,28 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigate,
 }) => {
   const pwaInstall = usePwaInstall();
+  const headerRef = useRef<HTMLElement>(null);
+
+  // 타설일지·타설현황 고정 머리글이 헤더 바로 아래에 붙도록 헤더 높이를 CSS 변수로 동기화한다.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || typeof window === 'undefined') return;
+    const sync = (): void => {
+      const height = getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0;
+      document.documentElement.style.setProperty('--app-header-height', `${height}px`);
+    };
+    sync();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    observer?.observe(header);
+    window.addEventListener('resize', sync);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
 
   return (
-    <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-30 shadow-md">
+    <header ref={headerRef} className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-30 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3.5">
         <div className="app-header-layout">
 

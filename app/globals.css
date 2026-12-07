@@ -340,8 +340,14 @@ body {
 }
 @media(max-width:640px) {  .concrete-app { --con1-page-gutter:16px; } }
 @media screen and (min-width:1280px) { .concrete-app { --con1-page-gutter:40px; } }
-/* The inline editor stays inside the original date cell and keeps its row height. */
-.concrete-app .inline-cell-edit { position:relative; display:flex; align-items:center; gap:3px; min-block-size:27px; margin:0; padding:0 3px; background:#253247; outline:2px solid #93c5fd; outline-offset:-2px; }
+/* 셀 위 오버레이 편집으로 날짜 수정 중에도 동 열 폭과 행 높이가 흔들리지 않게 유지한다. */
+.progress-comparison-table td[data-date-field].is-inline-editing { position:relative; z-index:18; overflow:visible; }
+.progress-comparison-table .progress-cell-spacer { display:block; visibility:hidden; pointer-events:none; user-select:none; }
+.progress-comparison-table .inline-cell-overlay { position:absolute; inset-block-start:0; z-index:19; min-inline-size:124px; border-radius:5px; background:var(--progress-surface); box-shadow:0 6px 18px rgb(0 0 0 / .22); }
+.progress-comparison-table .inline-cell-overlay.is-wide { min-inline-size:184px; }
+.progress-comparison-table td[data-date-field=planned] .inline-cell-overlay { inset-inline-start:-2px; }
+.progress-comparison-table td[data-date-field=actual] .inline-cell-overlay { inset-inline-end:-2px; }
+.concrete-app .inline-cell-edit { position:relative; display:flex; align-items:center; gap:3px; min-block-size:27px; inline-size:100%; margin:0; padding:0 3px; border-radius:5px; background:#253247; outline:2px solid #93c5fd; outline-offset:-2px; }
 .concrete-app .inline-cell-edit button { flex:0 0 23px; inline-size:23px; min-block-size:25px; block-size:25px; padding:0; border:1px solid #64748b; border-radius:3px; background:#1e293b; color:#e7edf5; font-size:14px; line-height:20px; }
 .inline-cell-error { margin:0; padding:4px; color:#fecaca; background:#450a0a; white-space:normal; }
 /* YY-MM-DD entry with a native calendar picker; ISO dates remain the calculation source. */
@@ -371,7 +377,7 @@ body {
   --progress-floor-width:60px;
   --progress-date-width:80px;
   --progress-gap-width:68px;
-  --progress-edit-width:170px;
+  --progress-edit-width:var(--progress-date-width);
   --progress-table-width:calc(var(--progress-stage-width) + var(--progress-building-count,1) * (2 * var(--progress-date-width) + var(--progress-gap-width)) + var(--progress-editor-count,0) * (var(--progress-edit-width) - var(--progress-date-width)) + var(--progress-extra-width,0px));
   width:var(--progress-table-width); min-width:var(--progress-table-width);
 }

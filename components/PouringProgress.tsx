@@ -456,7 +456,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   function renderInlineDate() {
     if(!inlineEdit)return null;
     const field=inlineEdit.field==='planned'?'예정일':inlineEdit.add?'추가할 타설일':'타설일';
-    return <><form className="inline-cell-edit" aria-label={field+' 셀 직접 편집'} onSubmit={e=>{e.preventDefault();void saveInline();}} onKeyDown={e=>{
+    return <div className={cn('inline-cell-overlay', (inlineEdit.add || inlineEdit.list) && 'is-wide')}><form className="inline-cell-edit" aria-label={field+' 셀 직접 편집'} onSubmit={e=>{e.preventDefault();void saveInline();}} onKeyDown={e=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelInline();}
       if(e.key==='Enter' && e.target===inlineDateRef.current){e.preventDefault();e.stopPropagation();if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229)return;void saveInline();}
     }}>
@@ -464,7 +464,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       {inlineEdit.add && <span className="inline-add-prev"><span className="sr-only">기존 타설일 </span>{pourDatesLabel(document.buildings.find(b=>b.id===inlineEdit.bid)?.records[inlineEdit.sid])},</span>}
       {inlineEdit.list ? <input id="inline-cell-date" ref={inlineDateRef} type="text" className="inline-date-list" inputMode="numeric" autoComplete="off" spellCheck={false} aria-label="셀 타설일 목록, 쉼표로 구분" aria-describedby={inlineEdit.error?'inline-cell-error':'inline-cell-help'} aria-invalid={!!inlineEdit.error} disabled={saving || stale} value={inlineEdit.value} onChange={e=>setInlineEdit(current=>current?{...current,value:e.target.value,error:''}:null)} onBlur={()=>{void saveInline();}}/>
         : <ShortDateInput id="inline-cell-date" inputRef={inlineDateRef} label={'셀 '+field} value={inlineEdit.value} onChange={setInlineValue} onCommit={queueInlineSave} disabled={saving || stale} describedBy={inlineEdit.error?'inline-cell-error':'inline-cell-help'} invalid={!!inlineEdit.error}/>}
-    </form>{inlineEdit.error && <p id="inline-cell-error" role="alert" className="inline-cell-error">{inlineEdit.error}</p>}</>;
+    </form>{inlineEdit.error && <p id="inline-cell-error" role="alert" className="inline-cell-error">{inlineEdit.error}</p>}</div>;
   }
   async function chooseColor(nextColor: string) {
     if (!snapshot || lock.current || stale || !selected.length) return;
@@ -678,7 +678,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     <ProgressPrint buildings={filteredBuildings} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
       <div><ProgressFloatingHeader wrapRef={tableWrapRef} buildings={floatBuildings} layoutKey={panel ?? ''}/>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
-        <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': inlineEdit ? 1 : 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
+        <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
           <caption>{site.name} 타설현황 · {shortDate(basis)} 기준 · 동별 입면 정렬(층·예정일·타설일·차이)</caption>
           {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}
           <thead>
@@ -706,7 +706,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
                 {(['planned','actual'] as const).map(field => {
                   const key = `${recordKey}:${field}`, fieldName = field === 'planned' ? '예정일' : '타설일';
                   const value = (field === 'planned' ? record?.plannedDate : record?.date) || '', label = field === 'actual' && record?.dates ? pourDatesLabel(record) : value ? shortDate(value,'.') : '';
-                  return <td key={field} data-date-field={field}>{inlineEdit?.key === key ? renderInlineDate() : <button
+                  return <td key={field} data-date-field={field} className={inlineEdit?.key === key ? 'is-inline-editing' : undefined}>{inlineEdit?.key === key ? <><span className="progress-cell progress-cell-spacer" aria-hidden="true">{label || '—'}</span>{renderInlineDate()}</> : <button
                     ref={node => { if (node) cellNodes.current.set(key,node); else cellNodes.current.delete(key); }}
                     disabled={saving || stale} title={(field === 'actual' ? '타설일(층 바닥 기준)' : fieldName)+' · 더블클릭, Enter 또는 숫자 입력으로 직접 수정'}
                     onDoubleClick={() => beginInline(b.id,stage.id,field)}

@@ -72,6 +72,7 @@
   .concrete-app .ui-button.ui-primary, .concrete-app .progress-page .ui-button.ui-primary { background:var(--b-action); color:var(--b-surface); border-color:var(--b-action); }
   .concrete-app .ui-button.ui-primary:hover:not(:disabled) { background:var(--b-action-hover); }
   .concrete-app .ui-button.ui-danger, .concrete-app .progress-page .ui-button.ui-danger { color:var(--b-danger); }
+  .concrete-app .log-card-shell { overflow:clip; }
   .concrete-app .record-log-wrap { max-inline-size:100%; }
   .concrete-app .record-row-actions { gap:6px; }
   .concrete-app .record-row-actions button { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); }
@@ -80,9 +81,13 @@
   .concrete-app .record-log-table thead th { padding-block:3px; }
   .concrete-app .record-log-table .record-display-row > td { padding-block:5px; }
   .concrete-app .record-log-table thead tr:first-child > th:first-child { white-space:nowrap; }
-  .concrete-app .record-log-table tbody td:is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(9),:nth-child(10)) { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+  .concrete-app .record-log-table tbody td:is(:nth-child(3),:nth-child(4),:nth-child(9),:nth-child(10)) { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
   /* 동(구역) 열 폭을 넓힌 뒤 한글 단어가 글자 단위로 쪼개지지 않도록 break-word를 적용한다. */
   .concrete-app .record-log-table tbody td:nth-child(3) { word-break:keep-all; overflow-wrap:break-word; }
+  /* 벽/슬라브 열(기초(MAT) 등)은 배지와 수정 드롭다운을 한 줄 높이로 유지한다. */
+  .concrete-app .record-log-table tbody td:nth-child(5),
+  .concrete-app .record-log-table tbody td:nth-child(5) > span,
+  .concrete-app .record-log-table tbody td:nth-child(5) select { white-space:nowrap; }
   .concrete-app .record-log-table tbody td:nth-child(9) { max-inline-size:none; overflow:visible; text-overflow:clip; }
   .concrete-app .record-log-table tbody :is(td:nth-child(5),td:nth-child(9),td:nth-child(12),td:nth-child(13)),
   .concrete-app .record-log-table tbody :is(td:nth-child(5),td:nth-child(9),td:nth-child(12),td:nth-child(13)) :is(input,select) { text-align:center; }
@@ -322,6 +327,7 @@
   .concrete-app .record-log-table .record-row-actions button { width: 24px; height: 24px; }
   .concrete-app .record-log-table .log-quick-add-row > td { padding-block: 3px; }
   .concrete-app .record-log-table .log-quick-add-row :is(input, select, button) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }
+  .concrete-app .record-log-table tbody tr:not(.record-display-row):not(.log-quick-add-row) :is(input, select) { min-height: 28px; block-size: 28px; padding-block: 2px; }
   /* Header rows one step smaller: 11px text and lower sort buttons take the two rows from 65px to 49px. */
   .concrete-app .record-log-table thead th { font-size: 11px; padding-block: 1px; }
   .concrete-app .record-log-table thead .log-sort-button { font-size: inherit; gap: 0 2px; min-block-size: 24px; padding: 1px 2px; }
@@ -854,4 +860,34 @@
   .concrete-app .log-period-preset-select {
     grid-column:1 / -1; inline-size:100%;
   }
+}
+@media screen and (min-width:1260px) {
+  /* PC 1260px 이상에서는 타설일지 표가 가로로 넘치지 않으므로 overflow-x: clip으로 전환해 세로 스크롤 시 열 제목을 헤더 아래에 고정한다. */
+  .concrete-app .record-log-wrap { overflow-x:clip; }
+  .concrete-app .record-log-table thead {
+    position:sticky;
+    top:var(--app-header-height, 126px);
+    z-index:15;
+    box-shadow:0 2px 6px rgb(0 0 0 / .08);
+  }
+  .concrete-app .record-log-table thead th {
+    background:var(--b-head);
+    box-shadow:inset 0 -1px 0 var(--b-line), inset -1px 0 0 var(--b-line);
+  }
+  .concrete-app .record-log-table thead tr:first-child > th:last-child {
+    box-shadow:inset 0 -1px 0 var(--b-line);
+  }
+}
+@media screen and (min-width:1440px) {
+  /* 넓은 화면에서는 동(구역)에 여백이 몰리지 않도록 보양 열에도 여유 폭을 배분한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:15.5%!important; }
+}
+@media screen and (min-width:1600px) {
+  /* 1920px급 와이드 모니터에서 타설일지 본문과 헤더를 1560px 중앙 정렬로 정돈한다. */
+  .concrete-app:has(.record-log-table) > header > .max-w-7xl,
+  .concrete-app:has(.record-log-table) > .max-w-7xl {
+    max-inline-size:1560px;
+    margin-inline:auto;
+  }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:17%!important; }
 }
