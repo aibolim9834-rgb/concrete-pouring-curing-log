@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Site, PouringLog, PouringLogInput } from '@/lib/types';
 import type { WeatherArea } from '@/lib/kma-area';
@@ -10,18 +11,12 @@ import { dbError } from '@/lib/db-error';
 import { describeError, isPageLeaving, logEvent, markPageLeaving, noteAction, resetPageLeaving, startEventLog, tracked } from '@/lib/event-log';
 import { RequestTimeoutError, timed, WRITE_TIMEOUT_MESSAGE } from '@/lib/request-timeout';
 import { Header } from '@/components/Header';
-import { SummaryCards } from '@/components/SummaryCards';
-import { RecordTable } from '@/components/RecordTable';
 import { SiteModal } from '@/components/SiteModal';
-import { PrintView } from '@/components/PrintView';
-import { SitePhotos } from '@/components/SitePhotos';
-import { PouringProgress } from '@/components/PouringProgress';
 
 import { archiveSite, assertNewSiteName, isClosedSite, listSiteArchives, pickerSites, removeLocalSite, restoreLocalSite, SiteArchive, sortSites } from '@/lib/site-archive';
 import { downloadFile, progressId, validDate } from '@/lib/pouring-progress';
 import { shortDate } from '@/lib/date-only';
 import { readLocalData, writeLocalData, validateLogInput, filterLogs, emptyLogFilters, LogFilters, sortLogs, defaultLogSort, LogSort } from '@/lib/log-data';
-import { BackupManager } from './BackupManager';
 import { askConfirm, ConfirmHost } from '@/components/ConfirmDialog';
 import { nextSiteCode } from '@/lib/site-code';
 import { loadCloudLogData, readCloudLogTabCache, writeCloudLogTabCache } from '@/lib/cloud-log-data';
@@ -34,6 +29,22 @@ import { normalizeLogPunctuation } from '@/lib/comma-space';
 import { normalizeFloor } from '@/lib/floor';
 import { ReportOptions } from '@/lib/daily-report';
 import { useTodayWeather, useWeatherWarnings } from '@/lib/use-site-weather';
+
+// 탭별 본문과 인쇄·로컬 백업 화면을 동적 분리해 현재 열지 않은 탭의 JS 다운로드를 생략한다.
+const SummaryCards = dynamic(() => import('@/components/SummaryCards').then(m => m.SummaryCards));
+const RecordTable = dynamic(() => import('@/components/RecordTable').then(m => m.RecordTable), {
+  loading: () => <p className="ui-note" role="status">일지를 불러오는 중입니다.</p>,
+});
+const PouringProgress = dynamic(() => import('@/components/PouringProgress').then(m => m.PouringProgress), {
+  loading: () => <p className="ui-note" role="status">타설현황을 불러오는 중입니다.</p>,
+});
+const SitePhotos = dynamic(() => import('@/components/SitePhotos').then(m => m.SitePhotos), {
+  loading: () => <p className="ui-note" role="status">사진 화면을 불러오는 중입니다.</p>,
+});
+const PrintView = dynamic(() => import('@/components/PrintView').then(m => m.PrintView), {
+  loading: () => <p className="ui-note" role="status">인쇄 화면을 준비하는 중입니다.</p>,
+});
+const BackupManager = dynamic(() => import('./BackupManager').then(m => m.BackupManager));
 
 export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | 'progress' | 'photos' }) {
   // 작업 기록 (lib/event-log.ts): which screen an event came from.

@@ -40,7 +40,11 @@ function appHarness(result, local = false, overrides = {}) {
   const react = {useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect){effects.push(effect);},useRef(value){const i=refCursor++;return refs[i] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const supabase={from(){const q={update(){return q;},insert(){return q;},delete(){return q;},eq(){return q;},select(){return q;},abortSignal(){return q;},single:async()=>result,maybeSingle:async()=>result,then:(resolve,reject)=>Promise.resolve(result).then(resolve,reject)};return q;}};
-  const deps = {react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({push:url=>navigation.push(url)})},'@/lib/supabase':{supabase,checkSupabaseHealth:async()=>false},'@/lib/log-data':data,'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/pouring-progress':model,'./BackupManager':{BackupManager:'BackupManager'}};
+  const dynamicStub = loader => {
+    const match = String(loader).match(/\.([A-Z]\w*)\b|components\/([A-Z]\w*)|\.\/([A-Z]\w*)/);
+    return match ? (match[1] || match[2] || match[3]) : 'DynamicComponent';
+  };
+  const deps = {react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/dynamic':{default:dynamicStub},'next/navigation':{useRouter:()=>({push:url=>navigation.push(url)})},'@/lib/supabase':{supabase,checkSupabaseHealth:async()=>false},'@/lib/log-data':data,'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/pouring-progress':model,'./BackupManager':{BackupManager:'BackupManager'}};
   deps['@/lib/site-code']=load('lib/site-code.ts');
   deps['@/lib/cloud-log-data']={loadCloudLogData:async()=>({sites:[site],logs:[log]})};
   deps['@/lib/xlsx']=load('lib/xlsx.ts',{},{TextEncoder});deps['@/lib/log-export']=load('lib/log-export.ts',{'./xlsx':deps['@/lib/xlsx'],'./strength':load('lib/strength.ts'),'./watering':load('lib/watering.ts')});deps['@/lib/pouring-progress']={...model,downloadFile:(name,content)=>{assert(name.endsWith('.xlsx'));csv=Buffer.from(content).toString('utf8');}};
