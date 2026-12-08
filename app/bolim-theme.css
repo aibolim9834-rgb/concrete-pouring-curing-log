@@ -312,6 +312,8 @@
 /* Denser PC layout (2026-11-02): same 12px text, less padding and lower controls so more rows fit on one screen.
    Phones keep their own, larger touch sizes. */
 @media screen and (min-width: 761px) {
+  /* 사진·일지가 0건인 짧은 탭으로 이동해도 세로 스크롤바 유무에 따른 헤더 좌우 이동이 생기지 않도록 여백을 고정한다. */
+  html { scrollbar-gutter: stable; }
   /* 타설일지: summary cards, toolbar, filters with labels beside their fields, and 29px rows. */
   .concrete-app .summary-cards { gap: 10px; margin-bottom: 10px; }
   .concrete-app .summary-cards > .summary-card-full { padding: 10px 14px; }
