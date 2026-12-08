@@ -283,5 +283,78 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const empty=files(Buffer.from(x.xlsxFile('빈 일지',cols,[],{title:'현장',total:{label:'합계',columns:[3]}})))['xl/worksheets/sheet1.xml'];
   assert(!empty.includes('SUBTOTAL'));assert(empty.includes('<autoFilter ref="A2:D2"/>'));
  });
+ await check('volume summary aggregates month, vendor-grouped pair, company, strength and member with exact totals',()=>{
+  const strength=load('lib/strength.ts',{});
+  const vs=load('lib/volume-summary.ts',{'./remicon':remicon,'./strength':strength,'./pouring-progress':model});
+  const sample=[
+   {...data.newLog(site.id),id:'l1',date:'2026-10-05',remicon_company:'영빈레미콘',strength:'30MPA',member_type:'슬라브',volume:10.1},
+   {...data.newLog(site.id),id:'l2',date:'2026-10-12',remicon_company:'영빈',strength:'30',member_type:'슬라브',volume:20.2},
+   {...data.newLog(site.id),id:'l3',date:'2026-11-03',remicon_company:'영빈',strength:'27MPa',member_type:'벽체',volume:12},
+   {...data.newLog(site.id),id:'l4',date:'2026-11-18',remicon_company:'국민레미콘, 삼표레미콘',strength:'',member_type:'',volume:18},
+   {...data.newLog(site.id),id:'l5',date:'2026-11-20',remicon_company:'',strength:'27',member_type:'기초',volume:0},
+  ];
+  const s=vs.summarizeLogVolumes(sample);
+  assert.equal(s.count,5);
+  assert.equal(s.volume,60.3);
+  // Row-level trucks: ceil(10.1/6)=2, ceil(20.2/6)=4, ceil(12/6)=2, ceil(18/6)=3, 0 -> 11
+  assert.equal(s.trucks,11);
+  // Months descending: 2026-11 first, then 2026-10
+  assert.equal(JSON.stringify(s.byMonth.map(r=>[r.key,r.count,r.volume])),JSON.stringify([['2026-11',3,30],['2026-10',2,30.3]]));
+  // Pair: 영빈 (total 42.3) first -> 30MPa (30.3) then 27MPa (12), next 국민, 삼표 (18, isVendorStart=true), next 미입력 (0, isVendorStart=true)
+  assert.equal(JSON.stringify(s.byPair.map(r=>[r.label,r.subLabel,r.volume,r.isVendorStart,r.isMissing,r.isSubMissing])),JSON.stringify([
+   ['영빈','30MPa',30.3,false,false,false],
+   ['영빈','27MPa',12,false,false,false],
+   ['국민, 삼표','미입력',18,true,false,true],
+   ['미입력','27MPa',0,true,true,false],
+  ]));
+  // Month drill-down
+  const nov=vs.filterLogsByMonth(sample,'2026-11');
+  assert.equal(nov.length,3);
+  assert.equal(vs.summarizeLogVolumes(nov).volume,30);
+  // Empty / zero volume never produces NaN
+  const emptySum=vs.summarizeLogVolumes([]);
+  assert.equal(emptySum.volume,0);assert.equal(emptySum.byMonth.length,0);
+  const zeroSum=vs.summarizeLogVolumes([sample[4]]);
+  assert.equal(zeroSum.byMonth[0].ratio,0);
+  // Copy text includes site, period, rows and total
+  const text=vs.formatVolumeSummaryText('검증 현장','2026년 11월','pair',vs.summarizeLogVolumes(nov));
+  assert(text.includes('[검증 현장] 레미콘사·강도별 물량 집계 (2026년 11월)'));
+  assert(text.includes('국민, 삼표 · 미입력'));
+  assert(text.includes('합계: 30 m³ (5대, 3건)'));
+ });
+ await check('3-sheet Excel workbook exports 타설일지, 월별물량 and 물량집계 as a valid stored zip',()=>{
+  const x=load('lib/xlsx.ts',{},{TextEncoder});
+  const strength=load('lib/strength.ts',{});
+  const watering=load('lib/watering.ts',{});
+  const dateOnly=load('lib/date-only.ts',{'./pouring-progress':model});
+  const vs=load('lib/volume-summary.ts',{'./remicon':remicon,'./strength':strength,'./pouring-progress':model});
+  const exp=load('lib/log-export.ts',{'./xlsx':x,'./strength':strength,'./watering':watering,'./date-only':dateOnly,'./volume-summary':vs});
+  const sample=[
+   {...data.newLog(site.id),id:'e1',date:'2026-11-05',building:'101동',floor:'1F',member_type:'슬라브',remicon_company:'영빈레미콘',strength:'30',volume:120},
+   {...data.newLog(site.id),id:'e2',date:'2026-10-20',building:'102동',floor:'2F',member_type:'벽체',remicon_company:'국민',strength:'27MPa',volume:60},
+  ];
+  const sheets=exp.logWorkbookSheets('검증 현장',sample);
+  assert.equal(JSON.stringify(sheets.map(s=>s.name)),JSON.stringify(['타설일지','월별물량','물량집계']));
+  const bytes=Buffer.from(x.xlsxWorkbook(sheets));
+  const files={};let at=0;
+  while(bytes.readUInt32LE(at)===0x04034b50){
+   const size=bytes.readUInt32LE(at+18),n=bytes.readUInt16LE(at+26),crc=bytes.readUInt32LE(at+14);
+   const name=bytes.subarray(at+30,at+30+n).toString(),content=bytes.subarray(at+30+n,at+30+n+size);
+   assert.equal(require('node:zlib').crc32(content),crc,name);
+   files[name]=content.toString('utf8');
+   at+=30+n+size;
+  }
+  assert.deepEqual(Object.keys(files),['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/styles.xml','xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml','xl/worksheets/sheet3.xml']);
+  assert(files['xl/workbook.xml'].includes('name="타설일지" sheetId="1" r:id="rId1"'));
+  assert(files['xl/workbook.xml'].includes('name="월별물량" sheetId="2" r:id="rId2"'));
+  assert(files['xl/workbook.xml'].includes('name="물량집계" sheetId="3" r:id="rId3"'));
+  assert(files['xl/workbook.xml'].includes('localSheetId="2"'));
+  assert(files['xl/_rels/workbook.xml.rels'].includes('Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"'));
+  assert(files['xl/worksheets/sheet1.xml'].includes('SUBTOTAL(109,K4:K5)'));
+  assert(files['xl/worksheets/sheet2.xml'].includes('2026-11'));
+  assert(files['xl/worksheets/sheet2.xml'].includes('SUBTOTAL(109,C4:C5)'));
+  assert(files['xl/worksheets/sheet3.xml'].includes('영빈'));
+  assert(files['xl/worksheets/sheet3.xml'].includes('SUBTOTAL(109,D4:D5)'));
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -9,6 +9,7 @@ import { WateringSelect } from './WateringSelect';
 import { MobileLogSheet } from './MobileLogSheet';
 import { ShortDateInput } from './ShortDateInput';
 import { DailyReportDialog } from './DailyReportDialog';
+import { VolumeSummaryDialog } from './VolumeSummaryDialog';
 import { ExportMenu } from './ExportMenu';
 import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
@@ -33,7 +34,8 @@ import {
   X,
   ClipboardCopy,
   Copy,
-  ArrowUp
+  ArrowUp,
+  BarChart3
 } from 'lucide-react';
 
 interface RecordTableProps {
@@ -122,6 +124,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const activeWeatherFill = weatherFill.date === newRowData.date ? weatherFill : { date: newRowData.date, loading: false, notice: '', error: '' };
   // 기존 테스트의 state 인덱스 호환을 위해 스크롤 UI 상태는 훅 뒤에 둔다.
   const [showBackTop, setShowBackTop] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -411,6 +414,12 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             {phoneSorts.map(([label, option]) => <option key={label} value={`${option.key}:${option.direction}`}>{label}</option>)}
           </select>
 
+          <button type="button" className="ui-button log-summary-button" onClick={() => setSummaryOpen(true)} disabled={!filteredLogs.length}
+            title={filteredLogs.length ? '조회된 일지의 월별·레미콘사·강도별 물량 집계 보기' : '조회된 일지가 있어야 집계를 볼 수 있습니다'}>
+            <BarChart3 className="w-4 h-4" aria-hidden="true" />
+            <span className="log-summary-label-pc">물량 집계</span>
+            <span className="log-summary-label-mob">집계</span>
+          </button>
           <button type="button" className="ui-button log-report-button" onClick={() => setReportOpen(true)} disabled={!logs.length}
             title={logs.length ? '선택한 날짜의 일지로 카톡·문자용 보고 문구 만들기' : '일지가 있어야 보고 문구를 만들 수 있습니다'}>
             <ClipboardCopy className="w-4 h-4" aria-hidden="true" />보고 문구
@@ -1046,6 +1055,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       {site && reportOpen && <DailyReportDialog site={site} logs={logs} canSave={!readOnly && !blocked && !!onSaveReportOptions}
         onSaveOptions={async options => { if (!onSaveReportOptions) throw new Error('저장 경로를 확인해주세요.'); await onSaveReportOptions(options); }}
         onClose={() => setReportOpen(false)} />}
+      {site && summaryOpen && <VolumeSummaryDialog siteName={site.name} logs={filteredLogs} onExportExcel={onExportExcel}
+        onClose={() => setSummaryOpen(false)} />}
       {showBackTop && (
         <button
           type="button"

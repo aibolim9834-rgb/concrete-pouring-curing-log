@@ -72,7 +72,7 @@ function uiHarness(file, name, props, extra = {}) {
   const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
-  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'./WeatherHourlyPanel':{WeatherHourlyPanel:'WeatherHourlyPanel'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/kakao-area':{fetchAddressArea:async()=>null},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
+  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'./WeatherHourlyPanel':{WeatherHourlyPanel:'WeatherHourlyPanel'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/kakao-area':{fetchAddressArea:async()=>null},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
   return {states,events,get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return exports[name](props);}};
 }
 (async()=>{
@@ -1197,7 +1197,7 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/progress-rebase':load('lib/progress-rebase.ts'),
       '@/lib/event-log':eventLogStub,
       '@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
-      '@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>''},
+      '@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>'',xlsxWorkbook:()=>''},
       '@/lib/progress-image':{progressImage:async()=>''},
       '@/lib/progress-editor':load('lib/progress-editor.ts'),
     };
@@ -1561,7 +1561,7 @@ function uiHarness(file, name, props, extra = {}) {
     const mod=load('components/RecordTable.tsx',{
       react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
       './WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},
-      './ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},
+      './ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},
       './ExportMenu':{ExportMenu:'ExportMenu'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},
       '@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),
       '@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),
@@ -1828,6 +1828,24 @@ function uiHarness(file, name, props, extra = {}) {
     const empty=uiHarness('components/SiteModal.tsx','SiteModal',{...base,sites:[],selectedSiteId:''});
     assert(one(empty.render(),n=>n.props?.['aria-label']==='신규 현장명'));
     assert(!one(empty.render(),n=>String(n.props?.className||'').includes('site-modal-add-toggle')));
+  });
+  await check('RecordTable volume summary button passes filteredLogs to VolumeSummaryDialog and works in readOnly mode',()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const one=(tree,pred)=>all(tree,pred)[0];
+    const log2={...log,id:'log-b',date:'2026-09-01',building:'102동',volume:24};
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[log,log2],site,filters:{...data.emptyLogFilters(),building:'102동'},sort:data.defaultLogSort,readOnly:true,onExportExcel(){},
+    });
+    const btn=one(h.render(),n=>n.type==='button'&&String(n.props?.className||'').includes('log-summary-button'));
+    assert(btn);assert.equal(btn.props.disabled,false);
+    btn.props.onClick();
+    const dlg=one(h.render(),n=>n.type==='VolumeSummaryDialog');
+    assert(dlg);assert.equal(dlg.props.logs.length,1);assert.equal(dlg.props.logs[0].id,'log-b');
+    const empty=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[log],site,filters:{...data.emptyLogFilters(),building:'999동'},sort:data.defaultLogSort,
+    });
+    const emptyBtn=one(empty.render(),n=>n.type==='button'&&String(n.props?.className||'').includes('log-summary-button'));
+    assert(emptyBtn);assert.equal(emptyBtn.props.disabled,true);
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

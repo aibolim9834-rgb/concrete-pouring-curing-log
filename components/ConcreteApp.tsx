@@ -20,8 +20,8 @@ import { readLocalData, writeLocalData, validateLogInput, filterLogs, emptyLogFi
 import { askConfirm, ConfirmHost } from '@/components/ConfirmDialog';
 import { nextSiteCode } from '@/lib/site-code';
 import { loadCloudLogData, readCloudLogTabCache, writeCloudLogTabCache } from '@/lib/cloud-log-data';
-import { LOG_COLUMNS, logRows, logSheetOptions } from '@/lib/log-export';
-import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
+import { logWorkbookSheets } from '@/lib/log-export';
+import { XLSX_TYPE, xlsxWorkbook } from '@/lib/xlsx';
 import { normalizeWatering, normalizeProtection } from '@/lib/watering';
 import { normalizeStrength } from '@/lib/strength';
 import { normalizeRemicon } from '@/lib/remicon';
@@ -465,7 +465,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       alert('내보낼 현장을 선택해주세요.');
       return;
     }
-    downloadFile(`${currentSite.name || '현장'}_콘크리트_타설_양생_일지.xlsx`, xlsxFile('타설일지', LOG_COLUMNS, logRows(viewedLogs), logSheetOptions(currentSite.name || '현장', viewedLogs)), XLSX_TYPE);
+    downloadFile(`${currentSite.name || '현장'}_콘크리트_타설_양생_일지.xlsx`, xlsxWorkbook(logWorkbookSheets(currentSite.name || '현장', viewedLogs)), XLSX_TYPE);
   };
 
   // 일지 opens the 인쇄/보고서 서식 view; 타설현황 prints its own table.
