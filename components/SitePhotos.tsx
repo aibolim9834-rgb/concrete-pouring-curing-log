@@ -975,7 +975,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
             <span className="photo-drop-pointer">{activeVault.title} 사진을 끌어다 놓거나 Ctrl+V로 붙여넣으세요</span>
             <span className="photo-drop-touch">{activeVault.title} 사진을 찍거나 골라서 올리세요</span>
           </strong>
-          <p className="ui-note">여기에 올린 사진은 {activeVault.title} 사진함에만 보관됩니다.</p>
           <input
             ref={input}
             id="site-photo-files"
@@ -1032,7 +1031,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           <div className="photo-list-summary">
             <div className="photo-heading">
               <h2 className="ui-section-title">
-                등록한 {activeVault.title} 사진 <span className="ui-note font-normal">{live.length}장</span>
+                등록한 {activeVault.title} 사진 <span className="photo-count-pill">{live.length}장</span>
               </h2>
               {storageInfo && (
                 <span
@@ -1092,7 +1091,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         {!groups.length && (
           <div className="photo-empty-guide">
             <strong>등록한 {activeVault.title} 사진이 없습니다.</strong>
-            <p className="ui-note">{activeVault.desc}</p>
           </div>
         )}
 

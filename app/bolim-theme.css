@@ -362,6 +362,15 @@
   .concrete-app .progress-page .progress-selection-row { max-inline-size: 100%; gap: 6px; }
   .concrete-app .progress-page .progress-selection-name { max-inline-size: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .concrete-app .progress-page .progress-selection-row .ui-button { min-block-size: 28px; min-height: 28px; padding-block: 2px; }
+  /* 동·층 관리 층 행: 수정·삭제 버튼 사이에 구분선과 여백을 두어 삭제 오조작을 줄인다. */
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger { position: relative; margin-inline-start: 11px; }
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger::before { content: ""; position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 1px; height: 15px; background: var(--b-control); pointer-events: none; }
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger:hover:not(:disabled) { border-color: var(--b-danger); background: var(--b-danger-soft); }
+  /* 타설현황 기록 지우기: 색 지움과 구분선으로 분리하고 위험 톤을 적용한다. */
+  .concrete-app .progress-page .progress-selection-row .progress-clear-record { position: relative; margin-inline-start: 10px; }
+  .concrete-app .progress-page .progress-selection-row .progress-clear-record::before { content: ""; position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 1px; height: 18px; background: var(--b-control); pointer-events: none; }
+  .concrete-app .progress-page .progress-clear-record:not(:disabled) { border-color: #E8C5C8; background: #FFFBFB; color: var(--b-danger); }
+  .concrete-app .progress-page .progress-clear-record:hover:not(:disabled) { border-color: var(--b-danger); background: var(--b-danger-soft); }
   .concrete-app .progress-page .progress-swatches button { inline-size: 24px; block-size: 24px; }
   .concrete-app .progress-page .progress-extra-row { gap: 4px; padding-block: 3px; }
   .concrete-app .progress-page .progress-comparison-table caption { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -375,7 +384,7 @@
   .concrete-app .photo-upload-actions .ui-button { min-block-size: 30px; min-height: 30px; padding-block: 2px; }
 }
 @media screen and (min-width: 1521px) {
-  .concrete-app .progress-page .progress-toolbar-divider { display: inline-block; inline-size: 1px; block-size: 20px; background: var(--b-line); flex: none; }
+  .concrete-app .progress-page .progress-toolbar-divider { display: inline-block; inline-size: 1px; block-size: 20px; background: var(--b-control); margin-inline: 2px; flex: none; }
 }
 
 /* Button heights on PC (2026-11-02), four steps with 12px text: 34px page navigation, 30px ordinary buttons,
@@ -788,7 +797,6 @@
   .concrete-app .photo-vault-guide-table tbody tr { cursor:pointer; }
   .concrete-app .photo-vault-guide-table tbody tr:hover { background:var(--b-soft); }
   .concrete-app .photo-vault-guide-table tbody tr.is-current { background:var(--b-selected); }
-  .concrete-app .photo-vault-panel { border-top:2px solid var(--b-action); }
   .concrete-app .photo-vault-badge { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:5px; border:1px solid var(--b-line); background:var(--b-soft); color:var(--b-ink); font-size:11.5px; font-weight:700; line-height:1.4; white-space:nowrap; }
   .concrete-app .photo-vault-badge-dot { width:7px; height:7px; border-radius:50%; background:var(--b-accent); flex-shrink:0; }
   .concrete-app .photo-vault-desc { margin:6px 0 0; padding:6px 11px; border-inline-start:2.5px solid var(--b-accent); border-radius:0 6px 6px 0; background:var(--b-soft); color:var(--b-ink); font-size:12.5px; }
@@ -796,8 +804,8 @@
   .concrete-app .photo-detail-pill.is-before { background:var(--b-danger-soft); color:var(--b-danger); }
   .concrete-app .photo-detail-pill.is-mid { background:var(--b-warning-soft); color:var(--b-warning); }
   .concrete-app .photo-detail-pill.is-after { background:var(--b-selected); color:var(--b-ink); }
-  .concrete-app .photo-empty-guide { padding:20px 14px; border:1px dashed var(--b-control); border-radius:8px; background:var(--b-soft); text-align:center; }
-  .concrete-app .photo-empty-guide strong { display:block; margin-bottom:4px; font-size:13px; color:var(--b-ink); }
+  .concrete-app .photo-empty-guide { padding:14px; border:1px dashed var(--b-control); border-radius:8px; background:var(--b-head); text-align:center; }
+  .concrete-app .photo-empty-guide strong { display:block; margin-bottom:0; font-size:12.5px; font-weight:600; color:var(--b-muted); }
   .concrete-app .photo-empty-guide p { margin:0; }
 }
 @media screen and (min-width:761px) {
