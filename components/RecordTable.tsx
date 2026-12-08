@@ -83,7 +83,7 @@ const logDraft = (log: PouringLog): PouringLogInput => ({
   strength: log.strength || '', volume: log.volume ?? '', curing_watering: log.curing_watering, curing_protection: log.curing_protection, remarks: log.remarks || '',
 });
 // Phones have no column headers to sort by, so the common orders sit in one select; an order chosen on the PC shows as its own entry.
-const sortLabels: Record<LogSortKey, string> = { date: '일자', building: '동(구역)', floor: '층', member_type: '벽/슬라브', min_temp: '최저온도', max_temp: '최고온도', weather: '기상', remicon_company: '레미콘사', strength: '타설강도', volume: '타설물량', curing_watering: '살수', curing_protection: '보양' };
+const sortLabels: Record<LogSortKey, string> = { date: '일자', building: '동(구역)', floor: '층', member_type: '부위', min_temp: '최저온도', max_temp: '최고온도', weather: '기상', remicon_company: '레미콘사', strength: '타설강도', volume: '타설물량', curing_watering: '살수', curing_protection: '보양' };
 const phoneSorts: [string, LogSort][] = [['최신순', { key: 'date', direction: 'desc' }], ['오래된순', { key: 'date', direction: 'asc' }], ['동(구역)순', { key: 'building', direction: 'asc' }], ['물량순', { key: 'volume', direction: 'desc' }]];
 const editButtonOf = (table: HTMLTableElement | null, id: string) => table?.querySelector<HTMLElement>(`[data-log-edit="${CSS.escape(id)}"]`);
 // Keys shared by the new-entry row and the row being edited: Enter in a field saves, Esc cancels.
@@ -703,7 +703,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             <tr className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800 text-center">
               <th scope="col" aria-sort={sortState('building')} className="px-2 py-2 border-r border-slate-800 min-w-[85px]">{sortButton('동(구역)', 'building')}</th>
               <th scope="col" aria-sort={sortState('floor')} className="px-2 py-2 border-r border-slate-800 min-w-[60px]">{sortButton('층', 'floor')}</th>
-              <th scope="col" aria-sort={sortState('member_type')} className="px-2 py-2 border-r border-slate-800 min-w-[80px]">{sortButton('벽/슬라브', 'member_type')}</th>
+              <th scope="col" aria-sort={sortState('member_type')} className="px-2 py-2 border-r border-slate-800 min-w-[80px]">{sortButton('부위', 'member_type')}</th>
               <th scope="col" aria-sort={sortState('curing_watering')} className="px-2 py-2 border-r border-slate-800 min-w-[120px]">{sortButton('살수', 'curing_watering')}</th>
               <th scope="col" aria-sort={sortState('curing_protection')} className="px-2 py-2 border-r border-slate-800 min-w-[130px]">{sortButton('보양', 'curing_protection')}</th>
             </tr>
@@ -765,7 +765,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 />
               </td>
 
-              {/* 벽/슬라브 */}
+              {/* 부위 */}
               <td className="p-1.5 border-r border-slate-800">
                 <select
                   aria-label="새 일지 구조부위"

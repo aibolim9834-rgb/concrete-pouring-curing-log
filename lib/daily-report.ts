@@ -5,7 +5,7 @@ import { remiconTrucks } from './remicon';
 // Items follow the 일지 table's columns; the third value is whether a site with no saved choice starts with it checked.
 export const REPORT_ITEMS = [
   ['title', '제목 줄(현장명)', false], ['date', '일자', true], ['building', '동(구역)', true], ['floor', '층', true],
-  ['member', '벽/슬라브', true], ['temp', '최저·최고온도', false], ['weather', '기상', true], ['remicon', '레미콘사', false],
+  ['member', '부위', true], ['temp', '최저·최고온도', false], ['weather', '기상', true], ['remicon', '레미콘사', false],
   ['strength', '타설강도', true], ['volume', '타설물량', true], ['trucks', '레미콘 대수', false], ['watering', '살수', false],
   ['protection', '보양', false], ['remarks', '비고', false],
 ] as const;

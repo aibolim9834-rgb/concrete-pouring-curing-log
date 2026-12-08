@@ -127,7 +127,7 @@ export const PrintView: React.FC<PrintViewProps> = ({
             <tr className="bg-gray-100 font-bold border-b border-black text-xs">
               <th className="border border-black px-2 py-1.5">동(구역)</th>
               <th className="border border-black px-1 py-1.5">층</th>
-              <th className="border border-black px-2 py-1.5">벽/슬라브</th>
+              <th className="border border-black px-2 py-1.5">부위</th>
               <th className="border border-black px-2 py-1.5">살수</th>
               <th className="border border-black px-2 py-1.5">보양</th>
             </tr>
