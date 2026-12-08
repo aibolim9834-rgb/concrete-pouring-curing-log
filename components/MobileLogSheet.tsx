@@ -20,7 +20,7 @@ import { MobileCuringNotice } from './WeatherCuringHelper';
 
 const memberOptions = ['슬라브', '벽체', '기둥/보', '기초(MAT)', '계단/기타'];
 const weatherOptions = ['', '맑음', '흐림', '비', '눈'];
-const required = [['date', '일자'], ['building', '동(구역)'], ['floor', '층'], ['member_type', '구조부위']] as const;
+const required = [['date', '일자'], ['building', '동(구역)'], ['floor', '층'], ['member_type', '부위']] as const;
 
 function draftFrom(log: PouringLog): PouringLogInput {
   return { site_id: log.site_id, category: log.category, date: log.date, building: log.building, floor: log.floor, member_type: log.member_type, min_temp: log.min_temp, max_temp: log.max_temp, weather: log.weather, remicon_company: log.remicon_company, strength: log.strength || '', volume: log.volume ?? '', curing_watering: log.curing_watering, curing_protection: log.curing_protection, remarks: log.remarks || '' };
@@ -276,11 +276,11 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
             <div className="mobile-log-pair">{field('building', '동(구역)', '예: 101동')}{field('floor', '층', '예: 15F')}</div>
           </fieldset>
 
-          <fieldset className="mobile-log-group" id="mobile-log-member_type" tabIndex={-1} aria-invalid={missing.includes('member_type') || undefined}><legend>구조부위<span className="mobile-log-need" aria-hidden="true"> *</span></legend>
+          <fieldset className="mobile-log-group" id="mobile-log-member_type" tabIndex={-1} aria-invalid={missing.includes('member_type') || undefined}><legend>부위<span className="mobile-log-need" aria-hidden="true"> *</span></legend>
             <div className="mobile-log-chips">{members.map(option => <label key={option} className="mobile-log-chip">
               <input type="radio" name="mobile-log-member" value={option} checked={draft.member_type === option} onChange={() => set({ member_type: option })} />{option}
             </label>)}</div>
-            {missing.includes('member_type') && <span className="mobile-log-error">구조부위를 골라주세요.</span>}
+            {missing.includes('member_type') && <span className="mobile-log-error">부위를 골라주세요.</span>}
           </fieldset>
 
           <fieldset className="mobile-log-group"><legend>날씨</legend>
