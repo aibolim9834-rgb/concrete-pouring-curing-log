@@ -77,6 +77,20 @@
   .concrete-app .record-row-actions { gap:6px; }
   .concrete-app .record-row-actions button { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); }
   .concrete-app .record-log-table { table-layout:fixed; inline-size:100%; min-inline-size:1180px; }
+  /* 타설일지 14열 기본 폭(1280px 기준): 구분·일자·동(구역)·관리 폭은 유지하고 층~보양 내부를 실데이터 분포에 맞게 배분한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(1) { width:34px; }
+  .concrete-app .record-log-table colgroup col:nth-child(2) { width:84px; }
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:68px; }
+  .concrete-app .record-log-table colgroup col:nth-child(5) { width:84px; }
+  .concrete-app .record-log-table colgroup col:nth-child(6),
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:58px; }
+  .concrete-app .record-log-table colgroup col:nth-child(8) { width:72px; }
+  .concrete-app .record-log-table colgroup col:nth-child(9) { width:98px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:88px; }
+  .concrete-app .record-log-table colgroup col:nth-child(11) { width:106px; }
+  .concrete-app .record-log-table colgroup col:nth-child(12) { width:88px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:121px; }
+  .concrete-app .record-log-table colgroup col:nth-child(14) { width:84px; }
   .concrete-app .record-log-table :is(th,td) { min-inline-size:0; padding-inline:4px; }
   .concrete-app .record-log-table thead th { padding-block:3px; }
   .concrete-app .record-log-table .record-display-row > td { padding-block:5px; }
@@ -879,8 +893,17 @@
   }
 }
 @media screen and (min-width:1440px) {
-  /* 넓은 화면에서는 동(구역)에 여백이 몰리지 않도록 보양 열에도 여유 폭을 배분한다. */
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:15.5%!important; }
+  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 층~보양 내부 폭을 레미콘사·타설강도·층 중심으로 재배분한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:80px; }
+  .concrete-app .record-log-table colgroup col:nth-child(5) { width:88px; }
+  .concrete-app .record-log-table colgroup col:nth-child(6),
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:60px; }
+  .concrete-app .record-log-table colgroup col:nth-child(8) { width:74px; }
+  .concrete-app .record-log-table colgroup col:nth-child(9) { width:118px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:102px; }
+  .concrete-app .record-log-table colgroup col:nth-child(11) { width:110px; }
+  .concrete-app .record-log-table colgroup col:nth-child(12) { width:92px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:148px; }
 }
 @media screen and (min-width:1600px) {
   /* 세 탭(타설일지·타설현황·현장 사진)의 헤더·본문을 내부 1800px(외곽 1856px) 중앙 정렬로 통일해
@@ -891,5 +914,15 @@
     max-inline-size:1856px;
     margin-inline:auto;
   }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:20%!important; }
+  /* 와이드 모니터(1920px): 동(구역) 514px는 유지하고 보양 과잉분을 레미콘사·타설강도·층·물량으로 분배한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:104px; }
+  .concrete-app .record-log-table colgroup col:nth-child(5) { width:90px; }
+  .concrete-app .record-log-table colgroup col:nth-child(6),
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:64px; }
+  .concrete-app .record-log-table colgroup col:nth-child(8) { width:76px; }
+  .concrete-app .record-log-table colgroup col:nth-child(9) { width:144px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:116px; }
+  .concrete-app .record-log-table colgroup col:nth-child(11) { width:116px; }
+  .concrete-app .record-log-table colgroup col:nth-child(12) { width:98px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:210px; }
 }

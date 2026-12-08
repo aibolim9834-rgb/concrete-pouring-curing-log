@@ -457,10 +457,9 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           <caption className="sr-only">타설일지. 열 제목을 누르면 오름차순 또는 내림차순으로 정렬합니다. 구분은 현재 조회 순서의 자동 번호입니다.</caption>
           <colgroup>
             {/* 번호, 일자, 동, 층, 부위, 최저·최고온도, 기상, 업체, 강도, 물량, 살수·보양, 관리.
-                일자·층·부위·기상·업체·강도·물량·살수·관리는 입력칸과 머리글이 들어가는 고정 폭이고(층은 "19F(옥상 파라펫)", 업체는 "레미콘사 ↕" 머리글,
-                강도는 "21, 27MPa"처럼 강도가 둘인 날, 물량은 "1386 m³ (231대)", 살수는 입력 줄의 "1일 3회 살수"가 한 줄에 들어가는 폭),
-                너비가 없는 동이 남는 폭을 모두 받습니다. */}
-            {['34px', '84px', undefined, '74px', '88px', '64px', '64px', '74px', '78px', '74px', '106px', '100px', '10%', '84px'].map((width, index) => <col key={index} style={width ? { width } : undefined} />)}
+                화면 폭별(1280/1440/1600+) 열 너비는 bolim-theme.css에서 관리하며,
+                너비를 지정하지 않은 3번 열(동·구역)이 남는 폭을 그대로 받습니다. */}
+            {Array.from({ length: 14 }, (_, index) => <col key={index} />)}
           </colgroup>
           <thead>
             {/* Row 1 Headers */}
