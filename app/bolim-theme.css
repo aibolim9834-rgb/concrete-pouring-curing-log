@@ -63,19 +63,19 @@
   .concrete-app .record-row-actions { gap:6px; }
   .concrete-app .record-row-actions button { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); }
   .concrete-app .record-log-table { table-layout:fixed; inline-size:100%; min-inline-size:1180px; }
-  /* 타설일지 14열 기본 폭(1280px 기준): 구분·일자·동(구역) 폭은 유지하고 타설강도 여유분을 관리 열로 이전해 버튼 간격을 확보한다. */
+  /* 타설일지 14열 기본 폭(1280px 기준): 동(구역) 폭을 유지하면서 최저·최고온도(70px)와 관리(100px) 여백을 확보한다. */
   .concrete-app .record-log-table colgroup col:nth-child(1) { width:34px; }
   .concrete-app .record-log-table colgroup col:nth-child(2) { width:84px; }
-  .concrete-app .record-log-table colgroup col:nth-child(4) { width:68px; }
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:58px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:84px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
-  .concrete-app .record-log-table colgroup col:nth-child(7) { width:58px; }
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:70px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:98px; }
   .concrete-app .record-log-table colgroup col:nth-child(10) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:106px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:88px; }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:121px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:107px; }
   .concrete-app .record-log-table colgroup col:nth-child(14) { width:100px; }
   .concrete-app .record-log-table :is(th,td) { min-inline-size:0; padding-inline:4px; }
   .concrete-app .record-log-table thead th { padding-block:3px; }
@@ -339,10 +339,12 @@
   .concrete-app .record-log-table .log-quick-add-row > td { padding-block: 3px; }
   .concrete-app .record-log-table .log-quick-add-row :is(input, select, button) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }
   .concrete-app .record-log-table tbody tr:not(.record-display-row):not(.log-quick-add-row) :is(input, select) { min-height: 28px; block-size: 28px; padding-block: 2px; }
-  /* Header rows one step smaller: 11px text and lower sort buttons take the two rows from 65px to 49px. */
-  .concrete-app .record-log-table thead th { font-size: 11px; padding-block: 1px; }
+  /* 표 머리글 2줄 높이를 정렬 버튼(24px) 기준으로 동일하게(26px / 26px) 맞추고 소형 글꼴을 11.5px로 통일한다. */
+  .concrete-app .record-log-table thead th { font-size: 11.5px; padding-block: 1px; }
+  .concrete-app .record-log-table thead th[scope="colgroup"] { padding-block: 3px; height: 26px; }
+  .concrete-app .record-log-table thead tr:nth-child(2) th { height: 26px; }
   .concrete-app .record-log-table thead .log-sort-button { font-size: inherit; gap: 0 2px; min-block-size: 24px; padding: 1px 2px; }
-  .concrete-app .record-log-table thead .log-sort-icon { font-size: 10px; }
+  .concrete-app .record-log-table thead .log-sort-icon { font-size: 10.5px; }
 
   /* 타설현황: 노트북(1280x800)에서도 표 가시 영역을 넓게 확보하도록 상단 고정 툴바 여백을 압축한다. */
   .concrete-app .progress-page { padding: 14px 20px; }
@@ -1007,11 +1009,11 @@
   .concrete-app .wh-col.is-now { border-color:var(--b-action); background:var(--b-surface); box-shadow:inset 0 0 0 1px var(--b-action); }
   .concrete-app .wh-col.is-wet { background:#F4F8FB; border-color:#CBE0EC; }
   .concrete-app .wh-col.is-now.is-wet { border-color:var(--b-action); }
-  .concrete-app .wh-time { font-size:11px; font-weight:700; color:var(--b-muted); line-height:1.2; }
+  .concrete-app .wh-time { font-size:11.5px; font-weight:700; color:var(--b-muted); line-height:1.2; }
   .concrete-app .wh-col.is-now .wh-time { color:var(--b-ink); }
   .concrete-app .wh-now-tag {
-    font-size:9.5px; font-weight:800; color:#FFFFFF; background:var(--b-action);
-    border-radius:4px; padding:0 5px; margin-top:2px; line-height:15px;
+    font-size:11.5px; font-weight:800; color:#FFFFFF; background:var(--b-action);
+    border-radius:4px; padding:0 5px; margin-top:2px; line-height:16px;
   }
   .concrete-app .wh-now-spacer { block-size:17px; }
   .concrete-app .wh-icon-box { margin:6px 0 4px; block-size:18px; display:flex; align-items:center; justify-content:center; }
@@ -1045,12 +1047,12 @@
   }
   .concrete-app .wh-pop-fill { inline-size:100%; background:#A9C9DC; border-radius:2px 2px 0 0; }
   .concrete-app .wh-pop-fill.is-high { background:#2478B5; }
-  .concrete-app .wh-pop-text { font-size:10.5px; font-weight:700; color:var(--b-muted); }
+  .concrete-app .wh-pop-text { font-size:11.5px; font-weight:700; color:var(--b-muted); }
   .concrete-app .wh-pop-text.is-high { color:#1B5F91; }
-  .concrete-app .wh-pcp { font-size:10px; font-weight:700; color:#1B5F91; min-block-size:14px; line-height:14px; }
+  .concrete-app .wh-pcp { font-size:11.5px; font-weight:700; color:#1B5F91; min-block-size:15px; line-height:15px; }
   .concrete-app .wh-foot {
     display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;
-    margin-top:8px; font-size:11px; color:var(--b-muted);
+    margin-top:8px; font-size:11.5px; color:var(--b-muted);
   }
 }
 @media screen and (max-width:760px) {
@@ -1085,7 +1087,7 @@
   .concrete-app .log-volume-input-wrap.has-trucks input { padding-inline:6px 40px; text-align:right; }
   .concrete-app .log-volume-preview {
     position:absolute; right:6px; top:50%; transform:translateY(-50%);
-    pointer-events:none; font-size:11px; font-weight:600; color:var(--b-muted);
+    pointer-events:none; font-size:11.5px; font-weight:600; color:var(--b-muted);
     white-space:nowrap; font-variant-numeric:tabular-nums;
   }
   .concrete-app .log-volume-preview.is-high { color:var(--b-warning); font-weight:700; }
@@ -1158,13 +1160,13 @@
     .concrete-app .curing-band-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); }
   }
   .concrete-app .curing-band-now {
-    font-size:10px;
+    font-size:11.5px;
     font-weight:700;
     background:var(--b-action);
     color:var(--b-surface);
-    padding:1px 4px;
+    padding:1px 5px;
     border-radius:3px;
-    line-height:1.2;
+    line-height:1.25;
   }
   .concrete-app .curing-band-desc {
     margin-top:3px;
@@ -1230,34 +1232,34 @@
   }
 }
 @media screen and (min-width:1440px) {
-  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 타설강도 여유분을 관리 열로 이전한다. */
-  .concrete-app .record-log-table colgroup col:nth-child(4) { width:80px; }
+  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 최저·최고온도(70px) 여백을 층·보양에서 확보한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:70px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:88px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
-  .concrete-app .record-log-table colgroup col:nth-child(7) { width:60px; }
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:70px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:74px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:118px; }
   .concrete-app .record-log-table colgroup col:nth-child(10) { width:80px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:110px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:92px; }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:148px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:138px; }
   .concrete-app .record-log-table colgroup col:nth-child(14) { width:106px; }
   .concrete-app .record-log-table .record-row-actions { gap: 5px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 10px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { left: -9px; }
 }
 @media screen and (min-width:1600px) {
-  /* 와이드 모니터(1600px+): 좌측 사이드바 우측 전폭 활용, 동(구역) 가변 폭 유지 + 타설강도→관리 열 재배분 */
-  .concrete-app .record-log-table colgroup col:nth-child(4) { width:104px; }
+  /* 와이드 모니터(1600px+): 동(구역) 가변 폭을 유지하면서 최저·최고온도(72px) 여백을 층·보양에서 확보한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:96px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:90px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
-  .concrete-app .record-log-table colgroup col:nth-child(7) { width:64px; }
+  .concrete-app .record-log-table colgroup col:nth-child(7) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:76px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:144px; }
   .concrete-app .record-log-table colgroup col:nth-child(10) { width:86px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:116px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:98px; }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:210px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:202px; }
   .concrete-app .record-log-table colgroup col:nth-child(14) { width:114px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 12px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { left: -10px; }
