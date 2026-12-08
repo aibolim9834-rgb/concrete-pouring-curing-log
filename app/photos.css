@@ -6,7 +6,7 @@
 .photo-upload-error{margin:8px 0 0;color:var(--b-danger);font-weight:600}.photo-fields input[aria-invalid=true]{border-color:var(--b-danger)}
 .site-photos label{display:grid;gap:6px;color:var(--b-muted);font-size:12px;font-weight:500}
 .site-photos input,.site-photos select{width:100%;min-width:0;min-height:40px;border:1px solid var(--b-control);border-radius:6px;padding:8px 12px;background:white;color:var(--b-ink)}
-.photo-drop{padding:18px;text-align:center;border:1.5px dashed var(--b-control);border-radius:9px;background:var(--b-soft)}
+.photo-drop{padding:18px;text-align:center;border:1.5px dashed var(--b-control);border-radius:9px;background:var(--b-soft);word-break:keep-all}
 .photo-drop.is-over{background:var(--b-selected);border-color:var(--b-action)}
 .photo-upload-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
 .photo-upload-actions .photo-camera-button{display:none}

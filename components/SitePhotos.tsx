@@ -876,7 +876,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         <div>
           <div className="photo-title-row">
             <h2 className="ui-page-title">{activeVault.title} 사진</h2>
-            <span className="photo-vault-badge" style={{ background: activeVault.accent }}>
+            <span className="photo-vault-badge">
+              <span className="photo-vault-badge-dot" aria-hidden="true" />
               {vault === 'alform' ? '기본 사진함' : '전용 사진함'}
             </span>
             {late && (

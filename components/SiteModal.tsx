@@ -256,7 +256,7 @@ export const SiteModal: React.FC<SiteModalProps> = ({
                     key={site.id}
                     className={`site-row flex flex-wrap items-center justify-between gap-x-2 gap-y-1 p-2.5 rounded-lg border text-xs transition ${closed ? 'is-closed' : ''} ${
                       isSelected
-                        ? 'bg-amber-950/40 border-amber-800/80 text-amber-300 font-semibold'
+                        ? 'is-current bg-amber-950/40 border-amber-800/80 text-amber-300 font-semibold'
                         : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:bg-slate-800'
                     }`}
                   >

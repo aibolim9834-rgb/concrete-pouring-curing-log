@@ -264,10 +264,12 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
       </div>
 
       {/* Phones show the same three figures as one short row of compact cards. */}
-      <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">
+      <div className="summary-card-compact summary-card-compact-record bg-slate-900 border border-slate-800 rounded-xl">
         <span className="text-slate-400">타설 기록</span>
-        <strong className="text-slate-100">{totalCount}건</strong>
-        <span className="text-slate-400">{totalVolume.toLocaleString('ko-KR')} m³</span>
+        <div className="summary-compact-record-row">
+          <strong className="text-slate-100">{totalCount}건</strong>
+          <span className="summary-volume-accent">{totalVolume.toLocaleString('ko-KR')} m³</span>
+        </div>
       </div>
       <div className="summary-card-compact summary-card-compact-weather bg-slate-900 border border-slate-800 rounded-xl">
         {/* 모바일 상단 풀폭 날씨 카드: 1줄에 현재 기온·예보·버튼, 2줄에 강수·특보 요약을 배치해 세로 여백을 줄인다. */}
@@ -301,27 +303,31 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
             : (!weather || today.error) && <span className="text-slate-400">{!area ? site?.address ? '위치 선택 필요' : '주소 미등록' : weather ? `${clock(today.at)} 값` : today.error ? '불러오지 못함' : '불러오는 중'}</span>}
         </div>
       </div>
-      <div className="summary-card-compact bg-slate-900 border border-slate-800 rounded-xl">
-        <span className="text-slate-400">부위</span>
-        {compactMembers.length > 0
-          ? compactMembers.map(([member, count]) => {
-            const active = selectedMember === member;
-            return onSelectMember ? (
-              <button
-                key={member}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onSelectMember(member)}
-                className={`summary-compact-member is-clickable text-slate-100${active ? ' is-active' : ''}`}
-              >
-                {member} <strong>{count}</strong>
-              </button>
-            ) : (
-              <span key={member} className="summary-compact-member text-slate-100">{member} <strong>{count}</strong></span>
-            );
-          })
-          : <span className="text-slate-500">기록 없음</span>}
-        {memberEntries.length > 2 && <span className="text-slate-400">외 {memberEntries.length - 2}종</span>}
+      <div className="summary-card-compact summary-card-compact-members bg-slate-900 border border-slate-800 rounded-xl">
+        <div className="summary-compact-head">
+          <span className="text-slate-400">부위</span>
+          {memberEntries.length > 2 && <span className="text-slate-400">외 {memberEntries.length - 2}종</span>}
+        </div>
+        <div className="summary-compact-chips">
+          {compactMembers.length > 0
+            ? compactMembers.map(([member, count]) => {
+              const active = selectedMember === member;
+              return onSelectMember ? (
+                <button
+                  key={member}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectMember(member)}
+                  className={`summary-compact-member is-clickable text-slate-100${active ? ' is-active' : ''}`}
+                >
+                  {member} <strong>{count}</strong>
+                </button>
+              ) : (
+                <span key={member} className="summary-compact-member text-slate-100">{member} <strong>{count}</strong></span>
+              );
+            })
+            : <span className="text-slate-500">기록 없음</span>}
+        </div>
       </div>
 
       {hourlyOpen && hasHourly && (
