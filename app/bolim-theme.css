@@ -63,7 +63,7 @@
   .concrete-app .record-row-actions { gap:6px; }
   .concrete-app .record-row-actions button { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); }
   .concrete-app .record-log-table { table-layout:fixed; inline-size:100%; min-inline-size:1180px; }
-  /* 타설일지 14열 기본 폭(1280px 기준): 구분·일자·동(구역)·관리 폭은 유지하고 층~보양 내부를 실데이터 분포에 맞게 배분한다. */
+  /* 타설일지 14열 기본 폭(1280px 기준): 구분·일자·동(구역) 폭은 유지하고 타설강도 여유분을 관리 열로 이전해 버튼 간격을 확보한다. */
   .concrete-app .record-log-table colgroup col:nth-child(1) { width:34px; }
   .concrete-app .record-log-table colgroup col:nth-child(2) { width:84px; }
   .concrete-app .record-log-table colgroup col:nth-child(4) { width:68px; }
@@ -72,11 +72,11 @@
   .concrete-app .record-log-table colgroup col:nth-child(7) { width:58px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:98px; }
-  .concrete-app .record-log-table colgroup col:nth-child(10) { width:88px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:106px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:88px; }
   .concrete-app .record-log-table colgroup col:nth-child(13) { width:121px; }
-  .concrete-app .record-log-table colgroup col:nth-child(14) { width:84px; }
+  .concrete-app .record-log-table colgroup col:nth-child(14) { width:100px; }
   .concrete-app .record-log-table :is(th,td) { min-inline-size:0; padding-inline:4px; }
   .concrete-app .record-log-table thead th { padding-block:3px; }
   .concrete-app .record-log-table .record-display-row > td { padding-block:5px; }
@@ -329,8 +329,13 @@
   .concrete-app .log-filter-date-error { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--b-line); border-radius: 0; }
   .concrete-app .record-log-table .record-display-row > td { padding-block: 2px; }
   .concrete-app .record-log-table .record-display-row > td span[class*="py-0.5"] { padding-block: 0; line-height: 20px; }
+  .concrete-app .record-log-table .record-display-row > td:last-child { padding-inline: 2px; overflow: visible; }
   .concrete-app .record-log-table .record-row-actions { gap: 4px; }
-  .concrete-app .record-log-table .record-row-actions button { width: 24px; height: 24px; }
+  .concrete-app .record-log-table .record-row-actions button { width: 26px; height: 26px; }
+  /* 관리 열 오조작 방지(B안): 복사·수정을 묶고 세로 구분선과 여백으로 삭제 버튼을 분리한다. */
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { position: relative; margin-inline-start: 9px; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { content: ""; position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 1px; height: 16px; background: var(--b-control); pointer-events: none; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child:hover:not(:disabled) { border-color: var(--b-danger); background: var(--b-danger-soft); }
   .concrete-app .record-log-table .log-quick-add-row > td { padding-block: 3px; }
   .concrete-app .record-log-table .log-quick-add-row :is(input, select, button) { min-height: 28px; min-block-size: 28px; padding-block: 2px; }
   .concrete-app .record-log-table tbody tr:not(.record-display-row):not(.log-quick-add-row) :is(input, select) { min-height: 28px; block-size: 28px; padding-block: 2px; }
@@ -1225,28 +1230,35 @@
   }
 }
 @media screen and (min-width:1440px) {
-  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 층~보양 내부 폭을 레미콘사·타설강도·층 중심으로 재배분한다. */
+  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 타설강도 여유분을 관리 열로 이전한다. */
   .concrete-app .record-log-table colgroup col:nth-child(4) { width:80px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:88px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
   .concrete-app .record-log-table colgroup col:nth-child(7) { width:60px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:74px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:118px; }
-  .concrete-app .record-log-table colgroup col:nth-child(10) { width:102px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:80px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:110px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:92px; }
   .concrete-app .record-log-table colgroup col:nth-child(13) { width:148px; }
+  .concrete-app .record-log-table colgroup col:nth-child(14) { width:106px; }
+  .concrete-app .record-log-table .record-row-actions { gap: 5px; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 10px; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { left: -9px; }
 }
 @media screen and (min-width:1600px) {
-  /* 와이드 모니터(1600px+): 좌측 사이드바 우측 전폭 활용, 동(구역) 가변 폭 + 층~보양 균형 배분 */
+  /* 와이드 모니터(1600px+): 좌측 사이드바 우측 전폭 활용, 동(구역) 가변 폭 유지 + 타설강도→관리 열 재배분 */
   .concrete-app .record-log-table colgroup col:nth-child(4) { width:104px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:90px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
   .concrete-app .record-log-table colgroup col:nth-child(7) { width:64px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:76px; }
   .concrete-app .record-log-table colgroup col:nth-child(9) { width:144px; }
-  .concrete-app .record-log-table colgroup col:nth-child(10) { width:116px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:86px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:116px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:98px; }
   .concrete-app .record-log-table colgroup col:nth-child(13) { width:210px; }
+  .concrete-app .record-log-table colgroup col:nth-child(14) { width:114px; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 12px; }
+  .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { left: -10px; }
 }
