@@ -186,7 +186,7 @@
    Table internals, in-cell editors, swatches and the picker icon inside date fields keep their compact sizes. */
 @media screen and (pointer:coarse) {
   .concrete-app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea) { font-size:16px!important; }
-  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button) { min-block-size:44px; }
+  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle) { min-block-size:44px; }
   .concrete-app summary { padding-block:13px; }
 }
 
@@ -267,7 +267,7 @@
   .concrete-app button.log-card:focus-visible { outline:3px solid var(--b-action); outline-offset:-3px; }
   .concrete-app .log-card-line { display:flex; align-items:baseline; gap:4px 10px; min-inline-size:0; }
   .concrete-app .log-card-date { flex:none; font-size:15px; line-height:22px; font-weight:700; font-variant-numeric:tabular-nums; }
-  .concrete-app .log-card-place { min-inline-size:0; font-size:15px; line-height:22px; font-weight:600; color:var(--b-ink); overflow-wrap:anywhere; }
+  .concrete-app .log-card-place { min-inline-size:0; font-size:15px; line-height:22px; font-weight:600; color:var(--b-ink); word-break:keep-all; overflow-wrap:break-word; }
   .concrete-app .log-card-floor { flex:none; margin-inline-start:auto; font-size:15px; line-height:22px; font-weight:600; }
   .concrete-app .log-card-meta { flex-wrap:wrap; font-size:14px; line-height:20px; font-variant-numeric:tabular-nums; }
   .concrete-app .log-card-chip { padding:0 6px; border:1px solid var(--b-line); border-radius:4px; background:var(--b-soft); font-size:13px; }
@@ -843,17 +843,24 @@
 }
 @media screen and (max-width:760px) {
   .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:var(--b-control) transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:4px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:var(--b-control) transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:9px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
   .concrete-app .photo-vault-tabs::-webkit-scrollbar { height:3px; }
   .concrete-app .photo-vault-tabs::-webkit-scrollbar-thumb { background:var(--b-control); border-radius:999px; }
   .concrete-app .photo-vault-tab { flex:none; min-block-size:36px; padding:5px 9px; font-size:12.5px; }
   .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:0; min-block-size:36px; padding:5px 9px; font-size:12px; }
-  /* 모바일 현장사진: 저장 공간 막대를 제목 아래 별도 1줄로 내려 우측 잘림 방지 */
+  /* 모바일 현장사진: 저장 공간 막대를 제목 아래 별도 1줄로 내리고 필터 2열 정렬로 과밀을 해소한다. */
+  .concrete-app .photo-list-header { gap:10px; margin-bottom:12px; }
   .concrete-app .photo-list-summary { flex:1 1 100%; min-inline-size:0; max-inline-size:100%; }
   .concrete-app .photo-list-summary .photo-heading { flex-direction:column; align-items:flex-start; gap:6px; }
   .concrete-app .photo-storage { inline-size:100%; padding:5px 8px; border:1px solid var(--b-line); border-radius:6px; background:var(--b-soft); }
   .concrete-app .photo-storage-bar { flex:1 1 auto; inline-size:auto; }
-  /* 모바일 타설현황: 칸 선택 시 하단 고정 시트로 색상·타설일 편집 표시 + 동 이동 칩 줄바꿈 + 1개 동 너비 맞춤 */
+  .concrete-app .photo-filters { inline-size:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; align-items:end; margin:0; }
+  .concrete-app .photo-filters > span.ui-note { grid-column:1 / -1; justify-self:end; font-size:12px; line-height:1.2; margin-top:-2px; }
+  /* 모바일 날씨 카드: 시간별·레이더 버튼 높이와 글꼴을 32px·12px로 동일하게 맞춘다. */
+  .concrete-app .weather-radar-link.is-compact { margin-top:0; min-block-size:32px; height:32px; padding:0 9px; font-size:12px; }
+  /* 모바일 타설현황: 동·층 관리 수정↔삭제 간격 분리 + 칸 선택 하단 고정 시트 + 동 이동 칩 줄바꿈 */
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger { position:relative; margin-inline-start:15px; border-color:#E8C5C8; background:#FFFBFB; }
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger::before { content:""; position:absolute; left:-11px; top:50%; transform:translateY(-50%); width:1px; height:20px; background:var(--b-control); pointer-events:none; }
   .concrete-app .progress-page .progress-heading-divider { display:none; }
   .concrete-app .progress-page .progress-fill-months-btn { background:var(--b-soft); color:var(--b-ink); border-color:var(--b-control); font-weight:600; min-block-size:36px; min-height:36px; padding:4px 10px; font-size:13px; }
   .concrete-app .progress-page .progress-building-chips { flex-wrap:wrap; overflow-x:visible; }
@@ -967,7 +974,7 @@
   .concrete-app .weather-hourly-toggle.is-open { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
   .concrete-app .weather-hourly-toggle.is-open:hover { background:var(--b-soft); }
   .concrete-app .weather-hourly-toggle.is-full { min-block-size:26px; height:26px; padding:0 8px; font-size:11.5px; }
-  .concrete-app .weather-hourly-toggle.is-compact { min-block-size:22px; height:22px; padding:0 6px; font-size:10.5px; }
+  .concrete-app .weather-hourly-toggle.is-compact { min-block-size:32px; height:32px; padding:0 9px; font-size:12px; }
   .concrete-app .weather-compact-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:2px; }
 
   .concrete-app .weather-hourly-panel {
