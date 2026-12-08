@@ -1,12 +1,12 @@
 .site-photos{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;color:var(--b-ink);min-width:0;max-width:100%}
-.photo-panel{padding:24px;border:1px solid var(--b-line);border-radius:9px;background:var(--b-surface);min-width:0;max-width:100%}
+.photo-panel{padding:24px;border:1px solid var(--b-line);border-radius:10px;background:var(--b-surface);min-width:0;max-width:100%}
 .photo-upload{display:grid;grid-template-columns:minmax(420px,550px) minmax(0,1fr);gap:12px 28px}
 .photo-upload>*{min-width:0}
 .photo-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:24px}
 .photo-upload-error{margin:8px 0 0;color:var(--b-danger);font-weight:600}.photo-fields input[aria-invalid=true]{border-color:var(--b-danger)}
 .site-photos label{display:grid;gap:6px;color:var(--b-muted);font-size:12px;font-weight:500}
 .site-photos input,.site-photos select{width:100%;min-width:0;min-height:40px;border:1px solid var(--b-control);border-radius:6px;padding:8px 12px;background:white;color:var(--b-ink)}
-.photo-drop{padding:18px;text-align:center;border:2px dashed #91af99;border-radius:8px;background:#f7faf7}
+.photo-drop{padding:18px;text-align:center;border:1.5px dashed var(--b-control);border-radius:9px;background:var(--b-soft)}
 .photo-drop.is-over{background:var(--b-selected);border-color:var(--b-action)}
 .photo-upload-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
 .photo-upload-actions .photo-camera-button{display:none}
@@ -31,9 +31,9 @@
 .photo-info>div{display:flex;justify-content:space-between;gap:8px}.site-photos .photo-delete{color:var(--b-danger)}
 /* A day shows all its photos at once (2026-11-09); the extra bottom space keeps the next date row apart. */
 .photo-grid{padding-bottom:28px}
-.photo-viewer{padding:0;border:0;border-radius:10px;width:min(1100px,94vw);max-height:94dvh;color:var(--b-ink);background:white}
-.photo-viewer::backdrop{background:#10251de0}.photo-viewer-heading,.photo-viewer-footer{padding:16px 20px}.photo-viewer-heading h2{font-size:16px;font-weight:700;overflow-wrap:anywhere}.photo-viewer-heading p{font-size:13px;color:var(--b-muted)}
-.photo-viewer-footer>div{display:flex;gap:8px;flex-wrap:wrap}.photo-well{height:65dvh;overflow:auto;display:flex;align-items:center;justify-content:center;background:#18221d;color:white}.photo-well img{max-width:100%;max-height:100%;object-fit:contain}.photo-well.is-zoom{display:block}.photo-well.is-zoom img{max-width:none;max-height:none;width:150%}
+.photo-viewer{padding:0;border:0;border-radius:12px;width:min(1100px,94vw);max-height:94dvh;color:var(--b-ink);background:white}
+.photo-viewer::backdrop{background:rgb(24 24 27 / .72)}.photo-viewer-heading,.photo-viewer-footer{padding:16px 20px}.photo-viewer-heading h2{font-size:16px;font-weight:700;overflow-wrap:anywhere}.photo-viewer-heading p{font-size:13px;color:var(--b-muted)}
+.photo-viewer-footer>div{display:flex;gap:8px;flex-wrap:wrap}.photo-well{height:65dvh;overflow:auto;display:flex;align-items:center;justify-content:center;background:#18181B;color:white}.photo-well img{max-width:100%;max-height:100%;object-fit:contain}.photo-well.is-zoom{display:block}.photo-well.is-zoom img{max-width:none;max-height:none;width:150%}
 @media(max-width:1100px){.photo-upload{grid-template-columns:1fr}.photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:640px){.photo-panel{padding:12px}.photo-fields{gap:8px}.photo-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.photo-card:has(.photo-location-editor){grid-column:1/-1}.photo-card:has(.photo-location-editor) .photo-thumb{height:140px}.photo-info{padding:10px}.photo-card-actions{gap:4px}.photo-card-actions .ui-button{min-width:0;padding-inline:6px;font-size:12.5px}.photo-date-row{grid-template-columns:90px 1fr 36px 60px;gap:6px}.photo-heading,.photo-viewer-footer{flex-wrap:wrap}.photo-viewer-heading{align-items:start}.photo-filters{margin-left:0}}
 /* All three pages share the existing header and body gutters. */
@@ -44,7 +44,7 @@
 .photo-card-actions .photo-edit-location{flex:1 1 auto;margin-bottom:0}
 .photo-card-actions .photo-location-editor{flex:1 1 100%;margin:0}
 .photo-card:has(.photo-location-editor) .photo-delete{display:none}
-.photo-bulk-tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;padding:14px;margin-top:12px;background:var(--b-selected);border:1px solid var(--b-line);border-radius:6px}
+.photo-bulk-tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;padding:14px;margin-top:12px;background:var(--b-soft);border:1.5px solid var(--b-action);border-radius:8px}
 .photo-bulk-tools>label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--b-muted)}
 .photo-bulk-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.photo-bulk-tools p[role=alert]{width:100%;color:var(--b-danger)}
 .photo-bulk-tools .photo-bulk-hint{width:100%;font-size:12px;color:var(--b-muted)}

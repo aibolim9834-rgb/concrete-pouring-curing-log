@@ -1245,12 +1245,10 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(fetchCount,2);
     tree=render();
     assert(JSON.stringify(tree).includes('26.06.05'));
-    // 동·층 관리 panel starts closed by default, opens via the right-edge handle, and pauses focus refresh while editing
-    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);
+    // 동·층 관리 panel starts open by default on PC, pauses focus refresh while editing, and toggles via the right-edge handle
+    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,1);
     const edgeHandle=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0];
     assert(edgeHandle,'right-edge handle button rendered');
-    edgeHandle.props.onClick();
-    tree=render();
     find(tree,'ProgressStructure').props.onEditingChange(true);
     server={document:doc3,revision:4,mode:'cloud'};
     now+=6000;
@@ -1258,7 +1256,13 @@ function uiHarness(file, name, props, extra = {}) {
     await new Promise(setImmediate);
     assert.equal(fetchCount,2);
     find(tree,'ProgressStructure').props.onEditingChange(false);
-    // Clicking the edge handle again collapses the panel
+    // Clicking the edge handle collapses the panel, and clicking again reopens it
+    edgeHandle.props.onClick();
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0].props.onClick();
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='ProgressStructure').length,1);
     all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0].props.onClick();
     tree=render();
     assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);

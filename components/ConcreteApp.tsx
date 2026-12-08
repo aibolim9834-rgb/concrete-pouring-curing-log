@@ -489,9 +489,9 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
 
   return (
     <div className="concrete-app min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {process.env.NEXT_PUBLIC_CON1_QA === 'true' && <div className="bg-slate-800 text-slate-300 px-4 py-2 text-xs print:hidden">검증용 분리 실행 · 운영 DB 미연결 · 이 포트의 브라우저 데이터만 사용합니다.</div>}
+      {process.env.NEXT_PUBLIC_CON1_QA === 'true' && <div className="app-qa-banner bg-slate-800 text-slate-300 px-4 py-2 text-xs print:hidden">검증용 분리 실행 · 운영 DB 미연결 · 이 포트의 브라우저 데이터만 사용합니다.</div>}
       
-      {/* Header Navigation */}
+      {/* Header Navigation (PC: Left Collapsible Sidebar, Mobile: Top Header) */}
       <Header
         sites={pickerSites(sites, currentSite?.id || '')}
         selectedSiteId={selectedSiteId}
@@ -504,7 +504,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         onNavigate={openPage}
       />
 
-      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+      <div className="app-status-strip max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
         {dataIssue && <div className="progress-error" role="alert">{dataIssue}<button className="ui-button" onClick={async () => { if (await askConfirm({ title: '새로고침', message: '작성 중인 내용을 따로 보관하셨나요? 새로고침하면 저장하지 않은 입력은 사라집니다.', confirmLabel: '새로고침' })) window.location.reload(); }}>새로고침</button></div>}
         {/* DB mode has no whole-app backup, so the menu only appears for browser storage. */}
         {!loading && !isSupabase && <BackupManager cloud={isSupabase} blocked={!ready || !!dataIssue} loading={loading} siteId={selectedSiteId} />}
@@ -514,7 +514,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         <p className="ui-note" role="status">{logBusy ? '저장 중입니다.' : notice}</p>
       </div>
       {/* Main Content Body: the strip above already gives 16px under the header, so only add space when it shows something. */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${dataIssue || operationError || logBusy || notice || (!loading && !isSupabase) ? 'pt-3' : 'pt-0'}`}>
+      <main className={`app-main-canvas flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${dataIssue || operationError || logBusy || notice || (!loading && !isSupabase) ? 'pt-3' : 'pt-0'}`}>
         
         {/* Summary Counter & Alert Cards */}
         {initialView === 'logs' && (

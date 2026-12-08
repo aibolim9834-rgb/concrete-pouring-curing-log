@@ -52,6 +52,32 @@ function warningLine(data: SiteWarnings | null, error: string): React.ReactNode 
   </ul>;
 }
 
+interface CuringBand {
+  id: 'freeze' | 'cold' | 'watch' | 'normal';
+  range: string;
+  line1: string;
+  line2: string;
+  status: string;
+  dotClass: 'is-alert' | 'is-warn' | 'is-ok';
+}
+
+// 0°C 미만부터 10°C 이상까지 저온 -> 고온 순서로 정렬된 일평균 기온 보양 구간 (KCS 참고)
+const CURING_BANDS: CuringBand[] = [
+  { id: 'freeze', range: '0°C 미만', line1: '동결 주의', line2: '밀폐·급열', status: '동결 주의', dotClass: 'is-alert' },
+  { id: 'cold', range: '0~4°C', line1: '한중 보양', line2: '열풍기 가동', status: '한중 보양', dotClass: 'is-warn' },
+  { id: 'watch', range: '4~10°C', line1: '초기 보온', line2: '시트·보양막', status: '한중 관찰', dotClass: 'is-warn' },
+  { id: 'normal', range: '10°C 이상', line1: '일반 양생', line2: '살수·비닐', status: '일반 양생', dotClass: 'is-ok' },
+];
+
+function activeCuringBand(min: number | null | undefined, max: number | null | undefined, temp: number | null | undefined): { band: CuringBand | null; mean: number | null } {
+  const mean = min != null && max != null ? Math.round(((min + max) / 2) * 10) / 10 : temp ?? null;
+  if (mean === null) return { band: null, mean: null };
+  if (mean < 0) return { band: CURING_BANDS[0], mean };
+  if (mean < 4) return { band: CURING_BANDS[1], mean };
+  if (mean < 10) return { band: CURING_BANDS[2], mean };
+  return { band: CURING_BANDS[3], mean };
+}
+
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
   logs,
   memberLogs,
@@ -77,6 +103,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   const firstAlert = alerts.data?.warnings[0];
   const totalCount = logs.length;
   const totalVolume = logs.reduce((sum, log) => sum + Number(log.volume || 0), 0);
+  const { band: curingBand, mean: meanTemp } = activeCuringBand(weather?.min, weather?.max, weather?.temp);
 
   // Member types breakdown (부위 칩 클릭 시 다른 부위도 계속 전환할 수 있도록 memberLogs 기준 우선)
   const memberSource = memberLogs ?? logs;
@@ -97,20 +124,51 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   return (
     <div className="summary-cards grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
       
-      {/* 1. Record count & poured volume (the site name already sits in the header) */}
+      {/* 1. Record count, poured volume & clickable member chips */}
       <div className="summary-card-full bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between shadow-sm hover:border-slate-700 transition">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-400">타설 기록</span>
+          <span className="text-xs font-semibold text-slate-400">타설 기록 · 부위</span>
           <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
             <Building className="w-4 h-4" />
           </div>
         </div>
         <div className="mt-3">
-          <div className="flex items-baseline justify-between">
+          <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs text-slate-400">조회된 타설/양생 기록</span>
             <span className="text-xl font-extrabold text-slate-100">{totalCount} <span className="text-xs font-normal text-slate-400">건</span></span>
           </div>
-          <div className="mt-1 flex items-center justify-between text-xs"><span className="text-slate-400">타설물량 합계</span><span className="summary-card-value font-bold text-slate-100">{totalVolume.toLocaleString('ko-KR')} m³</span></div>
+          <div className="mt-1 flex items-center justify-between text-xs">
+            <span className="text-slate-400">타설물량 합계</span>
+            <span className="summary-card-value summary-volume-accent font-bold">{totalVolume.toLocaleString('ko-KR')} m³</span>
+          </div>
+          <div className="mt-2 pt-2 border-t border-slate-800 text-xs flex flex-wrap gap-1.5" aria-label="타설 부위 현황">
+            {memberEntries.length > 0 ? (
+              memberEntries.map(([member, count]) => {
+                const active = selectedMember === member;
+                if (!onSelectMember) {
+                  return (
+                    <span key={member} className="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium">
+                      {member}: <strong className="text-slate-100">{count}</strong>
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    key={member}
+                    type="button"
+                    aria-pressed={active}
+                    title={active ? `${member} 부위 필터 해제` : `${member} 부위만 조회`}
+                    onClick={() => onSelectMember(member)}
+                    className={`summary-member-chip bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium${active ? ' is-active' : ''}`}
+                  >
+                    {member}: <strong className="text-slate-100">{count}</strong>
+                  </button>
+                );
+              })
+            ) : (
+              <span className="text-slate-500">기록 없음</span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -168,41 +226,40 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
         </div>
       </div>
 
-      {/* 4. Concrete Member Breakdown */}
+      {/* 3. Daily Mean Temperature Curing 4-Band Card (0°C 미만 -> 10°C 이상) */}
       <div className="summary-card-full bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between shadow-sm hover:border-slate-700 transition">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-400">타설 부위 현황</span>
-          <div className="p-2 bg-purple-500/10 text-purple-400 rounded-lg">
-            <ClipboardList className="w-4 h-4" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <ClipboardList className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-slate-400 truncate">
+              일평균 기온 보양 구간{meanTemp !== null ? ` (${meanTemp}°C)` : ''}
+            </span>
           </div>
+          <span className="curing-band-status-pill">
+            <span className={`curing-band-dot ${curingBand ? curingBand.dotClass : 'is-muted'}`} aria-hidden="true" />
+            <span>{curingBand ? curingBand.status : '기상 대기'}</span>
+          </span>
         </div>
-        <div className="mt-2 text-xs flex flex-wrap gap-1.5">
-          {memberEntries.length > 0 ? (
-            memberEntries.map(([member, count]) => {
-              const active = selectedMember === member;
-              if (!onSelectMember) {
-                return (
-                  <span key={member} className="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium">
-                    {member}: <strong className="text-slate-100">{count}</strong>
-                  </span>
-                );
-              }
-              return (
-                <button
-                  key={member}
-                  type="button"
-                  aria-pressed={active}
-                  title={active ? `${member} 부위 필터 해제` : `${member} 부위만 조회`}
-                  onClick={() => onSelectMember(member)}
-                  className={`summary-member-chip bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded text-[11px] font-medium${active ? ' is-active' : ''}`}
-                >
-                  {member}: <strong className="text-slate-100">{count}</strong>
-                </button>
-              );
-            })
-          ) : (
-            <span className="text-slate-500">기록 없음</span>
-          )}
+        <div className="curing-band-grid" role="list" aria-label="일평균 기온 보양 구간">
+          {CURING_BANDS.map(item => {
+            const isCurrent = curingBand?.id === item.id;
+            return (
+              <div
+                key={item.id}
+                role="listitem"
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`curing-band-cell${isCurrent ? ' is-current' : ''}`}
+              >
+                <div className="curing-band-top">
+                  <span>{item.range}</span>
+                  {isCurrent && <span className="curing-band-now">현재</span>}
+                </div>
+                <div className="curing-band-desc">
+                  {item.line1}<br />{item.line2}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

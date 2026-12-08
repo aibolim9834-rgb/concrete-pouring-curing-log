@@ -6,7 +6,7 @@ import "./photos.css";
 
 export const metadata: Metadata = {
   title: "골조 타설 · 현장 관리",
-  description: "골조 타설일지, 동별 타설현황, 현장 사진 통합 관리 시스템",
+  description: "골조 타설일지, 동별 타설현황, 현장사진 통합 관리 시스템",
   appleWebApp: {
     capable: true,
     title: "타설관리",
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#007723",
+  themeColor: "#F8F7F4",
 };
 
 export default function RootLayout({

@@ -57,9 +57,19 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const lock = useRef(false);
   const [basis, setBasis] = useState(today);
   const [filter, setFilter] = useState('all');
-  // 동·층 관리 패널은 기본 닫힘으로 시작해 타설표를 넓게 보고, 사용자가 연 상태만 브라우저에 기억합니다.
-  const [panel, setPanel] = useState<'structure' | null>(() => { try { return localStorage.getItem(panelKey) === 'open' ? 'structure' : null; } catch { return null; } });
-  useEffect(() => { try { if (panel) localStorage.setItem(panelKey, 'open'); else localStorage.removeItem(panelKey); } catch { /* the panel still works without storage */ } }, [panel]);
+  // PC에서는 동·층 관리 패널을 기본 열림으로 시작하고, 사용자가 닫거나 연 상태를 브라우저에 기억합니다.
+  const [panel, setPanel] = useState<'structure' | null>(() => {
+    try {
+      const saved = localStorage.getItem(panelKey);
+      if (saved === 'closed') return null;
+      if (saved === 'open') return 'structure';
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches) return null;
+      return 'structure';
+    } catch {
+      return 'structure';
+    }
+  });
+  useEffect(() => { try { localStorage.setItem(panelKey, panel ? 'open' : 'closed'); } catch { /* the panel still works without storage */ } }, [panel]);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [pourDraft, setPourDraft] = useState('');
@@ -136,7 +146,8 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const root = window.document.documentElement.style;
     // The toolbar block stops sticking when it would take over half the window (an open 구역 내역, a short window).
     const update = () => {
-      root.setProperty('--app-header-height', `${getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0}px`);
+      const isSidebar = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 761px)').matches;
+      root.setProperty('--app-header-height', `${!isSidebar && getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0}px`);
       bar.toggleAttribute('data-tall', bar.offsetHeight > window.innerHeight * 0.5);
       root.setProperty('--selection-bar-height', `${getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0}px`);
     };

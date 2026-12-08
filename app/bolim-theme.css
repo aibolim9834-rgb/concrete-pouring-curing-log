@@ -1,74 +1,60 @@
-/* Approved Bolim palette: copied site colors and accessible interface variants. */
+/* M-DASH warm editorial neutral theme + charcoal active outline + orange (#EA580C) accent. */
 :root {
-  --b-brand:#01991F;
-  --b-action:#007723;
-  --b-action-hover:#005C1A;
-  --b-accent:#19AB61;
-  --b-canvas:#F4F5F4;
+  --b-brand:#EA580C;
+  --b-action:#18181B;
+  --b-action-hover:#27272A;
+  --b-accent:#EA580C;
+  --b-canvas:#F8F7F4;
+  --b-sidebar:#FAF9F6;
   --b-surface:#FFFFFF;
-  --b-soft:#F1F1F1;
-  --b-ink:#212121;
-  --b-muted:#59635D;
-  --b-line:#D8DFD9;
-  --b-control:#7A8A7D;
-  --b-head:#E8EDE9;
-  --b-selected:#DEF0E3;
+  --b-soft:#F6F5F0;
+  --b-ink:#18181B;
+  --b-muted:#6B6E75;
+  --b-line:#E6E4DD;
+  --b-subtle:#EEEDE8;
+  --b-control:#D4D1C8;
+  --b-head:#FAF9F6;
+  --b-selected:#EFECE6;
   --b-danger:#A7262F;
   --b-danger-soft:#FDECEE;
   --b-info:#1F6683;
   --b-info-soft:#EAF2F7;
-  --b-warning:#805B00;
-  --b-warning-soft:#FFF3CC;
+  --b-warning:#8A5300;
+  --b-warning-soft:#FFF7E6;
+  --b-dot-ok:#22C55E;
+  --b-dot-warn:#EAB308;
+  --b-dot-alert:#EF4444;
+  --sidebar-width:212px;
 }
-@supports (color:oklch(0.5 0.1 140)) { :root {
-  --b-brand:oklch(0.592993 0.191569 144.062943);
-  --b-action:oklch(0.495313 0.151542 145.952998);
-  --b-action-hover:oklch(0.413207 0.125658 146.167606);
-  --b-accent:oklch(0.652905 0.158631 153.980229);
-  --b-canvas:oklch(0.969110 0.001691 145.562006);
-  --b-surface:oklch(1.000000 0.000000 0.000000);
-  --b-soft:oklch(0.958147 0.000000 0.000000);
-  --b-ink:oklch(0.247759 0.000000 0.000000);
-  --b-muted:oklch(0.489098 0.015560 159.484748);
-  --b-line:oklch(0.896592 0.011040 149.846151);
-  --b-control:oklch(0.616566 0.026810 150.907743);
-  --b-head:oklch(0.941179 0.007521 151.885460);
-  --b-selected:oklch(0.938197 0.025724 154.462724);
-  --b-danger:oklch(0.481333 0.164600 22.626967);
-  --b-danger-soft:oklch(0.957115 0.018622 9.301711);
-  --b-info:oklch(0.480464 0.082370 229.656571);
-  --b-info-soft:oklch(0.956565 0.010878 234.818495);
-  --b-warning:oklch(0.497207 0.102702 80.994239);
-  --b-warning-soft:oklch(0.963806 0.052153 92.926939);
-} }
 @media screen {
   :root { --background:var(--b-canvas); --foreground:var(--b-ink); color-scheme:light; }
   body { background:var(--b-canvas); color:var(--b-ink); }
   .concrete-app { --ui-body:.75rem; --ui-line:1.25rem; color-scheme:only light; background:var(--b-canvas)!important; color:var(--b-ink)!important; }
-  .concrete-app > header { background:var(--b-surface)!important; border-color:var(--b-line)!important; box-shadow:none; border-top:3px solid var(--b-brand); }
-  .concrete-app .app-header-identity { gap:14px; }
+  .concrete-app > header { background:var(--b-surface)!important; border-color:var(--b-line)!important; box-shadow:none; border-top:2px solid var(--b-ink); }
+  .concrete-app .app-header-identity { gap:12px; }
   .concrete-app .ui-button { min-block-size:38px; }
-  .concrete-app .bolim-logo { inline-size:42px; block-size:30px; object-fit:contain; }
+  .concrete-app .bolim-logo { inline-size:38px; block-size:27px; object-fit:contain; flex-shrink:0; }
   .concrete-app h1 { font-size:19px; line-height:28px; letter-spacing:-.02em; }
   .concrete-app [class*="bg-slate-900"], .concrete-app [class*="bg-slate-950"] { background:var(--b-surface)!important; }
   .concrete-app [class*="bg-slate-800"], .concrete-app [class*="bg-slate-700"] { background:var(--b-soft)!important; }
   .concrete-app [class*="text-slate-100"], .concrete-app [class*="text-slate-200"], .concrete-app [class*="text-slate-300"] { color:var(--b-ink)!important; }
   .concrete-app [class*="text-slate-400"], .concrete-app [class*="text-slate-500"], .concrete-app [class*="text-slate-600"] { color:var(--b-muted)!important; }
   .concrete-app [class*="border-slate-"] { border-color:var(--b-line)!important; }
-  .concrete-app [class*="text-amber-"], .concrete-app [class*="text-emerald-"], .concrete-app [class*="text-green-"], .concrete-app [class*="text-purple-"] { color:var(--b-action)!important; }
-  .concrete-app [class*="bg-purple-500/10"] { background:var(--b-selected)!important; }
-  .concrete-app [class*="bg-amber-950"], .concrete-app [class*="bg-emerald-950"], .concrete-app [class*="bg-blue-500/10"], .concrete-app [class*="bg-amber-500/10"], .concrete-app [class*="bg-emerald-500/10"] { background:var(--b-selected)!important; }
+  .concrete-app [class*="text-amber-"], .concrete-app [class*="text-emerald-"], .concrete-app [class*="text-green-"], .concrete-app [class*="text-purple-"] { color:var(--b-ink)!important; }
+  .concrete-app [class*="bg-purple-500/10"] { background:var(--b-soft)!important; }
+  .concrete-app [class*="bg-amber-950"], .concrete-app [class*="bg-emerald-950"], .concrete-app [class*="bg-blue-500/10"], .concrete-app [class*="bg-amber-500/10"], .concrete-app [class*="bg-emerald-500/10"] { background:var(--b-soft)!important; }
   .concrete-app [class*="border-amber-"], .concrete-app [class*="border-emerald-"] { border-color:var(--b-line)!important; }
   .concrete-app [class*="text-blue-"], .concrete-app [class*="text-sky-"] { color:var(--b-info)!important; }
   .concrete-app [class*="text-red-"], .concrete-app [class*="text-rose-"] { color:var(--b-danger)!important; }
   .concrete-app [class*="bg-red-950"], .concrete-app [class*="bg-rose-950"] { background:var(--b-danger-soft)!important; }
   .concrete-app [class*="bg-amber-500"]:not([class*="bg-amber-500/"]) { background:var(--b-action)!important; color:var(--b-surface)!important; border-color:var(--b-action)!important; }
   .concrete-app [class*="bg-amber-500"]:not([class*="bg-amber-500/"]):hover { background:var(--b-action-hover)!important; }
-  .concrete-app [class*="rounded-xl"] { border-radius:8px; }
+  .concrete-app [class*="rounded-xl"] { border-radius:10px; }
+  .concrete-app [class*="shadow-lg"], .concrete-app [class*="shadow-sm"], .concrete-app [class*="shadow-md"] { box-shadow:none!important; }
   .concrete-app .ui-note, .concrete-app label { color:var(--b-muted); }
   .concrete-app :is(.ui-page-title,.ui-section-title,.ui-label) { color:var(--b-ink); }
-  .concrete-app .ui-button { background:var(--b-surface); color:var(--b-ink); border-color:var(--b-control); border-radius:5px; }
-  .concrete-app .ui-button:hover:not(:disabled) { background:var(--b-soft); }
+  .concrete-app .ui-button { background:var(--b-surface); color:var(--b-ink); border-color:var(--b-control); border-radius:6px; }
+  .concrete-app .ui-button:hover:not(:disabled) { background:var(--b-soft); border-color:#B4B0A4; }
   .concrete-app .ui-button.ui-primary, .concrete-app .progress-page .ui-button.ui-primary { background:var(--b-action); color:var(--b-surface); border-color:var(--b-action); }
   .concrete-app .ui-button.ui-primary:hover:not(:disabled) { background:var(--b-action-hover); }
   .concrete-app .ui-button.ui-danger, .concrete-app .progress-page .ui-button.ui-danger { color:var(--b-danger); }
@@ -154,7 +140,7 @@
   .concrete-app .progress-page .progress-cell:not([style]), .concrete-app .progress-page .progress-cell[style=""] { color:var(--b-ink); }
   .concrete-app .progress-page .progress-cell:is(.is-selected,:focus-visible) { outline-color:currentColor; outline-offset:-2px; }
   .concrete-app .progress-comparison-table .comparison-gap .is-late { color:var(--b-danger); }
-  .concrete-app .progress-comparison-table .comparison-gap .is-early { color:var(--b-action-hover); }
+  .concrete-app .progress-comparison-table .comparison-gap .is-early { color:var(--b-info); }
   .concrete-app .progress-page .progress-panel { background:var(--b-soft); }
   .concrete-app .progress-error { background:var(--b-danger-soft); color:var(--b-danger); border-color:var(--b-danger); }
   /* PC text is 12px (9pt): tables, fields, buttons and body notes. Phones keep their larger sizes below. */
@@ -165,26 +151,30 @@
   .concrete-app tbody tr:hover > td { background-color:var(--b-soft); }
   .concrete-app td.log-temperature-cell.is-hot { background-color:var(--b-danger-soft)!important; color:var(--b-danger)!important; }
   .concrete-app td.log-temperature-cell.is-cold { background-color:var(--b-info-soft)!important; color:var(--b-info)!important; }
-  .concrete-app .record-log-table [class*="divide-slate-"] > * { border-color:var(--b-line)!important; }
-  .concrete-app .record-log-table tbody tr.record-display-row:nth-child(odd) > td { background-color:#F7F8F7; }
-  .concrete-app .record-log-table tbody tr.record-display-row:hover > td { background-color:var(--b-selected); }
-  .concrete-app .record-row-actions button:hover { background:var(--b-surface); }
-  .concrete-app .record-row-actions .record-copy-button { color:var(--b-action); }
-  .concrete-app .record-row-actions .record-copy-button:hover:not(:disabled) { border-color:var(--b-action); background:var(--b-selected); color:var(--b-action-hover); }
-  .concrete-app .mobile-log-copy-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #9ad0aa; border-radius:8px; background:var(--b-selected); }
+  /* M-DASH 타설일지 표: 가로 헤어라인 중심, 세로 격자 제거로 시각 피로 감소 */
+  .concrete-app .record-log-table [class*="divide-slate-"] > * { border-color:var(--b-subtle)!important; }
+  .concrete-app .record-log-table tbody td { border-right:0!important; }
+  .concrete-app .record-log-table tbody tr.log-quick-add-row { background:#FAF8F2!important; border-top:1px solid var(--b-line)!important; border-bottom:1px solid var(--b-control)!important; }
+  .concrete-app .record-log-table tbody tr.log-quick-add-row > td { background:#FAF8F2!important; }
+  .concrete-app .record-log-table tbody tr.record-display-row:nth-child(odd) > td { background-color:var(--b-surface); }
+  .concrete-app .record-log-table tbody tr.record-display-row:hover > td { background-color:var(--b-soft); }
+  .concrete-app .record-row-actions button:hover { background:var(--b-surface); border-color:var(--b-action); }
+  .concrete-app .record-row-actions .record-copy-button { color:var(--b-ink); }
+  .concrete-app .record-row-actions .record-copy-button:hover:not(:disabled) { border-color:var(--b-action); background:var(--b-selected); color:var(--b-ink); }
+  .concrete-app .mobile-log-copy-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--b-control); border-radius:8px; background:var(--b-soft); }
   .concrete-app .mobile-log-copy-text { display:flex; flex-direction:column; gap:2px; min-inline-size:0; }
-  .concrete-app .mobile-log-copy-text strong { font-size:13px; color:var(--b-action-hover); line-height:1.3; }
+  .concrete-app .mobile-log-copy-text strong { font-size:13px; color:var(--b-ink); line-height:1.3; }
   .concrete-app .mobile-log-copy-text span { font-size:12px; color:var(--b-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .concrete-app .mobile-log-copy-btn { flex:none; min-block-size:34px; padding:4px 10px; font-size:13px; }
   /* The edit row's save button is the one filled action, so its white check stays visible on the white row buttons' theme. */
   .concrete-app .record-row-actions .record-save-button { background:var(--b-action); border-color:var(--b-action); color:var(--b-surface); }
   .concrete-app .record-row-actions .record-save-button:hover:not(:disabled) { background:var(--b-action-hover); border-color:var(--b-action-hover); }
   /* Strengthen journal text contrast without changing backgrounds or action buttons. */
-  .concrete-app .record-log-table { --b-muted:#46534B; }
+  .concrete-app .record-log-table { --b-muted:#52525B; }
   .concrete-app .record-log-table .log-curing-text { color:var(--b-ink); font-weight:500; }
   .concrete-app .progress-comparison-table tbody tr:hover > td { background-color:transparent; }
   .app-modal { color:var(--b-ink); }
-  .app-modal::backdrop { background:rgb(20 40 25 / .38); backdrop-filter:blur(2px); }
+  .app-modal::backdrop { background:rgb(24 24 27 / .42); backdrop-filter:blur(2px); }
   ::-webkit-scrollbar-track { background:var(--b-soft); }
   ::-webkit-scrollbar-thumb { background:var(--b-control); }
 }
@@ -354,7 +344,7 @@
   .concrete-app .progress-page .progress-heading { margin-block-end: 5px; }
   .concrete-app .progress-page .progress-heading-actions { gap: 6px; }
   .concrete-app .progress-page .progress-heading-divider { display: inline-block; inline-size: 1px; block-size: 18px; background: var(--b-line); flex: none; }
-  .concrete-app .progress-page .progress-fill-months-btn { min-block-size: 28px; min-height: 28px; padding: 2px 9px; background: #EEF7F0; color: var(--b-action-hover); border-color: #8FB89A; font-weight: 600; }
+  .concrete-app .progress-page .progress-fill-months-btn { min-block-size: 28px; min-height: 28px; padding: 2px 9px; background: var(--b-soft); color: var(--b-ink); border-color: var(--b-control); font-weight: 600; }
   .concrete-app .progress-page .progress-fill-months-btn:hover:not(:disabled) { background: var(--b-selected); border-color: var(--b-action); }
   .concrete-app .progress-page .progress-status-notice { display: inline-flex; align-items: center; max-inline-size: 360px; margin-inline-end: 2px; padding: 3px 10px; border: 1px solid #BDD6E4; border-radius: 999px; background: var(--b-info-soft); color: var(--b-info); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .concrete-app .progress-page .progress-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-block-start: 1px solid var(--b-line); padding-block: 3px; max-inline-size: 100%; }
@@ -443,23 +433,275 @@
   .concrete-app .progress-page .progress-heading-actions .ui-button { min-inline-size: 0; min-block-size: 36px; min-height: 36px; padding: 4px 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* Page tabs (2026-11-09): 타설일지 · 타설현황 · 알폼핀 사진 sit in the same place on every page.
-   Green marks only the current page; the others stay in the muted text color until hovered. */
+/* Page navigation & M-DASH Left Collapsible Sidebar (PC >= 761px) / Top Bar (Mobile <= 760px) */
 @media screen {
+  .concrete-app .app-sidebar-toggle,
+  .concrete-app .app-nav-section-label,
+  .concrete-app .app-sidebar-footer { display:none; }
   .concrete-app .app-nav { display:flex; gap:2px; margin-top:8px; }
-  .concrete-app .app-nav a { display:inline-flex; align-items:center; justify-content:center; min-block-size:40px; padding-inline:14px; border-block-end:3px solid transparent; color:var(--b-muted); font-size:14px; line-height:20px; font-weight:600; text-decoration:none; white-space:nowrap; }
+  .concrete-app .app-nav a { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-block-size:40px; padding-inline:14px; border-block-end:2.5px solid transparent; color:var(--b-muted); font-size:14px; line-height:20px; font-weight:600; text-decoration:none; white-space:nowrap; }
   .concrete-app .app-nav a:hover { color:var(--b-ink); background:var(--b-soft); }
-  .concrete-app .app-nav a[aria-current="page"] { color:var(--b-action); border-block-end-color:var(--b-action); font-weight:700; }
+  .concrete-app .app-nav a[aria-current="page"] { color:var(--b-ink); border-block-end-color:var(--b-action); font-weight:700; }
+  .concrete-app .app-nav a[aria-current="page"] .app-nav-num { color:var(--b-accent); }
   .concrete-app .app-nav a[aria-current="page"]:hover { background:none; }
   .concrete-app .app-nav a:focus-visible { outline:2px solid var(--b-action); outline-offset:-2px; }
+  .concrete-app .app-nav-num { font-size:12px; font-weight:700; color:var(--b-muted); font-variant-numeric:tabular-nums; }
 }
 @media screen and (max-width:760px) {
   .concrete-app .app-nav { gap:0; }
   .concrete-app .app-nav a { flex:1 1 0; min-inline-size:0; min-block-size:48px; padding-inline:4px; font-size:15px; }
+  .concrete-app .app-nav-num { display:none; }
   /* 인쇄 and 엑셀 are PC tasks; on phones the toolbars keep their room for entering and finding logs. */
   .concrete-app .page-output-button { display:none; }
 }
-@media screen and (min-width:761px) { .concrete-app .phone-output-button { display:none; } }
+@media screen and (min-width:761px) {
+  .concrete-app .phone-output-button { display:none; }
+  /* PC A안: 좌측 접이식 사이드바(212px <-> 62px) + 우측 본문 전폭(20px 여백) */
+  html.is-sidebar-collapsed .concrete-app { --sidebar-width:62px; }
+  .concrete-app {
+    display:grid;
+    grid-template-columns:var(--sidebar-width, 212px) minmax(0, 1fr);
+    grid-template-rows:auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "qa qa"
+      "sidebar status"
+      "sidebar main";
+    align-items:start;
+  }
+  .concrete-app > .app-qa-banner { grid-area:qa; background:#18181B!important; color:#F4F4F5!important; border-bottom:1px solid #27272A; }
+  .concrete-app > header.app-shell-header {
+    grid-area:sidebar;
+    position:sticky;
+    top:0;
+    height:100dvh;
+    width:var(--sidebar-width, 212px);
+    background:var(--b-sidebar)!important;
+    border-top:0;
+    border-bottom:0;
+    border-right:1px solid var(--b-line)!important;
+    overflow-y:auto;
+    z-index:35;
+  }
+  .concrete-app > .app-status-strip {
+    grid-area:status;
+    max-inline-size:none!important;
+    margin-inline:0!important;
+    padding-inline:20px!important;
+    padding-top:12px!important;
+  }
+  .concrete-app > .app-status-strip:has(> p.ui-note:empty:only-child) { padding-top:0!important; }
+  .concrete-app > main.app-main-canvas {
+    grid-area:main;
+    max-inline-size:none!important;
+    margin-inline:0!important;
+    padding-inline:20px!important;
+    padding-top:14px!important;
+    padding-bottom:32px!important;
+    min-inline-size:0;
+  }
+  .concrete-app > header.app-shell-header > .app-header-inner {
+    max-inline-size:none;
+    margin:0;
+    padding:0;
+    min-height:100%;
+    display:flex;
+    flex-direction:column;
+  }
+  .concrete-app .app-header-layout { display:block; }
+  .concrete-app .app-header-identity {
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand toggle"
+      "site site";
+    align-items:start;
+    gap:0;
+  }
+  .concrete-app .app-header-identity > .bolim-logo {
+    grid-area:brand;
+    inline-size:32px;
+    block-size:24px;
+    margin:15px 0 0 14px;
+    align-self:start;
+    justify-self:start;
+  }
+  .concrete-app .app-header-copy {
+    display:contents;
+  }
+  .concrete-app .app-header-title-row {
+    grid-area:brand;
+    padding:14px 4px 12px 52px;
+    border-bottom:1px solid var(--b-subtle);
+    min-inline-size:0;
+  }
+  .concrete-app .app-header-title-row h1 {
+    font-size:14.5px;
+    line-height:1.3;
+    font-weight:800;
+    letter-spacing:-0.025em;
+  }
+  .concrete-app .app-header-title-row .app-home-button {
+    text-align:left;
+    word-break:keep-all;
+  }
+  .concrete-app .app-header-status { display:none!important; }
+  .concrete-app .app-sidebar-toggle {
+    grid-area:toggle;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:26px;
+    height:26px;
+    margin:14px 10px 0 0;
+    border:1px solid var(--b-line);
+    border-radius:6px;
+    background:var(--b-surface);
+    color:var(--b-muted);
+    cursor:pointer;
+  }
+  .concrete-app .app-sidebar-toggle:hover { color:var(--b-ink); border-color:var(--b-control); background:var(--b-soft); }
+  .concrete-app .app-header-site-row {
+    grid-area:site;
+    display:grid;
+    grid-template-columns:1fr;
+    gap:6px;
+    padding:12px 12px 12px;
+    margin-top:0;
+    border-bottom:1px solid var(--b-subtle);
+  }
+  .concrete-app .app-header-site-row > svg.app-header-site-label { display:none; }
+  .concrete-app .app-header-site-row > span.app-header-site-label {
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--b-muted);
+    line-height:1.2;
+  }
+  .concrete-app .app-header-site-row > select {
+    width:100%;
+    min-height:34px;
+    height:34px;
+    padding:0 8px;
+    font-size:12.5px;
+    font-weight:600;
+    border-radius:6px;
+  }
+  .concrete-app .app-header-site-row > .app-site-manage-btn {
+    width:100%;
+    justify-content:center;
+    min-height:32px;
+    height:32px;
+    border-radius:6px;
+    background:var(--b-surface)!important;
+    border-color:var(--b-control)!important;
+    color:var(--b-ink)!important;
+    font-size:12.5px;
+    font-weight:600;
+  }
+  .concrete-app .app-header-site-row > .app-site-manage-btn:hover { background:var(--b-soft)!important; }
+  .concrete-app .app-nav {
+    flex-direction:column;
+    gap:2px;
+    margin-top:0;
+    padding:10px 8px;
+  }
+  .concrete-app .app-nav-section-label {
+    display:block;
+    padding:4px 8px 6px;
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--b-muted);
+  }
+  .concrete-app .app-nav a {
+    justify-content:flex-start;
+    gap:9px;
+    min-block-size:36px;
+    padding:7px 10px;
+    border-block-end:0;
+    border-radius:7px;
+    font-size:13.5px;
+    font-weight:500;
+    color:#52525B;
+    position:relative;
+  }
+  .concrete-app .app-nav a:hover { background:var(--b-soft); color:var(--b-ink); }
+  .concrete-app .app-nav a[aria-current="page"] {
+    background:var(--b-selected);
+    color:var(--b-ink);
+    font-weight:700;
+  }
+  .concrete-app .app-nav a[aria-current="page"]:hover { background:var(--b-selected); }
+  .concrete-app .app-nav a[aria-current="page"]::before {
+    content:"";
+    position:absolute;
+    left:0;
+    top:6px;
+    bottom:6px;
+    width:2.5px;
+    border-radius:2px;
+    background:var(--b-action);
+  }
+  .concrete-app .app-nav-num {
+    width:20px;
+    text-align:center;
+    flex-shrink:0;
+    font-size:12px;
+    color:#A1A1AA;
+  }
+  .concrete-app .app-sidebar-footer {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    margin-top:auto;
+    padding:12px;
+    border-top:1px solid var(--b-subtle);
+  }
+  .concrete-app .app-sidebar-status {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    min-height:28px;
+    padding:0 9px;
+    border-radius:6px;
+    border:1px solid var(--b-line);
+    background:var(--b-surface);
+    color:var(--b-muted);
+    font-size:12px;
+    font-weight:500;
+  }
+  .concrete-app .app-status-dot {
+    width:7px;
+    height:7px;
+    border-radius:50%;
+    flex-shrink:0;
+    background:var(--b-dot-ok);
+  }
+  .concrete-app .app-sidebar-status.is-warn .app-status-dot { background:var(--b-dot-warn); }
+  .concrete-app .app-sidebar-status.is-loading .app-status-dot { background:#A1A1AA; }
+  .concrete-app .app-sidebar-footer .app-install-btn { width:100%; }
+
+  /* PC 사이드바 접힘 상태 (62px 아이콘/번호 레일) */
+  .concrete-app > header.app-shell-header[data-collapsed] .app-header-identity {
+    grid-template-columns:1fr;
+    grid-template-areas:
+      "brand"
+      "toggle";
+    justify-items:center;
+    padding:12px 0 10px;
+    border-bottom:1px solid var(--b-subtle);
+  }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-header-identity > .bolim-logo { margin:0; }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-header-title-row,
+  .concrete-app > header.app-shell-header[data-collapsed] .app-header-site-row,
+  .concrete-app > header.app-shell-header[data-collapsed] .app-nav-section-label,
+  .concrete-app > header.app-shell-header[data-collapsed] .app-nav-label,
+  .concrete-app > header.app-shell-header[data-collapsed] .app-sidebar-status-text,
+  .concrete-app > header.app-shell-header[data-collapsed] .app-sidebar-footer .app-install-btn { display:none!important; }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-sidebar-toggle { margin:8px 0 0; }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-nav a { justify-content:center; padding:8px 0; }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-sidebar-footer { padding:10px 8px; }
+  .concrete-app > header.app-shell-header[data-collapsed] .app-sidebar-status { padding:0; width:100%; }
+}
 
 /* 인쇄/보고서 서식 screen (2026-11-09): the toolbar above the sheet uses the app's colors instead of the old navy and orange.
    The sheet itself and the printed page are unchanged. */
@@ -478,28 +720,28 @@
   .concrete-app .log-toolbar :is(.log-report-button, .page-output-button) { min-block-size:30px; min-height:30px; padding-block:2px; padding-inline:10px; }
 }
 
-/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 도우미 바 (PC 한 행 통합) */
+/* 오늘 날씨 자동 채우기 및 한중·서중·우천 양생 안내 도우미 바 (M-DASH 인셋 스트립 톤) */
 @media screen {
-  .concrete-app .log-weather-helper { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:7px 14px; border-bottom:1px solid var(--b-line); background:#FAFCFA; font-size:12px; }
-  .concrete-app .log-weather-helper.is-cold { background:#F4F9FC; border-bottom-color:#C2DCE8; }
-  .concrete-app .log-weather-helper.is-hot { background:#FFF8F8; border-bottom-color:#ECC5C8; }
-  .concrete-app .log-weather-helper.is-rain { background:#FFFCF0; border-bottom-color:#E7D08A; }
-  .concrete-app .log-weather-fill-btn { flex:none; min-block-size:28px; min-height:28px; padding:2px 10px; font-size:12px; font-weight:600; background:#EEF7F0; color:var(--b-action-hover); border-color:#8FB89A; }
+  .concrete-app .log-weather-helper { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 14px; border-bottom:1px solid var(--b-line); background:var(--b-soft); font-size:12.5px; }
+  .concrete-app .log-weather-helper.is-cold { background:#F4F8FB; border-bottom-color:#D0E1EC; }
+  .concrete-app .log-weather-helper.is-hot { background:#FDF7F7; border-bottom-color:#ECD2D4; }
+  .concrete-app .log-weather-helper.is-rain { background:#FCF9F0; border-bottom-color:#E7DAC0; }
+  .concrete-app .log-weather-fill-btn { flex:none; min-block-size:29px; min-height:29px; padding:2px 10px; font-size:12px; font-weight:600; background:var(--b-surface); color:var(--b-ink); border-color:var(--b-control); }
   .concrete-app .log-weather-fill-btn:hover:not(:disabled) { background:var(--b-selected); border-color:var(--b-action); }
   .concrete-app .log-weather-fill-btn:disabled { opacity:.5; cursor:not-allowed; }
   .concrete-app .log-weather-helper-hint { color:var(--b-muted); font-size:12px; }
   .concrete-app .log-weather-helper-error { color:var(--b-danger); font-size:12px; font-weight:600; }
   .concrete-app .log-curing-guide-text { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; min-inline-size:0; color:var(--b-ink); font-weight:500; }
-  .concrete-app .log-curing-ref { color:var(--b-muted); font-size:11px; font-weight:400; }
-  .concrete-app .log-curing-badge { display:inline-flex; align-items:center; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:700; line-height:1.4; white-space:nowrap; }
-  .concrete-app .log-curing-badge.is-cold { background:var(--b-info-soft); color:var(--b-info); border:1px solid #A8CDE0; }
+  .concrete-app .log-curing-ref { color:var(--b-muted); font-size:11.5px; font-weight:400; }
+  .concrete-app .log-curing-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:5px; font-size:11.5px; font-weight:700; line-height:1.4; white-space:nowrap; }
+  .concrete-app .log-curing-badge.is-cold { background:var(--b-info-soft); color:var(--b-info); border:1px solid #C2DCE8; }
   .concrete-app .log-curing-badge.is-hot { background:var(--b-danger-soft); color:var(--b-danger); border:1px solid #E8B1B5; }
-  .concrete-app .log-curing-badge.is-rain { background:var(--b-warning-soft); color:var(--b-warning); border:1px solid #E1C267; }
+  .concrete-app .log-curing-badge.is-rain { background:var(--b-warning-soft); color:var(--b-warning); border:1px solid #E5CE9A; }
   .concrete-app .log-curing-chips { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; margin-inline-start:auto; }
-  .concrete-app .log-curing-chips-label { color:var(--b-muted); font-size:11px; font-weight:600; }
-  .concrete-app .log-curing-chip { display:inline-flex; align-items:center; min-block-size:26px; padding:2px 9px; border:1px solid var(--b-control); border-radius:999px; background:var(--b-surface); color:var(--b-ink); font-size:12px; font-weight:600; cursor:pointer; }
-  .concrete-app .log-curing-chip:hover { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); }
-  .concrete-app .log-curing-chip.is-applied { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); }
+  .concrete-app .log-curing-chips-label { color:var(--b-muted); font-size:11.5px; font-weight:600; }
+  .concrete-app .log-curing-chip { display:inline-flex; align-items:center; min-block-size:27px; padding:2px 9px; border:1px solid var(--b-line); border-radius:6px; background:var(--b-surface); color:var(--b-ink); font-size:12px; font-weight:600; cursor:pointer; }
+  .concrete-app .log-curing-chip:hover { background:var(--b-selected); border-color:var(--b-control); }
+  .concrete-app .log-curing-chip.is-applied { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
   .concrete-app .mobile-weather-fill { display:grid; gap:6px; }
   .concrete-app .mobile-weather-fill-btn { inline-size:100%; min-block-size:42px; font-size:14px; font-weight:600; }
   .concrete-app .mobile-weather-fill-btn:disabled { opacity:.5; cursor:not-allowed; }
@@ -518,46 +760,46 @@
   .concrete-app .log-weather-helper { display:none; }
 }
 
-/* 현장 사진 8개 전용 사진함 서브 탭 · 구분 안내 · 맞춤 배지 */
+/* 현장사진 8개 전용 사진함 서브 탭 · 구분 안내 · 맞춤 배지 (M-DASH 차콜 1.5px 활성 필) */
 @media screen {
-  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--b-line); border-radius:8px; background:var(--b-surface); min-inline-size:0; max-inline-size:100%; }
+  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid var(--b-line); border-radius:10px; background:var(--b-surface); min-inline-size:0; max-inline-size:100%; }
   .concrete-app .photo-vault-tabs { display:flex; flex:1 1 auto; min-inline-size:0; flex-wrap:wrap; align-items:center; gap:6px; }
-  .concrete-app .photo-vault-tab { display:inline-flex; align-items:center; gap:6px; min-block-size:32px; padding:4px 11px; border:1px solid var(--b-line); border-radius:7px; background:#FAFBF9; color:var(--b-ink); font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
-  .concrete-app .photo-vault-tab:hover { background:var(--b-soft); border-color:var(--b-control); }
-  .concrete-app .photo-vault-tab.is-active { background:var(--b-action); border-color:var(--b-action); color:var(--b-surface); }
-  .concrete-app .photo-vault-count { padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.08); font-size:11px; font-weight:600; line-height:18px; }
-  .concrete-app .photo-vault-tab.is-active .photo-vault-count { background:rgba(255,255,255,0.22); color:var(--b-surface); }
-  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:auto; min-block-size:32px; padding:4px 10px; border:1px solid var(--b-control); border-radius:7px; background:var(--b-surface); color:var(--b-muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
-  .concrete-app .photo-vault-guide-btn:hover, .concrete-app .photo-vault-guide-btn.is-open { background:var(--b-info-soft); border-color:#84B2C9; color:var(--b-info); }
-  .concrete-app .photo-vault-guide { padding:12px 14px; border:1px solid #B8D5E6; border-radius:8px; background:var(--b-surface); }
+  .concrete-app .photo-vault-tab { display:inline-flex; align-items:center; gap:6px; min-block-size:32px; padding:4px 11px; border:1px solid var(--b-line); border-radius:6px; background:var(--b-soft); color:var(--b-muted); font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .concrete-app .photo-vault-tab:hover { background:var(--b-selected); border-color:var(--b-control); color:var(--b-ink); }
+  .concrete-app .photo-vault-tab.is-active { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
+  .concrete-app .photo-vault-count { padding:0 5px; border-radius:4px; background:rgba(24,24,27,0.06); color:var(--b-muted); font-size:11.5px; font-weight:600; line-height:18px; font-variant-numeric:tabular-nums; }
+  .concrete-app .photo-vault-tab.is-active .photo-vault-count { background:var(--b-selected); color:var(--b-ink); font-weight:700; }
+  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:auto; min-block-size:32px; padding:4px 10px; border:1px solid var(--b-control); border-radius:6px; background:var(--b-surface); color:var(--b-muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .concrete-app .photo-vault-guide-btn:hover, .concrete-app .photo-vault-guide-btn.is-open { background:var(--b-soft); border-color:var(--b-action); color:var(--b-ink); }
+  .concrete-app .photo-vault-guide { padding:12px 14px; border:1px solid var(--b-line); border-radius:10px; background:var(--b-surface); }
   .concrete-app .photo-vault-guide-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
-  .concrete-app .photo-vault-guide-head strong { font-size:13px; color:var(--b-info); }
+  .concrete-app .photo-vault-guide-head strong { font-size:13px; color:var(--b-ink); }
   .concrete-app .photo-vault-guide-wrap { overflow-x:auto; }
   .concrete-app .photo-vault-guide-table { width:100%; border-collapse:collapse; font-size:12px; }
   .concrete-app .photo-vault-guide-table :is(th, td) { border:1px solid var(--b-line); padding:6px 8px; text-align:left; }
   .concrete-app .photo-vault-guide-table th { background:var(--b-head); font-weight:700; white-space:nowrap; }
   .concrete-app .photo-vault-guide-table tbody tr { cursor:pointer; }
-  .concrete-app .photo-vault-guide-table tbody tr:hover { background:#F4FAF6; }
+  .concrete-app .photo-vault-guide-table tbody tr:hover { background:var(--b-soft); }
   .concrete-app .photo-vault-guide-table tbody tr.is-current { background:var(--b-selected); }
-  .concrete-app .photo-vault-panel { border-top:3px solid var(--vault-accent, var(--b-action)); }
-  .concrete-app .photo-vault-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:4px; color:#fff; font-size:11px; font-weight:700; line-height:1.4; white-space:nowrap; }
-  .concrete-app .photo-vault-desc { margin:6px 0 0; padding:5px 10px; border-inline-start:3px solid var(--vault-accent, var(--b-action)); border-radius:0 5px 5px 0; background:#F4F7F4; color:var(--b-ink); font-size:12.5px; }
-  .concrete-app .photo-detail-pill { display:inline-block; align-self:flex-start; padding:1px 6px; border-radius:4px; background:var(--b-soft); color:var(--b-ink); font-size:11px; font-weight:700; }
+  .concrete-app .photo-vault-panel { border-top:2px solid var(--b-action); }
+  .concrete-app .photo-vault-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:5px; color:#fff; font-size:11.5px; font-weight:700; line-height:1.4; white-space:nowrap; }
+  .concrete-app .photo-vault-desc { margin:6px 0 0; padding:6px 11px; border-inline-start:2.5px solid var(--b-accent); border-radius:0 6px 6px 0; background:var(--b-soft); color:var(--b-ink); font-size:12.5px; }
+  .concrete-app .photo-detail-pill { display:inline-block; align-self:flex-start; padding:1px 6px; border-radius:4px; background:var(--b-soft); color:var(--b-ink); font-size:11.5px; font-weight:700; }
   .concrete-app .photo-detail-pill.is-before { background:var(--b-danger-soft); color:var(--b-danger); }
-  .concrete-app .photo-detail-pill.is-mid { background:#FFF4D6; color:#8A5300; }
-  .concrete-app .photo-detail-pill.is-after { background:#E6F4EA; color:var(--b-action); }
-  .concrete-app .photo-empty-guide { padding:20px 14px; border:1px dashed var(--b-line); border-radius:7px; background:#FAFBF9; text-align:center; }
+  .concrete-app .photo-detail-pill.is-mid { background:var(--b-warning-soft); color:var(--b-warning); }
+  .concrete-app .photo-detail-pill.is-after { background:var(--b-selected); color:var(--b-ink); }
+  .concrete-app .photo-empty-guide { padding:20px 14px; border:1px dashed var(--b-control); border-radius:8px; background:var(--b-soft); text-align:center; }
   .concrete-app .photo-empty-guide strong { display:block; margin-bottom:4px; font-size:13px; color:var(--b-ink); }
   .concrete-app .photo-empty-guide p { margin:0; }
 }
 @media screen and (min-width:761px) {
-  .concrete-app .photo-vault-nav { gap:4px; padding:6px 8px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:4px; }
-  .concrete-app .photo-vault-tab { flex:none; gap:4px; min-block-size:30px; padding:4px 8px; font-size:12px; }
-  .concrete-app .photo-vault-count { padding:0 5px; font-size:10.5px; line-height:17px; }
-  .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:30px; padding:4px 8px; font-size:11.5px; }
+  .concrete-app .photo-vault-nav { gap:6px; padding:8px 10px; }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:6px; }
+  .concrete-app .photo-vault-tab { flex:none; gap:5px; min-block-size:31px; padding:4px 10px; font-size:12.5px; }
+  .concrete-app .photo-vault-count { padding:0 5px; font-size:11.5px; line-height:18px; }
+  .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:31px; padding:4px 10px; font-size:12px; }
   .concrete-app .progress-page .progress-mobile-editor-close { display:none; }
-  .concrete-app .progress-page .progress-heading-actions .ui-button.is-panel-open { background:var(--b-selected); border-color:var(--b-action); color:var(--b-action-hover); font-weight:700; }
+  .concrete-app .progress-page .progress-heading-actions .ui-button.is-panel-open { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
 }
 /* 타설현황 우측 접이식 핸들(안 A): 1201px 이상 PC에서 항상 1클릭으로 동·층 관리 패널을 열고 닫는다. */
 @media screen {
@@ -569,9 +811,9 @@
     position:fixed; right:0; top:56%; transform:translateY(-50%); z-index:26;
     display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:5px;
     width:30px; height:auto; padding:12px 4px;
-    border:1px solid #92B09A; border-right:0; border-radius:8px 0 0 8px;
-    background:var(--b-surface); color:var(--b-action-hover);
-    box-shadow:-3px 2px 10px rgb(0 60 20 / .14);
+    border:1px solid var(--b-control); border-right:0; border-radius:8px 0 0 8px;
+    background:var(--b-surface); color:var(--b-ink);
+    box-shadow:-2px 2px 8px rgb(24 24 27 / .08);
     font-size:12px; font-weight:700; line-height:1.2; letter-spacing:1px;
     writing-mode:vertical-rl; white-space:nowrap; cursor:pointer;
   }
@@ -585,27 +827,27 @@
 }
 @media screen and (max-width:760px) {
   .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:#B7C4BC transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:4px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
+  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:var(--b-control) transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:4px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
   .concrete-app .photo-vault-tabs::-webkit-scrollbar { height:3px; }
-  .concrete-app .photo-vault-tabs::-webkit-scrollbar-thumb { background:#B7C4BC; border-radius:999px; }
+  .concrete-app .photo-vault-tabs::-webkit-scrollbar-thumb { background:var(--b-control); border-radius:999px; }
   .concrete-app .photo-vault-tab { flex:none; min-block-size:36px; padding:5px 9px; font-size:12.5px; }
   .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:0; min-block-size:36px; padding:5px 9px; font-size:12px; }
-  /* 모바일 현장 사진: 저장 공간 막대를 제목 아래 별도 1줄로 내려 우측 잘림 방지 */
+  /* 모바일 현장사진: 저장 공간 막대를 제목 아래 별도 1줄로 내려 우측 잘림 방지 */
   .concrete-app .photo-list-summary { flex:1 1 100%; min-inline-size:0; max-inline-size:100%; }
   .concrete-app .photo-list-summary .photo-heading { flex-direction:column; align-items:flex-start; gap:6px; }
-  .concrete-app .photo-storage { inline-size:100%; padding:5px 8px; border:1px solid var(--b-line); border-radius:6px; background:#F7FAF7; }
+  .concrete-app .photo-storage { inline-size:100%; padding:5px 8px; border:1px solid var(--b-line); border-radius:6px; background:var(--b-soft); }
   .concrete-app .photo-storage-bar { flex:1 1 auto; inline-size:auto; }
   /* 모바일 타설현황: 칸 선택 시 하단 고정 시트로 색상·타설일 편집 표시 + 동 이동 칩 줄바꿈 + 1개 동 너비 맞춤 */
   .concrete-app .progress-page .progress-heading-divider { display:none; }
-  .concrete-app .progress-page .progress-fill-months-btn { background:#EEF7F0; color:var(--b-action-hover); border-color:#8FB89A; font-weight:600; min-block-size:36px; min-height:36px; padding:4px 10px; font-size:13px; }
+  .concrete-app .progress-page .progress-fill-months-btn { background:var(--b-soft); color:var(--b-ink); border-color:var(--b-control); font-weight:600; min-block-size:36px; min-height:36px; padding:4px 10px; font-size:13px; }
   .concrete-app .progress-page .progress-building-chips { flex-wrap:wrap; overflow-x:visible; }
   .concrete-app .progress-page .progress-building-chip { min-block-size:34px; padding:4px 11px; }
   .concrete-app .progress-page .progress-selection-tools.is-mobile-collapsed { display:none; }
   .concrete-app .progress-page .progress-selection-tools:not(.is-mobile-collapsed) {
     position:fixed; inset-inline:0; inset-block-end:0; top:auto; z-index:29;
     margin:0; padding:12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-    border:0; border-top:1px solid #9EC8AA; border-radius:14px 14px 0 0;
-    background:var(--b-surface); box-shadow:0 -8px 28px rgb(0 25 10 / .22);
+    border:0; border-top:1px solid var(--b-control); border-radius:14px 14px 0 0;
+    background:var(--b-surface); box-shadow:0 -8px 28px rgb(24 24 27 / .18);
     max-block-size:58dvh; overflow-y:auto; overscroll-behavior:contain;
   }
   .concrete-app .progress-page:has(.progress-selection-tools:not(.is-mobile-collapsed)) { padding-bottom:240px; }
@@ -626,12 +868,12 @@
   .concrete-app .app-install-btn {
     display:inline-flex; align-items:center; justify-content:center; gap:6px;
     min-block-size:32px; height:32px; padding:0 12px;
-    border-radius:6px; border:1px solid #B7DEC2;
-    background:var(--b-selected); color:var(--b-action);
-    font-size:12px; font-weight:700; line-height:1; white-space:nowrap;
+    border-radius:6px; border:1px solid var(--b-control);
+    background:var(--b-surface); color:var(--b-ink);
+    font-size:12px; font-weight:600; line-height:1; white-space:nowrap;
     cursor:pointer; flex-shrink:0; transition:background .15s, border-color .15s;
   }
-  .concrete-app .app-install-btn:hover:not(:disabled) { background:#CCE8D4; border-color:var(--b-action); }
+  .concrete-app .app-install-btn:hover:not(:disabled) { background:var(--b-selected); border-color:var(--b-action); }
   .concrete-app .app-install-btn:disabled { opacity:.55; cursor:wait; }
   .concrete-app .app-install-btn svg { inline-size:14px; block-size:14px; flex-shrink:0; }
 
@@ -674,7 +916,7 @@
   }
   .pwa-guide-actions {
     display:flex; justify-content:flex-end; padding:12px 16px;
-    border-block-start:1px solid var(--b-line); background:#FAFBF9;
+    border-block-start:1px solid var(--b-line); background:var(--b-sidebar);
   }
 }
 @media screen and (min-width:761px) {
@@ -700,22 +942,22 @@
 @media screen {
   .concrete-app .weather-hourly-toggle {
     display:inline-flex; align-items:center; justify-content:center; gap:3px;
-    border-radius:6px; border:1px solid #B7DEC2;
-    background:var(--b-selected); color:var(--b-action);
-    font-weight:700; line-height:1; white-space:nowrap; cursor:pointer;
+    border-radius:6px; border:1px solid var(--b-control);
+    background:var(--b-soft); color:var(--b-ink);
+    font-weight:600; line-height:1; white-space:nowrap; cursor:pointer;
     transition:background .15s, border-color .15s, color .15s;
   }
-  .concrete-app .weather-hourly-toggle:hover { background:#CCE8D4; border-color:var(--b-action); }
-  .concrete-app .weather-hourly-toggle.is-open { background:var(--b-action); border-color:var(--b-action); color:#FFFFFF; }
-  .concrete-app .weather-hourly-toggle.is-open:hover { background:var(--b-action-hover); }
+  .concrete-app .weather-hourly-toggle:hover { background:var(--b-selected); border-color:var(--b-action); }
+  .concrete-app .weather-hourly-toggle.is-open { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
+  .concrete-app .weather-hourly-toggle.is-open:hover { background:var(--b-soft); }
   .concrete-app .weather-hourly-toggle.is-full { min-block-size:26px; height:26px; padding:0 8px; font-size:11.5px; }
   .concrete-app .weather-hourly-toggle.is-compact { min-block-size:22px; height:22px; padding:0 6px; font-size:10.5px; }
   .concrete-app .weather-compact-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:2px; }
 
   .concrete-app .weather-hourly-panel {
-    grid-column:1 / -1; background:var(--b-surface); border:1px solid #B7DEC2;
+    grid-column:1 / -1; background:var(--b-surface); border:1px solid var(--b-line);
     border-radius:10px; padding:13px 16px 14px;
-    box-shadow:0 4px 14px rgb(0 119 35 / .06);
+    box-shadow:none;
   }
   .concrete-app .wh-head {
     display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
@@ -728,47 +970,47 @@
   }
   .concrete-app .wh-day-seg button {
     border:0; background:transparent; color:var(--b-muted); border-radius:5px;
-    padding:4px 10px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;
+    padding:4px 10px; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;
   }
   .concrete-app .wh-day-seg button.is-active {
-    background:var(--b-surface); color:var(--b-action); box-shadow:0 1px 2px rgb(0 0 0 / .08);
+    background:var(--b-surface); color:var(--b-ink); font-weight:700; box-shadow:inset 0 0 0 1.5px var(--b-action);
   }
   .concrete-app .wh-badges { display:flex; flex-wrap:wrap; gap:6px; }
   .concrete-app .wh-badge {
-    display:inline-flex; align-items:center; padding:3px 8px; border-radius:999px;
-    font-size:11.5px; font-weight:700; border:1px solid var(--b-line);
-    background:#FAFBF9; color:var(--b-muted);
+    display:inline-flex; align-items:center; padding:3px 8px; border-radius:5px;
+    font-size:11.5px; font-weight:600; border:1px solid var(--b-line);
+    background:var(--b-soft); color:var(--b-muted);
   }
   .concrete-app .wh-badge.is-cold { background:var(--b-info-soft); border-color:#BBD8EA; color:var(--b-info); }
   .concrete-app .wh-badge.is-rain { background:var(--b-warning-soft); border-color:#EAD18A; color:var(--b-warning); }
-  .concrete-app .wh-badge.is-ok { background:var(--b-selected); border-color:#B7DEC2; color:var(--b-action); }
+  .concrete-app .wh-badge.is-ok { background:var(--b-surface); border-color:var(--b-line); color:var(--b-ink); }
   .concrete-app .wh-close {
-    border:1px solid var(--b-line); background:#FAFBF9; color:var(--b-muted);
+    border:1px solid var(--b-line); background:var(--b-soft); color:var(--b-muted);
     border-radius:6px; padding:4px 9px; font-size:11.5px; font-weight:600; cursor:pointer;
   }
-  .concrete-app .wh-close:hover { background:var(--b-soft); color:var(--b-ink); }
+  .concrete-app .wh-close:hover { background:var(--b-selected); color:var(--b-ink); }
 
   .concrete-app .wh-scroll { overflow-x:auto; padding-block-end:4px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
   .concrete-app .wh-grid { display:grid; grid-template-columns:repeat(17, minmax(56px, 1fr)); gap:5px; min-inline-size:960px; }
   .concrete-app .wh-col {
     display:flex; flex-direction:column; align-items:center;
-    padding:7px 4px 6px; border-radius:8px; border:1px solid #E8EDE9;
-    background:#FAFBF9; text-align:center;
+    padding:7px 4px 6px; border-radius:8px; border:1px solid var(--b-subtle);
+    background:var(--b-soft); text-align:center;
   }
   .concrete-app .wh-col.is-past { opacity:.62; }
-  .concrete-app .wh-col.is-now { border-color:var(--b-action); background:#F1FAF4; box-shadow:inset 0 0 0 1px rgb(0 119 35 / .18); }
-  .concrete-app .wh-col.is-wet { background:#F4F9FC; border-color:#CBE0EC; }
+  .concrete-app .wh-col.is-now { border-color:var(--b-action); background:var(--b-surface); box-shadow:inset 0 0 0 1px var(--b-action); }
+  .concrete-app .wh-col.is-wet { background:#F4F8FB; border-color:#CBE0EC; }
   .concrete-app .wh-col.is-now.is-wet { border-color:var(--b-action); }
   .concrete-app .wh-time { font-size:11px; font-weight:700; color:var(--b-muted); line-height:1.2; }
-  .concrete-app .wh-col.is-now .wh-time { color:var(--b-action); }
+  .concrete-app .wh-col.is-now .wh-time { color:var(--b-ink); }
   .concrete-app .wh-now-tag {
     font-size:9.5px; font-weight:800; color:#FFFFFF; background:var(--b-action);
-    border-radius:999px; padding:0 5px; margin-top:2px; line-height:15px;
+    border-radius:4px; padding:0 5px; margin-top:2px; line-height:15px;
   }
   .concrete-app .wh-now-spacer { block-size:17px; }
   .concrete-app .wh-icon-box { margin:6px 0 4px; block-size:18px; display:flex; align-items:center; justify-content:center; }
   .concrete-app .wh-icon { inline-size:16px; block-size:16px; }
-  .concrete-app .wh-icon.is-sun { color:#D48806; }
+  .concrete-app .wh-icon.is-sun { color:#EA580C; }
   .concrete-app .wh-icon.is-cloud { color:#64748B; }
   .concrete-app .wh-icon.is-rain { color:#1D6FA5; }
   .concrete-app .wh-icon.is-snow { color:#2B7CB3; }
@@ -782,17 +1024,17 @@
   .concrete-app .wh-temp-val.is-freeze { color:#1D5E96; }
   .concrete-app .wh-temp-val.is-cold { color:var(--b-info); }
   .concrete-app .wh-temp-val.is-hot { color:#B44D00; }
-  .concrete-app .wh-temp-bar { inline-size:12px; border-radius:4px 4px 2px 2px; background:#9CC8A8; min-block-size:4px; }
+  .concrete-app .wh-temp-bar { inline-size:12px; border-radius:4px 4px 2px 2px; background:#A8A29E; min-block-size:4px; }
   .concrete-app .wh-temp-bar.is-freeze { background:#64A5DC; }
   .concrete-app .wh-temp-bar.is-cold { background:#92BDD4; }
   .concrete-app .wh-temp-bar.is-hot { background:#E99654; }
 
   .concrete-app .wh-rain-wrap {
-    margin-top:6px; padding-top:5px; border-block-start:1px dashed #DFE6E1;
+    margin-top:6px; padding-top:5px; border-block-start:1px dashed var(--b-line);
     inline-size:100%; display:flex; flex-direction:column; align-items:center; gap:2px;
   }
   .concrete-app .wh-pop-track {
-    inline-size:26px; block-size:22px; background:#ECEFED; border-radius:4px;
+    inline-size:26px; block-size:22px; background:var(--b-subtle); border-radius:4px;
     overflow:hidden; display:flex; align-items:flex-end;
   }
   .concrete-app .wh-pop-fill { inline-size:100%; background:#A9C9DC; border-radius:2px 2px 0 0; }
@@ -816,10 +1058,10 @@
     position:fixed; right:22px; bottom:22px; z-index:28;
     display:inline-flex; align-items:center; justify-content:center; gap:5px;
     min-block-size:36px; height:36px; padding:0 13px;
-    border-radius:999px; border:1px solid #9EC8AA;
-    background:var(--b-surface); color:var(--b-action);
+    border-radius:999px; border:1px solid var(--b-control);
+    background:var(--b-surface); color:var(--b-ink);
     font-size:12.5px; font-weight:700; line-height:1; white-space:nowrap;
-    box-shadow:0 6px 18px rgb(0 45 16 / .16); cursor:pointer;
+    box-shadow:0 4px 14px rgb(24 24 27 / .10); cursor:pointer;
     transition:background .15s, border-color .15s;
   }
   .concrete-app .log-back-top:hover { background:var(--b-selected); border-color:var(--b-action); }
@@ -845,31 +1087,110 @@
   .mobile-volume-trucks { font-size:12px; font-weight:600; color:var(--b-muted); font-variant-numeric:tabular-nums; }
   .mobile-volume-trucks.is-high { color:var(--b-warning); font-weight:700; }
 
-  /* 타설 부위 현황 칩 클릭 필터 버튼 */
+  /* 타설 부위 현황 칩 클릭 필터 버튼 (M-DASH 차콜 1.5px 활성 필) */
   .concrete-app .summary-member-chip {
     cursor:pointer; transition:background .15s, border-color .15s, color .15s;
+    border-radius:6px!important;
+    background:var(--b-soft)!important;
+    border:1px solid var(--b-line)!important;
+    color:var(--b-muted)!important;
   }
   .concrete-app .summary-member-chip:hover {
-    border-color:var(--b-action)!important; background:#F1FAF4!important; color:var(--b-action-hover)!important;
+    border-color:var(--b-control)!important; background:var(--b-selected)!important; color:var(--b-ink)!important;
   }
   .concrete-app .summary-member-chip.is-active {
-    background:var(--b-selected)!important; border-color:var(--b-action)!important; color:var(--b-action-hover)!important; font-weight:700;
+    background:var(--b-surface)!important; border:1.5px solid var(--b-action)!important; color:var(--b-ink)!important; font-weight:700;
   }
-  .concrete-app .summary-member-chip.is-active strong { color:var(--b-action-hover)!important; }
+  .concrete-app .summary-member-chip.is-active strong { color:var(--b-ink)!important; }
   .concrete-app .summary-compact-member.is-clickable {
     background:transparent; border:0; padding:1px 4px; margin-inline:-4px; border-radius:4px;
     font:inherit; text-align:left; cursor:pointer;
   }
   .concrete-app .summary-compact-member.is-clickable.is-active {
-    background:var(--b-selected); color:var(--b-action-hover)!important; font-weight:700;
+    background:var(--b-selected); color:var(--b-ink)!important; font-weight:700;
   }
+
+  /* M-DASH 일평균 기온 보양 구간 4단계 카드 (0°C 미만 -> 10°C 이상) */
+  .concrete-app .curing-band-grid {
+    display:grid;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+    gap:6px;
+    margin-top:8px;
+  }
+  .concrete-app .curing-band-cell {
+    padding:7px 8px;
+    border-radius:6px;
+    border:1px solid var(--b-line);
+    background:var(--b-soft);
+    min-inline-size:0;
+  }
+  .concrete-app .curing-band-cell.is-current {
+    background:var(--b-surface);
+    border:1.5px solid var(--b-action);
+  }
+  .concrete-app .curing-band-top {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:3px;
+    font-size:12px;
+    font-weight:700;
+    color:var(--b-ink);
+    white-space:nowrap;
+  }
+  @media screen and (min-width:1440px) {
+    .concrete-app .summary-cards { grid-template-columns:minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.25fr); }
+    .concrete-app .curing-band-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+  }
+  .concrete-app .curing-band-now {
+    font-size:10px;
+    font-weight:700;
+    background:var(--b-action);
+    color:var(--b-surface);
+    padding:1px 4px;
+    border-radius:3px;
+    line-height:1.2;
+  }
+  .concrete-app .curing-band-desc {
+    margin-top:3px;
+    font-size:11.5px;
+    color:var(--b-muted);
+    line-height:1.35;
+    word-break:keep-all;
+  }
+  .concrete-app .curing-band-status-pill {
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    height:22px;
+    padding:0 8px;
+    border-radius:5px;
+    border:1px solid var(--b-line);
+    background:var(--b-soft);
+    color:var(--b-ink);
+    font-size:11.5px;
+    font-weight:600;
+    white-space:nowrap;
+  }
+  .concrete-app .curing-band-dot {
+    width:7px;
+    height:7px;
+    border-radius:50%;
+    flex-shrink:0;
+  }
+  .concrete-app .curing-band-dot.is-ok { background:var(--b-dot-ok); }
+  .concrete-app .curing-band-dot.is-warn { background:var(--b-dot-warn); }
+  .concrete-app .curing-band-dot.is-alert { background:var(--b-dot-alert); }
+  .concrete-app .curing-band-dot.is-muted { background:#A1A1AA; }
+  .concrete-app .summary-volume-accent { color:var(--b-accent); font-weight:700; }
 
   /* 타설일지 빠른 기간 선택 드롭다운(전체·오늘·이번 주·이번 달·지난 달) */
   .concrete-app .log-period-preset-select {
     inline-size:74px;
   }
   .concrete-app .log-period-preset-select.is-active {
-    border-color:var(--b-action); background:var(--b-selected); color:var(--b-action-hover); font-weight:600;
+    border-color:var(--b-action)!important; background:var(--b-surface)!important; color:var(--b-ink)!important; font-weight:700;
   }
 }
 @media screen and (max-width:760px) {
@@ -877,18 +1198,18 @@
     grid-column:1 / -1; inline-size:100%;
   }
 }
-@media screen and (min-width:1260px) {
-  /* PC 1260px 이상에서는 타설일지 표가 가로로 넘치지 않으므로 overflow-x: clip으로 전환해 세로 스크롤 시 열 제목을 헤더 아래에 고정한다. */
+@media screen and (min-width:1440px) {
+  /* PC 좌측 사이드바(212px) 포함 1440px 이상에서는 타설일지 표가 가로로 넘치지 않으므로 overflow-x: clip으로 전환해 세로 스크롤 시 열 제목을 고정한다. */
   .concrete-app .record-log-wrap { overflow-x:clip; }
   .concrete-app .record-log-table thead {
     position:sticky;
-    top:var(--app-header-height, 126px);
+    top:var(--app-header-height, 0px);
     z-index:15;
-    box-shadow:0 2px 6px rgb(0 0 0 / .08);
+    box-shadow:0 1px 4px rgb(24 24 27 / .06);
   }
   .concrete-app .record-log-table thead th {
     background:var(--b-head);
-    box-shadow:inset 0 -1px 0 var(--b-line), inset -1px 0 0 var(--b-line);
+    box-shadow:inset 0 -1px 0 var(--b-line), inset -1px 0 0 var(--b-subtle);
   }
   .concrete-app .record-log-table thead tr:first-child > th:last-child {
     box-shadow:inset 0 -1px 0 var(--b-line);
@@ -908,15 +1229,7 @@
   .concrete-app .record-log-table colgroup col:nth-child(13) { width:148px; }
 }
 @media screen and (min-width:1600px) {
-  /* 세 탭(타설일지·타설현황·현장 사진)의 헤더·본문을 내부 1800px(외곽 1856px) 중앙 정렬로 통일해
-     탭 전환 시 헤더 점프를 없애고 6개 동(1728px)이 가로 스크롤 없이 한 화면에 들어가도록 맞춘다. */
-  .concrete-app { --con1-page-gutter:28px; }
-  .concrete-app > header > .max-w-7xl,
-  .concrete-app > .max-w-7xl {
-    max-inline-size:1856px;
-    margin-inline:auto;
-  }
-  /* 와이드 모니터(1920px): 동(구역) 514px는 유지하고 보양 과잉분을 레미콘사·타설강도·층·물량으로 분배한다. */
+  /* 와이드 모니터(1600px+): 좌측 사이드바 우측 전폭 활용, 동(구역) 가변 폭 + 층~보양 균형 배분 */
   .concrete-app .record-log-table colgroup col:nth-child(4) { width:104px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:90px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
