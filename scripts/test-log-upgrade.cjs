@@ -69,7 +69,7 @@ function appHarness(result, local = false, overrides = {}) {
 }
 function uiHarness(file, name, props, extra = {}) {
   let cursor=0,refCursor=0,effects=[];const states=[],refs=[];
-  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
+  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useMemo(fn){return fn();},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
   const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'./WeatherHourlyPanel':{WeatherHourlyPanel:'WeatherHourlyPanel'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/kakao-area':{fetchAddressArea:async()=>null},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
@@ -1556,7 +1556,7 @@ function uiHarness(file, name, props, extra = {}) {
     };
     const docObj={querySelector:()=>null,addEventListener(){},removeEventListener(){}};
     let cursor=0,refCursor=0,effects=[];const states=[],refs=[];
-    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useMemo(fn){return fn();},useRef(value){return refs[refCursor++] ||= {current:value};}};
     const jsx=(type,props)=>({type,props});
     const mod=load('components/RecordTable.tsx',{
       react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
@@ -1846,6 +1846,38 @@ function uiHarness(file, name, props, extra = {}) {
     });
     const emptyBtn=one(empty.render(),n=>n.type==='button'&&String(n.props?.className||'').includes('log-summary-button'));
     assert(emptyBtn);assert.equal(emptyBtn.props.disabled,true);
+  });
+  await check('RecordTable mounts only the active viewport tree after matchMedia sync',()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const runWith=(matches)=>{
+      const winObj={matchMedia:()=>({matches,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}};
+      const docObj={querySelector:()=>null,addEventListener(){},removeEventListener(){}};
+      let cursor=0,refCursor=0,effects=[];const states=[],refs=[];
+      const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useMemo(fn){return fn();},useRef(value){return refs[refCursor++] ||= {current:value};}};
+      const jsx=(type,props)=>({type,props});
+      const mod=load('components/RecordTable.tsx',{
+        react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+        './WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},
+        './ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},
+        './VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},
+        './WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},
+        '@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),
+        '@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),
+        '@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),
+        '@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),
+        '@/lib/log-data':data,'lucide-react':new Proxy({},{get:(_,n)=>n}),
+      },{window:winObj,document:docObj,Node:TestNode,CSS:{escape:v=>v},setTimeout,clearTimeout});
+      const render=()=>{cursor=0;refCursor=0;effects=[];return mod.RecordTable({logs:[log],site,onDeleteLog(){},filters:data.emptyLogFilters(),onFiltersChange(){},sort:data.defaultLogSort,onSortChange(){}});};
+      render();
+      for(const ef of effects)ef();
+      const tree=render();
+      return {
+        hasTable:all(tree,n=>n.type==='table'&&String(n.props?.className||'').includes('record-log-table')).length>0,
+        hasCards:all(tree,n=>n.type==='ul'&&n.props?.className==='log-card-list').length>0,
+      };
+    };
+    same(runWith(false),{hasTable:true,hasCards:false});
+    same(runWith(true),{hasTable:false,hasCards:true});
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

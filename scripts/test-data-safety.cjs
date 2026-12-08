@@ -162,11 +162,14 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(secondRead.data.revision,2);
   assert.equal(fetchedUrls.length,2); // consumed once, so subsequent reads fetch fresh
   neonMod.prefetchViewData(false,'photos',uuid);
-  assert.equal(fetchedUrls.length,4);
+  assert.equal(fetchedUrls.length,5);
   assert.equal(fetchedUrls[2],`/api/db/photos?siteId=${uuid}`);
   assert.equal(fetchedUrls[3],'/api/db/photos?mode=pending-archive');
+  assert.equal(fetchedUrls[4],'/api/storage/usage');
   await neonMod.fetchSitePhotos(false,uuid);
-  assert.equal(fetchedUrls.length,4); // reused prefetched photo list
+  assert.equal(fetchedUrls.length,5); // reused prefetched photo list
+  await neonMod.createNeonRpc('photo_storage_usage',undefined,false);
+  assert.equal(fetchedUrls.length,5); // reused prefetched storage usage
  });
  await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
   const enc=s=>new TextEncoder().encode(s);
@@ -355,6 +358,21 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert(files['xl/worksheets/sheet2.xml'].includes('SUBTOTAL(109,C4:C5)'));
   assert(files['xl/worksheets/sheet3.xml'].includes('영빈'));
   assert(files['xl/worksheets/sheet3.xml'].includes('SUBTOTAL(109,D4:D5)'));
+ });
+ await check('getNeonBucketUsage caches for 60s, coalesces concurrent calls, and invalidates on upload or delete',async()=>{
+  let listCalls=0;
+  const fakeS3={
+   S3Client:class{async send(){listCalls++;return {Contents:[{Size:100},{Size:250}],IsTruncated:false};}},
+   ListObjectsV2Command:class{},PutObjectCommand:class{},GetObjectCommand:class{},HeadObjectCommand:class{},DeleteObjectsCommand:class{},
+  };
+  const st=load('lib/neon-storage.ts',{'@aws-sdk/client-s3':fakeS3,'@aws-sdk/s3-request-presigner':{getSignedUrl:async()=>'https://signed'}},{process:{env:{NEON_S3_ENDPOINT:'https://s3.test',NEON_S3_ACCESS_KEY_ID:'k',NEON_S3_SECRET_ACCESS_KEY:'s'}}});
+  const [a,b]=await Promise.all([st.getNeonBucketUsage(),st.getNeonBucketUsage()]);
+  assert.equal(listCalls,1);assert.equal(a.bytes,350);assert.equal(b.files,2);
+  const c=await st.getNeonBucketUsage();
+  assert.equal(listCalls,1);assert.equal(c.bytes,350);
+  await st.presignNeonUpload('id/p/original-'+'a'.repeat(64),'image/jpeg');
+  await st.getNeonBucketUsage();
+  assert.equal(listCalls,2);
  });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -25,6 +25,8 @@ interface HeaderProps {
   current: AppPage;
   // Leaving a page goes through its own checks (unsaved photo work, a selected site).
   onNavigate: (page: AppPage) => void;
+  // 탭 호버·포커스·터치 시 다음 탭의 라우트·청크·API를 선행 준비한다.
+  onPrefetch?: (page: AppPage) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -37,6 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   loading = false,
   current,
   onNavigate,
+  onPrefetch,
 }) => {
   const pwaInstall = usePwaInstall();
   const headerRef = useRef<HTMLElement>(null);
@@ -164,6 +167,9 @@ export const Header: React.FC<HeaderProps> = ({
             <a key={page} href={selectedSiteId ? `${path}?site=${encodeURIComponent(selectedSiteId)}` : path}
               aria-current={current === page ? 'page' : undefined}
               title={label}
+              onMouseEnter={() => { if (current !== page) onPrefetch?.(page); }}
+              onFocus={() => { if (current !== page) onPrefetch?.(page); }}
+              onTouchStart={() => { if (current !== page) onPrefetch?.(page); }}
               onClick={(e) => {
                 // Ctrl/Shift/middle clicks open a new tab as links normally do.
                 if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;

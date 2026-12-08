@@ -46,6 +46,19 @@ const PrintView = dynamic(() => import('@/components/PrintView').then(m => m.Pri
 });
 const BackupManager = dynamic(() => import('./BackupManager').then(m => m.BackupManager));
 
+/** 현재 또는 이동 예정 탭의 동적 컴포넌트 청크를 API 응답 전에 병렬로 미리 내려받는다. */
+function preloadViewChunks(view: 'logs' | 'progress' | 'photos'): void {
+  if (typeof window === 'undefined') return;
+  if (view === 'logs') {
+    void import('@/components/RecordTable').catch(() => {});
+    void import('@/components/SummaryCards').catch(() => {});
+  } else if (view === 'progress') {
+    void import('@/components/PouringProgress').catch(() => {});
+  } else if (view === 'photos') {
+    void import('@/components/SitePhotos').catch(() => {});
+  }
+}
+
 export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | 'progress' | 'photos' }) {
   // 작업 기록 (lib/event-log.ts): which screen an event came from.
   const appPage = initialView === 'progress' ? '타설현황' : initialView === 'photos' ? '사진' : '일지';
@@ -138,6 +151,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     let active = true;
     async function initData() {
       try {
+        preloadViewChunks(initialView);
         const preferred = new URLSearchParams(window.location.search).get('site') || localStorage.getItem('cp_selected_site');
         const combinedCloud = typeof supabase.loadLogData === 'function';
         let healthy = combinedCloud;
@@ -206,17 +220,66 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     markPageLeaving();
     router.push(url);
   };
+  const viewPath = (view: 'logs' | 'progress' | 'photos'): string =>
+    view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/';
+  const prefetchedRoutesRef = useRef(new Set<string>());
+  const prefetchViewRoute = (view: 'logs' | 'progress' | 'photos', siteId?: string): void => {
+    const basePath = viewPath(view);
+    const targetUrl = siteId ? `${basePath}?site=${encodeURIComponent(siteId)}` : basePath;
+    if (typeof router.prefetch === 'function') {
+      if (!prefetchedRoutesRef.current.has(basePath)) {
+        prefetchedRoutesRef.current.add(basePath);
+        router.prefetch(basePath);
+      }
+      if (targetUrl !== basePath && !prefetchedRoutesRef.current.has(targetUrl)) {
+        prefetchedRoutesRef.current.add(targetUrl);
+        router.prefetch(targetUrl);
+      }
+    }
+  };
+  // 현재 화면이 안정된 뒤 다른 탭의 정적 RSC 페이로드를 유휴 시점에 선행 캐시해 탭 전환 430ms 대기를 줄인다.
+  useEffect(() => {
+    if (loading || !ready || typeof window === 'undefined' || typeof router.prefetch !== 'function') return;
+    const siteId = currentSite?.id || selectedSiteId || '';
+    const others: ('logs' | 'progress' | 'photos')[] = (['logs', 'progress', 'photos'] as const).filter(v => v !== initialView);
+    const run = (): void => {
+      for (const view of others) {
+        const basePath = viewPath(view);
+        const targetUrl = siteId ? `${basePath}?site=${encodeURIComponent(siteId)}` : basePath;
+        if (!prefetchedRoutesRef.current.has(basePath)) {
+          prefetchedRoutesRef.current.add(basePath);
+          router.prefetch(basePath);
+        }
+        if (targetUrl !== basePath && !prefetchedRoutesRef.current.has(targetUrl)) {
+          prefetchedRoutesRef.current.add(targetUrl);
+          router.prefetch(targetUrl);
+        }
+      }
+    };
+    const timer = setTimeout(run, 350);
+    return () => clearTimeout(timer);
+  }, [loading, ready, initialView, currentSite?.id, selectedSiteId, router]);
+  const prefetchPage = (view: 'logs' | 'progress' | 'photos'): void => {
+    const siteId = currentSite?.id || selectedSiteId || '';
+    prefetchViewRoute(view, siteId);
+    preloadViewChunks(view);
+    if (siteId && view !== 'logs') {
+      supabase.prefetchView?.(view, siteId);
+    }
+  };
   const openPage = (view: 'logs' | 'progress' | 'photos'): void => {
     if (!canLeavePhotos()) return;
-    const path = view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/';
+    const path = viewPath(view);
     // 현장 목록 초기 로딩 중에는 URL의 ?site= 값을 유지해 즉시 탭 이동을 허용한다.
     const urlSiteId = loading ? new URLSearchParams(window.location.search).get('site')?.trim() || '' : '';
     const siteId = currentSite?.id || urlSiteId;
+    preloadViewChunks(view);
     if (!siteId) {
       if (loading) { navigateTo(path); return; }
       alert('현장을 먼저 선택하거나 추가해주세요.');
       return;
     }
+    if (view !== 'logs') supabase.prefetchView?.(view, siteId);
     navigateTo(`${path}?site=${encodeURIComponent(siteId)}`);
   };
 
@@ -502,6 +565,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         loading={loading}
         current={initialView}
         onNavigate={openPage}
+        onPrefetch={prefetchPage}
       />
 
       <div className="app-status-strip max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">

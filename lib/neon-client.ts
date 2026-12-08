@@ -140,6 +140,7 @@ export function prefetchViewData(
   } else if (view === 'photos') {
     prefetchApiGet(`/api/db/photos?${qs}`);
     prefetchApiGet('/api/db/photos?mode=pending-archive');
+    prefetchApiGet('/api/storage/usage');
   }
 }
 

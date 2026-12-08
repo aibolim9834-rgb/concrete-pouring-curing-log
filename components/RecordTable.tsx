@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
 import { newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
@@ -37,6 +37,21 @@ import {
   ArrowUp,
   BarChart3
 } from 'lucide-react';
+
+function renderWeatherIcon(weather: string): React.ReactElement | null {
+  switch (weather) {
+    case '맑음':
+      return <Sun className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
+    case '흐림':
+      return <Cloud className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
+    case '비':
+      return <CloudRain className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
+    case '눈':
+      return <Snowflake className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
+    default:
+      return null;
+  }
+}
 
 interface RecordTableProps {
   logs: PouringLog[];
@@ -125,6 +140,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   // 기존 테스트의 state 인덱스 호환을 위해 스크롤 UI 상태는 훅 뒤에 둔다.
   const [showBackTop, setShowBackTop] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // 초기 렌더·테스트는 'both'로 하이드레이션 불일치를 막고, 클라이언트 마운트 후 현재 뷰포트에 필요한 트리만 유지한다.
+  const [viewportMode, setViewportMode] = useState<'both' | 'desktop' | 'mobile'>('both');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 760px)');
+    const sync = (): void => setViewportMode(mq.matches ? 'mobile' : 'desktop');
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -208,9 +234,12 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     if (workPending) window.addEventListener('beforeunload', prevent);
     return () => { onWorkPending?.(false); if (workPending) window.removeEventListener('beforeunload', prevent); };
   }, [workPending, onWorkPending]);
-  const filteredLogs = filterLogs(logs, filters);
+  const filteredLogs = useMemo(() => filterLogs(logs, filters), [logs, filters]);
   // The (N대) part of 타설물량 gets one width for the whole table, so every volume ends at the same place.
-  const truckDigits = Math.max(1, ...filteredLogs.map(log => String(remiconTrucks(Number(log.volume) || 0)).length));
+  const truckDigits = useMemo(
+    () => Math.max(1, ...filteredLogs.map(log => String(remiconTrucks(Number(log.volume) || 0)).length)),
+    [filteredLogs],
+  );
   const sortState = (key: LogSortKey) => sort.key === key ? sort.direction === 'asc' ? 'ascending' as const : 'descending' as const : undefined;
   function sortButton(label: string, key: LogSortKey) {
     const active = sort.key === key, next = active && sort.direction === 'asc' ? 'desc' : 'asc';
@@ -218,21 +247,6 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       <span>{label}</span><span className="log-sort-icon" aria-hidden="true">{active ? sort.direction === 'asc' ? '▲' : '▼' : '↕'}</span>
     </button>;
   }
-
-  const getWeatherIcon = (weather: string) => {
-    switch (weather) {
-      case '맑음':
-        return <Sun className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
-      case '흐림':
-        return <Cloud className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
-      case '비':
-        return <CloudRain className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
-      case '눈':
-        return <Snowflake className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
-      default:
-        return null;
-    }
-  };
 
   // Handle Quick Add submit from the empty row
   const handleQuickAddSubmit = async (e?: React.FormEvent) => {
@@ -313,6 +327,183 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     return () => document.removeEventListener('pointerdown', saveOutsideRow, true);
   }, [editingRowId, saveInlineEdit]);
 
+  const showDesktopTable = viewportMode !== 'mobile';
+  const showMobileCards = viewportMode !== 'desktop';
+  const rowActionsRef = useRef({
+    busy,
+    pending,
+    blocked,
+    readOnly,
+    hasSite: Boolean(site),
+    editingRowId,
+    copyLogToQuickAdd,
+    startInlineEdit,
+    onDeleteLog,
+    setSheetLog,
+  });
+  rowActionsRef.current = {
+    busy,
+    pending,
+    blocked,
+    readOnly,
+    hasSite: Boolean(site),
+    editingRowId,
+    copyLogToQuickAdd,
+    startInlineEdit,
+    onDeleteLog,
+    setSheetLog,
+  };
+
+  const filterOptions = useMemo(() => {
+    const sortKo = (values: string[]): string[] =>
+      Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+    return {
+      building: sortKo(logs.map(log => log.building)),
+      floor: sortKo(logs.map(log => log.floor)),
+      member: sortKo(logs.map(log => log.member_type)),
+    };
+  }, [logs]);
+
+  const displayRowNodes = useMemo(
+    () => filteredLogs.map((log, index) => {
+      const isColdTemp = log.min_temp !== null && log.min_temp <= 0;
+      const isHotTemp = log.max_temp !== null && log.max_temp > 30;
+      return (
+        <tr
+          key={log.id}
+          onClick={(event) => {
+            const a = rowActionsRef.current;
+            if (!isPhone() || (event.target as HTMLElement).closest('button') || a.busy || a.pending || a.blocked || a.readOnly || !a.hasSite || a.editingRowId) return;
+            a.setSheetLog(log);
+          }}
+          onDoubleClick={(event) => {
+            const a = rowActionsRef.current;
+            if (a.busy || a.pending || a.blocked || a.readOnly || !a.hasSite || a.editingRowId) return;
+            const cell = (event.target as HTMLElement).closest('td');
+            if (!cell || cell.cellIndex === 0 || cell.cellIndex >= 13) return;
+            a.startInlineEdit(log, cell.cellIndex);
+          }}
+          className={`record-display-row transition group ${
+            index % 2 === 0 ? 'bg-slate-900/40' : 'bg-slate-900'
+          }`}
+        >
+          <td className="px-2 py-3 text-center border-r border-slate-800/80 font-medium text-slate-400">
+            {index + 1}
+          </td>
+          <td className="px-2 py-3 text-center border-r border-slate-800/80 font-semibold text-slate-200 whitespace-nowrap">
+            {shortDateDay(log.date)}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-200 font-semibold whitespace-nowrap">
+            {log.building}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-medium text-slate-300 whitespace-nowrap">
+            {log.floor}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 font-medium text-slate-200 whitespace-nowrap">
+            <span className="bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-[11px]">
+              {log.member_type}
+            </span>
+          </td>
+          <td className={`log-temperature-cell px-2 py-3 border-r border-slate-800/80 text-center font-semibold ${
+            isColdTemp ? 'is-cold text-blue-400' : 'text-slate-300'
+          }`} title={isColdTemp ? '최저온도 0℃ 이하' : undefined}>
+            {log.min_temp !== null ? `${log.min_temp}°C` : '-'}
+          </td>
+          <td className={`log-temperature-cell px-2 py-3 border-r border-slate-800/80 text-center font-semibold ${
+            isHotTemp ? 'is-hot text-red-400' : 'text-slate-300'
+          }`} title={isHotTemp ? '최고온도 30℃ 초과' : undefined}>
+            {log.max_temp !== null ? `${log.max_temp}°C` : '-'}
+          </td>
+          <td className="px-2 py-3 border-r border-slate-800/80 text-center font-medium text-slate-300 whitespace-nowrap">
+            {log.weather ? <>{renderWeatherIcon(log.weather)}{log.weather}</> : '-'}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 font-medium text-slate-300 truncate max-w-[120px]">
+            {log.remicon_company || '-'}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-semibold text-slate-200 whitespace-nowrap">
+            {normalizeStrength(log.strength) || '-'}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-semibold text-slate-200 whitespace-nowrap">
+            {log.volume === null || log.volume === undefined || log.volume === '' ? '-' : <span className="log-volume"><span>{log.volume} m³</span><span className="log-volume-trucks">{Number(log.volume) > 0 ? `(${remiconTrucks(Number(log.volume))}대)` : ''}</span></span>}
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
+            {/* An empty 살수·보양 reads 없음 on the screen, in print and in Excel; the saved value stays empty. */}
+            <span className="log-curing-text block truncate">
+              {normalizeWatering(log.curing_watering) || '없음'}
+            </span>
+          </td>
+          <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
+            <span className="log-curing-text block truncate">
+              {normalizeProtection(log.curing_protection)}
+            </span>
+          </td>
+          <td className="px-2 py-3 text-center whitespace-nowrap">
+            <div className="record-row-actions flex items-center justify-center opacity-90 group-hover:opacity-100">
+              <button
+                type="button"
+                onClick={() => rowActionsRef.current.copyLogToQuickAdd(log)}
+                data-log-copy={log.id}
+                disabled={readOnly}
+                title="이 행 복사 (+1층)" aria-label={`${log.date} ${log.building} ${log.floor} 일지 복사 (+1층)`}
+                className="record-copy-button p-1.5 text-slate-400 hover:text-emerald-400 rounded transition"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => {
+                  const a = rowActionsRef.current;
+                  if (isPhone()) a.setSheetLog(log); else a.startInlineEdit(log);
+                }}
+                data-log-edit={log.id}
+                disabled={readOnly}
+                title="수정" aria-label={`${log.date} ${log.building} ${log.floor} 일지 수정`}
+                className="p-1.5 text-slate-400 hover:text-amber-400 rounded transition"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => rowActionsRef.current.onDeleteLog(log.id)}
+                disabled={readOnly}
+                title="삭제" aria-label={`${log.date} ${log.building} ${log.floor} 일지 삭제`}
+                className="p-1.5 text-slate-400 hover:text-red-400 rounded transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </td>
+        </tr>
+      );
+    }),
+    [filteredLogs, readOnly],
+  );
+
+  const datalistNodes = useMemo(() => {
+    if (readOnly) return null;
+    const suggestions = logFieldSuggestions(logs);
+    return (
+      <>
+        <datalist id="log-suggest-building">{suggestions.building.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="log-suggest-remicon">{suggestions.remicon_company.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="log-suggest-strength">{suggestions.strength.map(v => <option key={v} value={v} />)}</datalist>
+        <datalist id="log-suggest-protection">{suggestions.curing_protection.map(v => <option key={v} value={v} />)}</datalist>
+      </>
+    );
+  }, [logs, readOnly]);
+
+  const mobileCardList = useMemo(() => (
+    <ul className="log-card-list" aria-label="타설일지 목록">
+      {filteredLogs.map(log => {
+        const strength = normalizeStrength(log.strength), volume = volumeText(log.volume);
+        const body = <>
+          <span className="log-card-line"><span className="log-card-date">{shortDateDay(log.date)}</span><span className="log-card-place">{log.building}</span><span className="log-card-floor">{log.floor}</span></span>
+          <span className="log-card-line log-card-meta"><span className="log-card-chip">{log.member_type}</span>{strength && <span>{strength}</span>}{volume && <span>{volume}</span>}</span>
+        </>;
+        return <li key={log.id}>{readOnly ? <div className="log-card">{body}</div> : <button type="button" className="log-card" onClick={() => rowActionsRef.current.setSheetLog(log)}>{body}</button>}</li>;
+      })}
+      {!filteredLogs.length && <li className="log-card-empty">{logs.length ? '조회 조건에 맞는 일지가 없습니다.' : readOnly ? '일지가 없습니다.' : '아직 일지가 없습니다. 아래 + 새 일지로 입력하세요.'}</li>}
+    </ul>
+  ), [filteredLogs, readOnly, logs.length]);
+
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-lg log-card-shell">
       
@@ -379,7 +570,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}
               >
                 <option value="">전체</option>
-                {Array.from(new Set(logs.map(log => log[key === 'member' ? 'member_type' : key]))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })).map(value => <option key={value}>{value}</option>)}
+                {filterOptions[key].map(value => <option key={value}>{value}</option>)}
               </select>
             </label>
           ))}
@@ -461,7 +652,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         />
       )}
       {/* Main Excel-styled Responsive Table */}
-      <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
+      {showDesktopTable && <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
         <table ref={tableRef} style={{ '--log-truck-digits': truckDigits } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">
           <caption className="sr-only">타설일지. 열 제목을 누르면 오름차순 또는 내림차순으로 정렬합니다. 구분은 현재 조회 순서의 자동 번호입니다.</caption>
           <colgroup>
@@ -726,8 +917,6 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             {/* Existing Rows */}
             {filteredLogs.map((log, index) => {
               const isEditing = editingRowId === log.id;
-              const isColdTemp = log.min_temp !== null && log.min_temp <= 0;
-              const isHotTemp = log.max_temp !== null && log.max_temp > 30;
 
               if (isEditing && editingRowData) {
                 // INLINE EDITING ROW
@@ -902,135 +1091,16 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 );
               }
 
-              // DISPLAY ROW
-              return (
-                <tr
-                  key={log.id}
-                  onClick={(event) => {
-                    if (!isPhone() || (event.target as HTMLElement).closest('button') || busy || pending || blocked || readOnly || !site || editingRowId) return;
-                    setSheetLog(log);
-                  }}
-                  onDoubleClick={(event) => {
-                    if (busy || pending || blocked || readOnly || !site || editingRowId) return;
-                    const cell = (event.target as HTMLElement).closest('td');
-                    if (!cell || cell.cellIndex === 0 || cell.cellIndex >= 13) return;
-                    startInlineEdit(log, cell.cellIndex);
-                  }}
-                  className={`record-display-row transition group ${
-                    index % 2 === 0 ? 'bg-slate-900/40' : 'bg-slate-900'
-                  }`}
-                >
-                  <td className="px-2 py-3 text-center border-r border-slate-800/80 font-medium text-slate-400">
-                    {index + 1}
-                  </td>
-                  <td className="px-2 py-3 text-center border-r border-slate-800/80 font-semibold text-slate-200 whitespace-nowrap">
-                    {shortDateDay(log.date)}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-200 font-semibold whitespace-nowrap">
-                    {log.building}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-medium text-slate-300 whitespace-nowrap">
-                    {log.floor}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 font-medium text-slate-200 whitespace-nowrap">
-                    <span className="bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-[11px]">
-                      {log.member_type}
-                    </span>
-                  </td>
-                  <td className={`log-temperature-cell px-2 py-3 border-r border-slate-800/80 text-center font-semibold ${
-                    isColdTemp ? 'is-cold text-blue-400' : 'text-slate-300'
-                  }`} title={isColdTemp ? '최저온도 0℃ 이하' : undefined}>
-                    {log.min_temp !== null ? `${log.min_temp}°C` : '-'}
-                  </td>
-                  <td className={`log-temperature-cell px-2 py-3 border-r border-slate-800/80 text-center font-semibold ${
-                    isHotTemp ? 'is-hot text-red-400' : 'text-slate-300'
-                  }`} title={isHotTemp ? '최고온도 30℃ 초과' : undefined}>
-                    {log.max_temp !== null ? `${log.max_temp}°C` : '-'}
-                  </td>
-                  <td className="px-2 py-3 border-r border-slate-800/80 text-center font-medium text-slate-300 whitespace-nowrap">
-                    {log.weather ? <>{getWeatherIcon(log.weather)}{log.weather}</> : '-'}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 font-medium text-slate-300 truncate max-w-[120px]">
-                    {log.remicon_company || '-'}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-semibold text-slate-200 whitespace-nowrap">
-                    {normalizeStrength(log.strength) || '-'}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-center font-semibold text-slate-200 whitespace-nowrap">
-                    {log.volume === null || log.volume === undefined || log.volume === '' ? '-' : <span className="log-volume"><span>{log.volume} m³</span><span className="log-volume-trucks">{Number(log.volume) > 0 ? `(${remiconTrucks(Number(log.volume))}대)` : ''}</span></span>}
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
-                    {/* An empty 살수·보양 reads 없음 on the screen, in print and in Excel; the saved value stays empty. */}
-                    <span className="log-curing-text block truncate">
-                      {normalizeWatering(log.curing_watering) || '없음'}
-                    </span>
-                  </td>
-                  <td className="px-2.5 py-3 border-r border-slate-800/80 text-slate-300">
-                    <span className="log-curing-text block truncate">
-                      {normalizeProtection(log.curing_protection)}
-                    </span>
-                  </td>
-                  <td className="px-2 py-3 text-center whitespace-nowrap">
-                    <div className="record-row-actions flex items-center justify-center opacity-90 group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => copyLogToQuickAdd(log)}
-                        data-log-copy={log.id}
-                        disabled={readOnly}
-                        title="이 행 복사 (+1층)" aria-label={`${log.date} ${log.building} ${log.floor} 일지 복사 (+1층)`}
-                        className="record-copy-button p-1.5 text-slate-400 hover:text-emerald-400 rounded transition"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => isPhone() ? setSheetLog(log) : startInlineEdit(log)}
-                        data-log-edit={log.id}
-                        disabled={readOnly}
-                        title="수정" aria-label={`${log.date} ${log.building} ${log.floor} 일지 수정`}
-                        className="p-1.5 text-slate-400 hover:text-amber-400 rounded transition"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onDeleteLog(log.id)}
-                        disabled={readOnly}
-                        title="삭제" aria-label={`${log.date} ${log.building} ${log.floor} 일지 삭제`}
-                        className="p-1.5 text-slate-400 hover:text-red-400 rounded transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
+              // DISPLAY ROW (메모이제이션된 요소를 재사용해 입력 행 타이핑 시 전체 행 재비교를 생략한다)
+              return displayRowNodes[index];
             })}
 
           </tbody>
         </table>
-        {!readOnly && (() => {
-          const suggestions = logFieldSuggestions(logs);
-          return (
-            <>
-              <datalist id="log-suggest-building">{suggestions.building.map(v => <option key={v} value={v} />)}</datalist>
-              <datalist id="log-suggest-remicon">{suggestions.remicon_company.map(v => <option key={v} value={v} />)}</datalist>
-              <datalist id="log-suggest-strength">{suggestions.strength.map(v => <option key={v} value={v} />)}</datalist>
-              <datalist id="log-suggest-protection">{suggestions.curing_protection.map(v => <option key={v} value={v} />)}</datalist>
-            </>
-          );
-        })()}
-      </div>
+        {datalistNodes}
+      </div>}
       {/* Phones show one card per log instead of the wide table; tapping a card opens the edit sheet. */}
-      <ul className="log-card-list" aria-label="타설일지 목록">
-        {filteredLogs.map(log => {
-          const strength = normalizeStrength(log.strength), volume = volumeText(log.volume);
-          const body = <>
-            <span className="log-card-line"><span className="log-card-date">{shortDateDay(log.date)}</span><span className="log-card-place">{log.building}</span><span className="log-card-floor">{log.floor}</span></span>
-            <span className="log-card-line log-card-meta"><span className="log-card-chip">{log.member_type}</span>{strength && <span>{strength}</span>}{volume && <span>{volume}</span>}</span>
-          </>;
-          return <li key={log.id}>{readOnly ? <div className="log-card">{body}</div> : <button type="button" className="log-card" onClick={() => setSheetLog(log)}>{body}</button>}</li>;
-        })}
-        {!filteredLogs.length && <li className="log-card-empty">{logs.length ? '조회 조건에 맞는 일지가 없습니다.' : readOnly ? '일지가 없습니다.' : '아직 일지가 없습니다. 아래 + 새 일지로 입력하세요.'}</li>}
-      </ul>
+      {showMobileCards && mobileCardList}
 
       {/* Footer info */}
       <div className="p-3 bg-slate-950 border-t border-slate-800 text-[11px] text-slate-500 flex flex-col sm:flex-row justify-between items-center gap-2">

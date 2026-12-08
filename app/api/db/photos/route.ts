@@ -1,4 +1,5 @@
 import { dbErrorResponse, getNeonSql, noStoreJson, toIsoStringOrNull } from '@/lib/neon';
+import { invalidateNeonBucketUsageCache } from '@/lib/neon-storage';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +91,7 @@ export async function POST(request: Request): Promise<Response> {
        VALUES ($1, $2::uuid, $3::jsonb, $4, $5, $6)`,
       [body.id, body.site_id, JSON.stringify(body.metadata), body.original_path, body.thumbnail_path, body.original_hash],
     );
+    invalidateNeonBucketUsageCache();
     return noStoreJson({ data: { id: body.id }, error: null });
   } catch (error) {
     return dbErrorResponse(error, '사진 정보 저장에 실패했습니다.');
