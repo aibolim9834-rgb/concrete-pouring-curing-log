@@ -414,7 +414,7 @@ export function createNeonStorage(localOnly: boolean) {
         async upload(
           objectPath: string,
           blob: Blob,
-          options?: { upsert?: boolean; contentType?: string },
+          options?: { upsert?: boolean; contentType?: string; signal?: AbortSignal },
         ): Promise<StorageUploadResult> {
           if (localOnly) {
             return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 업로드를 보내지 않습니다.' } };
@@ -423,6 +423,7 @@ export function createNeonStorage(localOnly: boolean) {
           const presign = await callApi<{ exists?: boolean; etag?: string | null; url?: string | null }>(
             '/api/storage/presign-upload',
             { method: 'POST', body: JSON.stringify({ path: objectPath, contentType, size: blob.size }) },
+            options?.signal,
           );
           if (presign.error || !presign.data) {
             return {
@@ -444,6 +445,7 @@ export function createNeonStorage(localOnly: boolean) {
               method: 'PUT',
               headers: { 'Content-Type': contentType },
               body: blob,
+              signal: options?.signal,
             });
             if (!putRes.ok) {
               return {

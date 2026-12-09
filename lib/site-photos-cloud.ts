@@ -128,6 +128,7 @@ async function serverRows(site:string):Promise<PhotoRow[]> {
 }
 const blobCache = new Map<string,Blob>();
 const BLOB_CACHE_MAX = 120;
+const UPLOAD_TIMEOUT_MS = 60_000;
 const THUMB_DISK_CACHE = 'cp-site-photo-thumbs-v1';
 const THUMB_DISK_CACHE_MAX = 300;
 const inFlightDownloads = new Map<string, Promise<Blob>>();
@@ -203,6 +204,23 @@ export async function prefetchPhotoThumbnails(photos: SitePhoto[]): Promise<void
  }
 }
 
+ /** ZIP 일괄 내려받기 전에 원본 Presigned URL을 배치로 미리 발급받아 순차 요청을 줄입니다. */
+export async function prefetchPhotoOriginals(photos: SitePhoto[]): Promise<void> {
+ if (!cloudStorageEnabled() || !photos.length) return;
+ const paths = Array.from(new Set(
+  photos.map(p => rows.get(p.id)?.original_path).filter((p): p is string => Boolean(p)),
+ ));
+ if (!paths.length) return;
+ try {
+  const storageBucket = bucket() as { presignDownloads?: (p: string[], opts?: { signal?: AbortSignal }) => Promise<{ data: Record<string, string> | null; error: unknown }> };
+  if (typeof storageBucket.presignDownloads === 'function') {
+   await timed(signal => storageBucket.presignDownloads!(paths, { signal }), READ_TIMEOUT_MESSAGE);
+  }
+ } catch {
+  // 배치 프리페치 실패 시 개별 사진 다운로드 경로로 자연스럽게 폴백한다.
+ }
+}
+
 async function download(path:string){
  const cached=blobCache.get(path);
  if(cached)return cached;
@@ -219,16 +237,23 @@ async function download(path:string){
   if(disk){setMemBlob(path,disk);return disk;}
   const {data,error}=await timed(signal=>bucket().download(path,undefined,{signal}),READ_TIMEOUT_MESSAGE);
   if(error||!data)throw dbError('서버 사진을 불러오지 못했습니다.',error);
-  setMemBlob(path,data);
-  void writeDiskThumb(path,data);
+  // 대용량 원본(최대 20MB)은 메모리 누적 방지를 위해 썸네일만 메모리·디스크에 캐시한다.
+  if(isThumbPath(path)){
+   setMemBlob(path,data);
+   void writeDiskThumb(path,data);
+  }
   return data;
  })();
  inFlightDownloads.set(path,run);
  try{return await run;}finally{if(inFlightDownloads.get(path)===run)inFlightDownloads.delete(path);}
 }
 async function uploadVerified(path:string,blob:Blob,hash:string){
- const {data,error}=await bucket().upload(path,blob,{upsert:false,contentType:blob.type});
- if(error && !['409','400'].includes(String(error.statusCode)))throw dbError('사진 업로드에 실패했습니다.',error,{path,size:blob.size,type:blob.type});
+ const {data,error}=await timed(
+  signal=>bucket().upload(path,blob,{upsert:false,contentType:blob.type,signal}),
+  WRITE_TIMEOUT_MESSAGE,
+  UPLOAD_TIMEOUT_MS,
+ );
+ if(error && String(error.statusCode)!=='409')throw dbError('사진 업로드에 실패했습니다.',error,{path,size:blob.size,type:blob.type});
  const etag=data && 'etag' in data && typeof data.etag==='string'?data.etag.replace(/^"|"$/g,'').toLowerCase():'';
  // S3 단일 PUT ETag(32자리 MD5)가 있으면 재다운로드 없이 바이트 무결성을 검증해 트래픽(Egress)을 절감합니다.
  if(/^[0-9a-f]{32}$/.test(etag)){

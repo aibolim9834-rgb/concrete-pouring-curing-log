@@ -19,7 +19,7 @@ import { Modal } from './Modal';
 interface VolumeSummaryDialogProps {
   siteName: string;
   logs: PouringLog[];
-  onExportExcel?: () => void;
+  onExportExcel?: (targetLogs?: PouringLog[], periodSuffix?: string) => void;
   onClose: () => void;
 }
 
@@ -279,8 +279,8 @@ export function VolumeSummaryDialog({
               <button
                 type="button"
                 className="ui-button ui-primary page-output-button"
-                disabled={!logs.length}
-                onClick={onExportExcel}
+                disabled={!scopedLogs.length}
+                onClick={() => onExportExcel(scopedLogs, drillMonth || undefined)}
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>엑셀 내려받기</span>

@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
+import { emptyLogFilters, newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
@@ -56,7 +56,7 @@ function renderWeatherIcon(weather: string): React.ReactElement | null {
 interface RecordTableProps {
   logs: PouringLog[];
   site: Site | undefined;
-  onDeleteLog: (id: string) => void;
+  onDeleteLog: (id: string, options?: { rethrow?: boolean }) => void | Promise<boolean | void>;
   onQuickAddLog?: (data: PouringLogInput) => Promise<void>;
   onQuickUpdateLog?: (id: string, data: PouringLogInput) => Promise<void>;
   filters: LogFilters; onFiltersChange: (filters: LogFilters) => void;
@@ -69,11 +69,57 @@ interface RecordTableProps {
   onSaveReportOptions?: (options: ReportOptions | null) => Promise<void>;
   // 인쇄/보고서 서식 and Excel file of the logs the table shows; shown on the PC toolbar only.
   onPrint?: () => void;
-  onExportExcel?: () => void;
+  onExportExcel?: (targetLogs?: PouringLog[], periodSuffix?: string) => void;
   // 오늘 날씨 및 기상특보 (ConcreteApp에서 1회 조회해 공유)
   todayWeather?: TodayWeather | null;
   weatherError?: string;
   weatherWarnings?: SiteWarnings | null;
+}
+
+type NumericFieldDraft = Partial<Record<'min_temp' | 'max_temp' | 'volume', string>>;
+const MEMBER_TYPE_OPTIONS: readonly string[] = ['슬라브', '벽체', '기둥/보', '기초(MAT)', '계단/기타'];
+const WEATHER_OPTIONS: readonly string[] = ['', '맑음', '흐림', '비', '눈'];
+
+function resolveNumericDraft(base: PouringLogInput, draft: NumericFieldDraft): PouringLogInput {
+  let min_temp = base.min_temp;
+  let max_temp = base.max_temp;
+  let volume = base.volume;
+  if (draft.min_temp !== undefined) {
+    const raw = draft.min_temp.trim();
+    if (raw === '') min_temp = null;
+    else {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw new Error('최저온도는 숫자로 입력해주세요.');
+      min_temp = n;
+    }
+  }
+  if (draft.max_temp !== undefined) {
+    const raw = draft.max_temp.trim();
+    if (raw === '') max_temp = null;
+    else {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw new Error('최고온도는 숫자로 입력해주세요.');
+      max_temp = n;
+    }
+  }
+  if (draft.volume !== undefined) {
+    const raw = draft.volume.trim();
+    if (raw === '') volume = '';
+    else {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw new Error('타설물량은 숫자로 입력해주세요.');
+      volume = n;
+    }
+  }
+  return { ...base, min_temp, max_temp, volume };
+}
+
+function clearTempDraft(draft: NumericFieldDraft): NumericFieldDraft {
+  if (draft.min_temp === undefined && draft.max_temp === undefined) return draft;
+  const next = { ...draft };
+  delete next.min_temp;
+  delete next.max_temp;
+  return next;
 }
 
 // The editable fields of a log, as the edit row holds them.
@@ -142,6 +188,9 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const [summaryOpen, setSummaryOpen] = useState(false);
   // 초기 렌더·테스트는 'both'로 하이드레이션 불일치를 막고, 클라이언트 마운트 후 현재 뷰포트에 필요한 트리만 유지한다.
   const [viewportMode, setViewportMode] = useState<'both' | 'desktop' | 'mobile'>('both');
+  // PC 온도·물량 입력 중 '-', '12.0' 같은 중간 문자열을 보존하기 위한 문자열 드래프트(기존 훅 인덱스 호환을 위해 맨 뒤에 배치)
+  const [newNumDraft, setNewNumDraft] = useState<NumericFieldDraft>({});
+  const [editNumDraft, setEditNumDraft] = useState<NumericFieldDraft>({});
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -171,6 +220,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       const nextWeather = todayWeather.condition ?? newRowData.weather;
       autoFilledWeatherRef.current = { min: nextMin, max: nextMax, weather: nextWeather };
       setNewRowData(current => ({ ...current, min_temp: nextMin, max_temp: nextMax, weather: nextWeather }));
+      setNewNumDraft(clearTempDraft);
       setWeatherFill({ date: targetDate, loading: false, notice: '', error: '' });
       return;
     }
@@ -181,6 +231,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       const nextWeather = preloaded.condition ?? newRowData.weather;
       autoFilledWeatherRef.current = { min: nextMin, max: nextMax, weather: nextWeather };
       setNewRowData(current => ({ ...current, min_temp: nextMin, max_temp: nextMax, weather: nextWeather }));
+      setNewNumDraft(clearTempDraft);
       const src = preloaded.source === 'asos' && preloaded.station ? `${preloaded.station} 관측소 실측값` : '기상청 예보';
       setWeatherFill({ date: targetDate, loading: false, notice: `${shortDate(targetDate, '.')} ${src}을 채웠습니다.`, error: '' });
       return;
@@ -191,14 +242,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     void (async () => {
       try {
         const result = await fetchSiteDayWeather(area.nx, area.ny, targetDate, todayWeather);
+        let applied = false;
         setNewRowData(current => {
           if (current.date !== targetDate) return current;
+          applied = true;
           const nextMin = result.min ?? current.min_temp;
           const nextMax = result.max ?? current.max_temp;
           const nextWeather = result.condition ?? current.weather;
           autoFilledWeatherRef.current = { min: nextMin, max: nextMax, weather: nextWeather };
           return { ...current, min_temp: nextMin, max_temp: nextMax, weather: nextWeather };
         });
+        if (applied) setNewNumDraft(clearTempDraft);
         const src = result.source === 'asos' && result.station ? `${result.station} 관측소 실측값` : '기상청 예보';
         setWeatherFill({ date: targetDate, loading: false, notice: `${shortDate(targetDate, '.')} ${src}을 채웠습니다.`, error: '' });
       } catch (e) {
@@ -222,6 +276,12 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       curing_protection: source.curing_protection,
       remarks: '',
     }));
+    setNewNumDraft(draft => {
+      if (draft.volume === undefined) return draft;
+      const nextDraft = { ...draft };
+      delete nextDraft.volume;
+      return nextDraft;
+    });
     const target = next.incremented ? newVolumeRef.current : newFloorRef.current;
     target?.scrollIntoView?.({ block: 'nearest' });
     target?.focus?.();
@@ -256,7 +316,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     lock.current = true; setPending(true); setError('');
     try {
       if (!onQuickAddLog) throw new Error('등록 경로를 확인해주세요.');
-      const submitted = { ...newRowData, site_id: site?.id || '' };
+      const submitted = resolveNumericDraft({ ...newRowData, site_id: site?.id || '' }, newNumDraft);
       await onQuickAddLog(submitted);
       // 같은 날 연속 입력 편의를 위해 일자·기온·기상은 유지하고, 다른 날짜로 바꾸면 자동으로 비워지도록 기록한다.
       autoFilledWeatherRef.current =
@@ -270,6 +330,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         max_temp: submitted.max_temp,
         weather: submitted.weather,
       });
+      setNewNumDraft({});
       // The next log usually starts from its place, so the cursor waits in 동(구역).
       focusNext.current = () => newBuildingRef.current;
     } catch (e) {
@@ -285,16 +346,24 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     focusNext.current = () => editingRowRef.current?.cells[column]?.querySelector<HTMLElement>('input:not([type="date"]), select');
     setEditingRowId(log.id);
     setEditingRowData(logDraft(log));
+    setEditNumDraft({});
   };
 
   // Save inline edit. A save from the keyboard or the save button puts the cursor back on the row's edit button;
   // a save from clicking elsewhere leaves focus where the click put it.
   const saveInlineEdit = useCallback(async (id: string, returnFocus = false) => {
     if (!editingRowData || lock.current) return;
+    let resolved: PouringLogInput;
+    try {
+      resolved = resolveNumericDraft(editingRowData, editNumDraft);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '숫자 입력을 확인해주세요.');
+      return;
+    }
     // Nothing changed (an accidental double-click, or Enter without typing): close quietly instead of writing the same log again.
     const original = logs.find(item => item.id === id), base = original && logDraft(original);
-    if (base && (Object.keys(base) as (keyof PouringLogInput)[]).every(key => base[key] === editingRowData[key])) {
-      setEditingRowId(null); setEditingRowData(null);
+    if (base && (Object.keys(base) as (keyof PouringLogInput)[]).every(key => base[key] === resolved[key])) {
+      setEditingRowId(null); setEditingRowData(null); setEditNumDraft({});
       if (returnFocus) focusNext.current = () => editButtonOf(tableRef.current, id);
       return;
     }
@@ -302,17 +371,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     lock.current = true; setPending(true); setError('');
     try {
       if (!onQuickUpdateLog) throw new Error('수정 경로를 확인해주세요.');
-      await onQuickUpdateLog(id, editingRowData);
-      setEditingRowId(null); setEditingRowData(null);
+      await onQuickUpdateLog(id, resolved);
+      setEditingRowId(null); setEditingRowData(null); setEditNumDraft({});
       if (returnFocus) focusNext.current = () => editButtonOf(tableRef.current, id);
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장에 실패했습니다. 입력은 유지됩니다.');
       if (returnFocus) focusNext.current = () => from?.isConnected ? from : null;
     }
     finally { lock.current = false; setPending(false); }
-  }, [editingRowData, onQuickUpdateLog, logs]);
+  }, [editingRowData, editNumDraft, onQuickUpdateLog, logs]);
   const cancelInlineEdit = (id: string) => {
-    setEditingRowId(null); setEditingRowData(null);
+    setEditingRowId(null); setEditingRowData(null); setEditNumDraft({});
     focusNext.current = () => editButtonOf(tableRef.current, id);
   };
 
@@ -559,21 +628,27 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               );
             })()}
           </div>
-          {(['building', 'floor', 'member'] as const).map((key, i) => (
-            <label key={key} htmlFor={`logs-${key}`}>
-              {['동(구역)', '층', '부위'][i]}
-              <select
-                id={`logs-${key}`}
-                className={`log-filter-${key}`}
-                title={filters[key] || '전체'}
-                value={filters[key]}
-                onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}
-              >
-                <option value="">전체</option>
-                {filterOptions[key].map(value => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-          ))}
+          {(['building', 'floor', 'member'] as const).map((key, i) => {
+            const selectedVal = filters[key];
+            const options = selectedVal && !filterOptions[key].includes(selectedVal)
+              ? [selectedVal, ...filterOptions[key]]
+              : filterOptions[key];
+            return (
+              <label key={key} htmlFor={`logs-${key}`}>
+                {['동(구역)', '층', '부위'][i]}
+                <select
+                  id={`logs-${key}`}
+                  className={`log-filter-${key}`}
+                  title={selectedVal || '전체'}
+                  value={selectedVal}
+                  onChange={e => onFiltersChange({ ...filters, [key]: e.target.value })}
+                >
+                  <option value="">전체</option>
+                  {options.map(value => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+            );
+          })}
         </div>
 
         <div className="log-tools flex items-center gap-2 flex-wrap sm:flex-nowrap">
@@ -724,15 +799,18 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   label="새 일지 일자"
                   value={newRowData.date}
                   onChange={(date) => {
+                    let clearedAuto = false;
                     setNewRowData(current => {
                       if (date === current.date) return current;
                       const auto = autoFilledWeatherRef.current;
                       if (auto && current.min_temp === auto.min && current.max_temp === auto.max && current.weather === auto.weather) {
                         autoFilledWeatherRef.current = null;
+                        clearedAuto = true;
                         return { ...current, date, min_temp: null, max_temp: null, weather: '' };
                       }
                       return { ...current, date };
                     });
+                    if (clearedAuto) setNewNumDraft(clearTempDraft);
                   }}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[11px] text-slate-200 focus:ring-1 focus:ring-amber-500"
                 />
@@ -773,23 +851,27 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   onChange={(e) => setNewRowData({ ...newRowData, member_type: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-slate-200 focus:ring-1 focus:ring-amber-500"
                 >
-                  <option value="슬라브">슬라브</option>
-                  <option value="벽체">벽체</option>
-                  <option value="기둥/보">기둥/보</option>
-                  <option value="기초(MAT)">기초(MAT)</option>
-                  <option value="계단/기타">계단/기타</option>
+                  {(MEMBER_TYPE_OPTIONS.includes(newRowData.member_type) || !newRowData.member_type
+                    ? MEMBER_TYPE_OPTIONS
+                    : [...MEMBER_TYPE_OPTIONS, newRowData.member_type]
+                  ).map(option => <option key={option} value={option}>{option}</option>)}
                 </select>
               </td>
 
               {/* 최저온도 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
-                  type="number"
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최저온도"
-                  value={newRowData.min_temp ?? ''}
-                  onChange={(e) => setNewRowData({ ...newRowData, min_temp: e.target.value ? parseFloat(e.target.value) : null })}
+                  value={newNumDraft.min_temp ?? (newRowData.min_temp ?? '')}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setNewNumDraft(d => ({ ...d, min_temp: raw }));
+                    const n = raw.trim() === '' ? null : Number(raw);
+                    setNewRowData(c => ({ ...c, min_temp: n !== null && Number.isFinite(n) ? n : null }));
+                  }}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
                 />
               </td>
@@ -797,12 +879,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               {/* 최고온도 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
-                  type="number"
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최고온도"
-                  value={newRowData.max_temp ?? ''}
-                  onChange={(e) => setNewRowData({ ...newRowData, max_temp: e.target.value ? parseFloat(e.target.value) : null })}
+                  value={newNumDraft.max_temp ?? (newRowData.max_temp ?? '')}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setNewNumDraft(d => ({ ...d, max_temp: raw }));
+                    const n = raw.trim() === '' ? null : Number(raw);
+                    setNewRowData(c => ({ ...c, max_temp: n !== null && Number.isFinite(n) ? n : null }));
+                  }}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
                 />
               </td>
@@ -820,6 +907,9 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   <option value="흐림">흐림 ☁️</option>
                   <option value="비">비 🌧️</option>
                   <option value="눈">눈 ❄️</option>
+                  {newRowData.weather && !WEATHER_OPTIONS.includes(newRowData.weather) && (
+                    <option value={newRowData.weather}>{newRowData.weather}</option>
+                  )}
                 </select>
               </td>
 
@@ -857,12 +947,18 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <span className={`log-volume-input-wrap${preview ? ' has-trucks' : ''}`}>
                       <input
                         ref={newVolumeRef}
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         placeholder="물량"
                         aria-label="새 일지 타설물량"
-                        value={newRowData.volume ?? ''}
-                        onChange={(e) => setNewRowData({ ...newRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}
+                        value={newNumDraft.volume ?? (newRowData.volume ?? '')}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setNewNumDraft(d => ({ ...d, volume: raw }));
+                          const trimmed = raw.trim();
+                          const n = trimmed === '' ? '' : Number(trimmed);
+                          setNewRowData(c => ({ ...c, volume: n === '' || (typeof n === 'number' && Number.isFinite(n)) ? n : '' }));
+                        }}
                         className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
                       />
                       {preview && (
@@ -962,30 +1058,39 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         onChange={(e) => setEditingRowData({ ...editingRowData, member_type: e.target.value })}
                         className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-white"
                       >
-                        <option value="슬라브">슬라브</option>
-                        <option value="벽체">벽체</option>
-                        <option value="기둥/보">기둥/보</option>
-                        <option value="기초(MAT)">기초(MAT)</option>
-                        <option value="계단/기타">계단/기타</option>
+                        {(MEMBER_TYPE_OPTIONS.includes(editingRowData.member_type) || !editingRowData.member_type
+                          ? MEMBER_TYPE_OPTIONS
+                          : [...MEMBER_TYPE_OPTIONS, editingRowData.member_type]
+                        ).map(option => <option key={option} value={option}>{option}</option>)}
                       </select>
                     </td>
                     <td className="p-1 border-r border-slate-800">
                       <input
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         aria-label="수정 일지 최저온도"
-                        value={editingRowData.min_temp ?? ''}
-                        onChange={(e) => setEditingRowData({ ...editingRowData, min_temp: e.target.value ? parseFloat(e.target.value) : null })}
+                        value={editNumDraft.min_temp ?? (editingRowData.min_temp ?? '')}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditNumDraft(d => ({ ...d, min_temp: raw }));
+                          const n = raw.trim() === '' ? null : Number(raw);
+                          setEditingRowData(c => c ? { ...c, min_temp: n !== null && Number.isFinite(n) ? n : null } : c);
+                        }}
                         className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold"
                       />
                     </td>
                     <td className="p-1 border-r border-slate-800">
                       <input
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         aria-label="수정 일지 최고온도"
-                        value={editingRowData.max_temp ?? ''}
-                        onChange={(e) => setEditingRowData({ ...editingRowData, max_temp: e.target.value ? parseFloat(e.target.value) : null })}
+                        value={editNumDraft.max_temp ?? (editingRowData.max_temp ?? '')}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditNumDraft(d => ({ ...d, max_temp: raw }));
+                          const n = raw.trim() === '' ? null : Number(raw);
+                          setEditingRowData(c => c ? { ...c, max_temp: n !== null && Number.isFinite(n) ? n : null } : c);
+                        }}
                         className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold"
                       />
                     </td>
@@ -997,10 +1102,13 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-white"
                       >
                         <option value="">미입력</option>
-                  <option value="맑음">맑음</option>
+                        <option value="맑음">맑음</option>
                         <option value="흐림">흐림</option>
                         <option value="비">비</option>
                         <option value="눈">눈</option>
+                        {editingRowData.weather && !WEATHER_OPTIONS.includes(editingRowData.weather) && (
+                          <option value={editingRowData.weather}>{editingRowData.weather}</option>
+                        )}
                       </select>
                     </td>
                     <td className="p-1 border-r border-slate-800">
@@ -1031,11 +1139,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         return (
                           <span className={`log-volume-input-wrap${preview ? ' has-trucks' : ''}`}>
                             <input
-                              type="number"
-                              step="0.1"
+                              type="text"
+                              inputMode="decimal"
                               aria-label="수정 일지 타설물량"
-                              value={editingRowData.volume ?? ''}
-                              onChange={(e) => setEditingRowData({ ...editingRowData, volume: e.target.value ? parseFloat(e.target.value) : '' })}
+                              value={editNumDraft.volume ?? (editingRowData.volume ?? '')}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setEditNumDraft(d => ({ ...d, volume: raw }));
+                                const trimmed = raw.trim();
+                                const n = trimmed === '' ? '' : Number(trimmed);
+                                setEditingRowData(c => c ? { ...c, volume: n === '' || (typeof n === 'number' && Number.isFinite(n)) ? n : '' } : c);
+                              }}
                               className="w-full bg-slate-800 border border-amber-500 rounded px-1.5 py-1 text-xs text-center text-white"
                             />
                             {preview && (
@@ -1094,6 +1208,22 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               // DISPLAY ROW (메모이제이션된 요소를 재사용해 입력 행 타이핑 시 전체 행 재비교를 생략한다)
               return displayRowNodes[index];
             })}
+            {filteredLogs.length === 0 && (
+              <tr>
+                <td colSpan={14} className="py-6 text-center text-xs text-slate-400">
+                  <span>{logs.length ? '조건에 맞는 일지가 없습니다.' : '등록된 일지가 없습니다.'}</span>
+                  {(activeFilterCount > 0 || Boolean(searchQuery.trim())) && (
+                    <button
+                      type="button"
+                      className="ui-button ml-2"
+                      onClick={() => onFiltersChange(emptyLogFilters())}
+                    >
+                      필터 초기화
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )}
 
           </tbody>
         </table>
@@ -1121,7 +1251,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         todayWeather={todayWeather} weatherError={weatherError} weatherWarnings={weatherWarnings}
         onAdd={async data => { if (!onQuickAddLog) throw new Error('등록 경로를 확인해주세요.'); await onQuickAddLog(data); }}
         onUpdate={async (id, data) => { if (!onQuickUpdateLog) throw new Error('수정 경로를 확인해주세요.'); await onQuickUpdateLog(id, data); }}
-        onDelete={onDeleteLog} onClose={() => setSheetLog(undefined)} />}
+        onDelete={id => onDeleteLog(id, { rethrow: true })} onClose={() => setSheetLog(undefined)} />}
       {site && reportOpen && <DailyReportDialog site={site} logs={logs} canSave={!readOnly && !blocked && !!onSaveReportOptions}
         onSaveOptions={async options => { if (!onSaveReportOptions) throw new Error('저장 경로를 확인해주세요.'); await onSaveReportOptions(options); }}
         onClose={() => setReportOpen(false)} />}

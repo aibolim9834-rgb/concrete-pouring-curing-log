@@ -36,7 +36,7 @@ interface MobileLogSheetProps {
   weatherWarnings?: SiteWarnings | null;
   onAdd: (data: PouringLogInput) => Promise<void>;
   onUpdate: (id: string, data: PouringLogInput) => Promise<void>;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<boolean | void>;
   onClose: () => void;
 }
 
@@ -56,6 +56,8 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
   const [weatherFill, setWeatherFill] = useState<{ date: string; loading: boolean; note: string; error: string }>({ date: '', loading: false, note: '', error: '' });
   const selectedDayWeather = useSelectedDateWeather(site?.weather_area?.nx, site?.weather_area?.ny, draft.date, todayWeather?.date ?? localToday(), todayWeather);
   const autoFilledRef = useRef<{ min: string; max: string; weather: string } | null>(null);
+  const draftDateRef = useRef(draft.date);
+  draftDateRef.current = draft.date;
   const activeWeatherFill = weatherFill.date === draft.date ? weatherFill : { date: draft.date, loading: false, note: '', error: '' };
   const dirty = JSON.stringify({ ...draft, min_temp: temperature(minText), max_temp: temperature(maxText) }) !== JSON.stringify(baseline);
 
@@ -101,6 +103,18 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
       setNotice(`${input.date.slice(5)} ${input.building} ${input.floor} 일지를 저장했습니다. 날짜·위치·날씨·레미콘사는 남겨 두었습니다.`);
     } catch (e) { setError(e instanceof Error ? e.message : '저장에 실패했습니다. 입력은 유지됩니다.'); }
     finally { lock.current = false; setSaving(false); }
+  }
+
+  async function handleDelete(): Promise<void> {
+    if (!log || lock.current) return;
+    lock.current = true; setSaving(true); setError(''); setNotice('');
+    try {
+      await onDelete(log.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '삭제에 실패했습니다.');
+    } finally {
+      lock.current = false; setSaving(false);
+    }
   }
 
   const fieldListIds: Partial<Record<'building' | 'floor' | 'remicon_company' | 'curing_protection', string>> = {
@@ -182,16 +196,28 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     void (async () => {
       try {
         const result = await fetchSiteDayWeather(nx, ny, targetDate, todayWeather);
-        const nextMin = result.min !== null ? String(result.min) : minText;
-        const nextMax = result.max !== null ? String(result.max) : maxText;
-        const nextCond = result.condition ?? draft.weather;
-        autoFilledRef.current = { min: nextMin, max: nextMax, weather: nextCond };
-        setMinText(nextMin);
-        setMaxText(nextMax);
-        set({ weather: nextCond });
+        if (draftDateRef.current !== targetDate) return;
+        let appliedMin = '';
+        let appliedMax = '';
+        setMinText(prev => {
+          appliedMin = result.min !== null ? String(result.min) : prev;
+          return appliedMin;
+        });
+        setMaxText(prev => {
+          appliedMax = result.max !== null ? String(result.max) : prev;
+          return appliedMax;
+        });
+        setDraft(current => {
+          if (current.date !== targetDate) return current;
+          const nextCond = result.condition ?? current.weather;
+          autoFilledRef.current = { min: appliedMin, max: appliedMax, weather: nextCond };
+          return { ...current, weather: nextCond };
+        });
+        setNotice('');
         const src = result.source === 'asos' && result.station ? `${result.station} 관측소 실측값` : '기상청 예보';
         setWeatherFill({ date: targetDate, loading: false, note: `${shortDate(targetDate, '.')} ${src}을 채웠습니다.`, error: '' });
       } catch (e) {
+        if (draftDateRef.current !== targetDate) return;
         setWeatherFill({ date: targetDate, loading: false, note: '', error: e instanceof Error ? e.message : '해당 날짜 날씨를 불러오지 못했습니다.' });
       }
     })();
@@ -341,7 +367,7 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
             {field('curing_protection', '보양', '예: 비닐 보양')}
           </fieldset>
 
-          {log && <button type="button" className="mobile-log-delete ui-button ui-danger" onClick={() => onDelete(log.id)}>이 일지 삭제</button>}
+          {log && <button type="button" className="mobile-log-delete ui-button ui-danger" disabled={saving} onClick={() => { void handleDelete(); }}>이 일지 삭제</button>}
         </fieldset>
         {notice && <p className="mobile-log-notice" role="status">{notice}</p>}
         <datalist id="mobile-log-suggest-building">{suggestions.building.map(v => <option key={v} value={v} />)}</datalist>

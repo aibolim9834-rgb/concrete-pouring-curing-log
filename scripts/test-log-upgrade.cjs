@@ -1879,6 +1879,184 @@ function uiHarness(file, name, props, extra = {}) {
     same(runWith(false),{hasTable:true,hasCards:false});
     same(runWith(true),{hasTable:false,hasCards:true});
   });
+  await check('VolumeSummaryDialog exports only drilled month logs with month suffix',()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    let cursor=0,refCursor=0;const states=[],refs=[];
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(){},useMemo(fn){return fn();},useRef(value){return refs[refCursor++] ||= {current:value};}};
+    const jsx=(type,props)=>typeof type==='function'?type(props):({type,props});
+    const strength=load('lib/strength.ts');
+    const remicon=load('lib/remicon.ts');
+    const model=load('lib/pouring-progress.ts');
+    const dateOnly=load('lib/date-only.ts',{'./pouring-progress':model});
+    const vs=load('lib/volume-summary.ts',{'./remicon':remicon,'./strength':strength,'./pouring-progress':model});
+    const logExport=load('lib/log-export.ts',{'./xlsx':load('lib/xlsx.ts',{},{TextEncoder}),'./strength':strength,'./watering':load('lib/watering.ts'),'./date-only':dateOnly,'./volume-summary':vs});
+    const mod=load('components/VolumeSummaryDialog.tsx',{
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      'lucide-react':new Proxy({},{get:(_,n)=>n}),
+      '@/lib/log-export':logExport,'@/lib/volume-summary':vs,'./Modal':{Modal:({children})=>children},
+    });
+    const novLog={...log,id:'nov-1',date:'2026-11-10',volume:30};
+    const octLog={...log,id:'oct-1',date:'2026-10-10',volume:18};
+    const exported=[];
+    const render=()=>{cursor=0;refCursor=0;return mod.VolumeSummaryDialog({siteName:'테스트현장',logs:[novLog,octLog],onExportExcel:(rows,suffix)=>exported.push({ids:rows.map(r=>r.id),suffix}),onClose(){}});};
+    let tree=render();
+    const novBtn=all(tree,n=>n.type==='button'&&String(n.props?.title||'').includes('2026년 11월'))[0];
+    assert(novBtn);
+    novBtn.props.onClick();
+    tree=render();
+    const exportBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('page-output-button'))[0];
+    assert(exportBtn);assert.equal(exportBtn.props.disabled,false);
+    exportBtn.props.onClick();
+    same(exported,[{ids:['nov-1'],suffix:'2026-11'}]);
+  });
+  await check('MobileLogSheet surfaces delete failure inside modal and ignores stale weather response after date change',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    let cursor=0,refCursor=0;const states=[],refs=[];
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(){},useRef(value){return refs[refCursor++] ||= {current:value};}};
+    const jsx=(type,props)=>({type,props});
+    let resolveWeather;
+    const weatherMod={
+      useSelectedDateWeather:()=>({data:null,loading:false,error:''}),
+      fetchSiteDayWeather:()=>new Promise(resolve=>{resolveWeather=resolve;}),
+    };
+    const mod=load('components/MobileLogSheet.tsx',{
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/log-data':data,'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),
+      '@/lib/floor':load('lib/floor.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},
+      './ConfirmDialog':{askConfirm:async()=>true},'@/lib/event-log':eventLogStub,
+      '@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),
+      '@/lib/use-site-weather':weatherMod,'@/lib/date-only':load('lib/date-only.ts'),
+      '@/lib/pouring-progress':load('lib/pouring-progress.ts'),'./WeatherCuringHelper':{MobileCuringNotice:'MobileCuringNotice'},
+    });
+    const siteWithArea={...site,weather_area:{code:'11',name:'동작구',nx:59,ny:125}};
+    const targetLog={...log,id:'m-1',date:'2026-11-10',min_temp:5,max_temp:15,weather:'맑음'};
+    const render=()=>{cursor=0;refCursor=0;return mod.MobileLogSheet({
+      log:targetLog,logs:[targetLog],site:siteWithArea,
+      todayWeather:{date:'2026-11-15',temp:10,min:4,max:14,condition:'맑음'},
+      onAdd:async()=>{},onUpdate:async()=>{},
+      onDelete:async()=>{throw new Error('서버 삭제로 거부됨');},
+      onClose(){},
+    });};
+    let tree=render();
+    // 1) Delete failure renders alert inside modal and unlocks saving.
+    const delBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('mobile-log-delete'))[0];
+    assert(delBtn);
+    delBtn.props.onClick();
+    await new Promise(r=>setImmediate(r));
+    tree=render();
+    const alertNode=all(tree,n=>n.type==='p'&&n.props?.role==='alert'&&String(n.props?.children||'').includes('서버 삭제로 거부됨'))[0];
+    assert(alertNode);
+    // 2) Start weather fetch for 2026-11-10, change date to 2026-11-11 before response arrives -> stale response ignored.
+    const fillBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('mobile-weather-fill-btn'))[0];
+    assert(fillBtn);
+    fillBtn.props.onClick();
+    tree=render();
+    const dateInput=all(tree,n=>n.type==='input'&&n.props?.id==='mobile-log-date')[0];
+    dateInput.props.onChange({target:{value:'2026-11-11'}});
+    tree=render();
+    resolveWeather({date:'2026-11-10',min:-9,max:-1,condition:'눈',source:'asos',station:'서울'});
+    await new Promise(r=>setImmediate(r));
+    tree=render();
+    const minInput=all(tree,n=>n.type==='input'&&n.props?.id==='mobile-log-min')[0];
+    assert.equal(minInput.props.value,'5');
+  });
+  await check('RecordTable preserves partial numeric drafts (-5, 12.05), nonstandard options, and orphan filter recovery',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const added=[];
+    const customLog={...log,id:'custom-1',member_type:'특수부위',weather:'안개'};
+    let appliedFilters={...data.emptyLogFilters(),building:'삭제된동'};
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[customLog],site,filters:appliedFilters,
+      onFiltersChange:f=>{appliedFilters=f;},
+      sort:data.defaultLogSort,
+      onQuickAddLog:async d=>{added.push(d);},
+    });
+    let tree=h.render();
+    // Orphan filter stays selected as an option and shows reset button on empty desktop table.
+    const bFilter=all(tree,n=>n.type==='select'&&n.props?.id==='logs-building')[0];
+    assert(all(bFilter,n=>n.type==='option'&&n.props?.children==='삭제된동').length===1);
+    const resetBtn=all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화')[0];
+    assert(resetBtn);
+    resetBtn.props.onClick();
+    assert.equal(appliedFilters.building,'');
+    // Partial numeric inputs '-' -> '-5' and '12.0' -> '12.05' survive typing and submit as numbers.
+    const minIn=all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 최저온도')[0];
+    const volIn=all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 타설물량')[0];
+    const bIn=all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 동·구역')[0];
+    const fIn=all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 층')[0];
+    bIn.props.onChange({target:{value:'101동'}});
+    fIn.props.onChange({target:{value:'5F'}});
+    minIn.props.onChange({target:{value:'-'}});
+    volIn.props.onChange({target:{value:'12.0'}});
+    tree=h.render();
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 최저온도')[0].props.value,'-');
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 타설물량')[0].props.value,'12.0');
+    all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 최저온도')[0].props.onChange({target:{value:'-5'}});
+    all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 타설물량')[0].props.onChange({target:{value:'12.05'}});
+    tree=h.render();
+    const addBtn=all(tree,n=>n.type==='button'&&String(n.props?.title||'').includes('추가'))[0];
+    addBtn.props.onClick();
+    await new Promise(r=>setImmediate(r));
+    assert.equal(added.length,1);
+    assert.equal(added[0].min_temp,-5);
+    assert.equal(added[0].volume,12.05);
+  });
+  await check('PouringProgress color picker previews on onChange and commits only on native change',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    let cursor=0,refCursor=0;const states=[],refs=[],effects=[];
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useRef(value){return refs[refCursor++] ||= {current:value};}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const model=load('lib/pouring-progress.ts');
+    const doc={version:1,buildings:[{id:'b1',name:'101동',stages:[{id:'f1',name:'1F',order:1}],records:{}}]};
+    const savedColors=[];
+    const mod=load('components/PouringProgress.tsx',{
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      'clsx':{clsx:(...v)=>v.filter(Boolean).join(' ')},'tailwind-merge':{twMerge:v=>v},
+      '@/lib/date-only':load('lib/date-only.ts',{'./pouring-progress':model}),
+      '@/lib/progress-schedule':load('lib/progress-schedule.ts'),
+      './ShortDateInput':{ShortDateInput:'ShortDateInput'},'./ConfirmDialog':{askConfirm:async()=>true},
+      './ProgressPrint':{ProgressPrint:'ProgressPrint'},'./ProgressStructure':{ProgressStructure:'ProgressStructure'},
+      './ExportMenu':{ExportMenu:'ExportMenu'},'./ProgressBuildingNav':{ProgressBuildingNav:'ProgressBuildingNav',ProgressFloatingHeader:'ProgressFloatingHeader'},
+      '@/lib/inline-date':load('lib/inline-date.ts'),'@/lib/progress-color':load('lib/progress-color.ts'),
+      '@/lib/pouring-progress':model,'@/lib/progress-structure':load('lib/progress-structure.ts'),
+      '@/lib/progress-entries':load('lib/progress-entries.ts',{'./date-only':load('lib/date-only.ts',{'./pouring-progress':model})}),
+      '@/lib/progress-storage':{
+        readCachedProgress:()=>({document:doc,revision:1,mode:'cloud'}),
+        loadProgress:async()=>({document:doc,revision:1,mode:'cloud'}),
+        fetchCloudProgress:async()=>({document:doc,revision:1,mode:'cloud'}),
+        isProgressConflictError:()=>false,
+        saveProgressWithRebase:async(_site,_cur,next)=>{savedColors.push(next.buildings[0].records.f1?.color);return {snapshot:{document:next,revision:2,mode:'cloud'},rebased:false};},
+      },
+      '@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/event-log':eventLogStub,
+      '@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>new Uint8Array()},
+      '@/lib/progress-image':{progressImage:async()=>new Blob()},'@/lib/progress-editor':load('lib/progress-editor.ts'),
+    },{window:{document:{querySelector:()=>null,addEventListener(){},removeEventListener(){},documentElement:{style:{setProperty(){}}}},addEventListener(){},removeEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},structuredClone});
+    const render=()=>{cursor=0;refCursor=0;effects.length=0;return mod.PouringProgress({site});};
+    let tree=render();
+    // Attach fake color input DOM element to colorInputRef and run mount effects.
+    const listeners={};
+    const fakeInput={value:'#ffffff',addEventListener(ev,fn){listeners[ev]=fn;},removeEventListener(){}};
+    const colorInputNode=all(tree,n=>n.type==='input'&&n.props?.id==='progress-cell-color')[0];
+    assert(colorInputNode);assert.equal(colorInputNode.props.onInput,undefined);
+    colorInputNode.props.ref.current=fakeInput;
+    for(const ef of effects)ef();
+    // Select 1F cell first.
+    const cellBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-cell'))[0];
+    cellBtn.props.onClick();
+    tree=render();
+    // Drag preview via onChange does not trigger DB save.
+    const picker=all(tree,n=>n.type==='input'&&n.props?.id==='progress-cell-color')[0];
+    fakeInput.value='#112233';
+    picker.props.onChange({currentTarget:{value:'#112233'}});
+    await new Promise(r=>setImmediate(r));
+    assert.equal(savedColors.length,0);
+    // Native change event commits the final picked color once.
+    fakeInput.value='#334455';
+    listeners.change();
+    await new Promise(r=>setImmediate(r));
+    same(savedColors,['#334455']);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

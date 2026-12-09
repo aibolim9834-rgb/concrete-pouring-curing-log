@@ -374,5 +374,60 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   await st.getNeonBucketUsage();
   assert.equal(listCalls,2);
  });
+ await check('photo upload passes AbortSignal and surfaces HTTP 400 as dbError instead of falling through to 404',async()=>{
+  let sawSignal=false, downloadCalled=false;
+  const mod=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    from(){return {select(){return this;},eq(){return this;},abortSignal(){return this;},maybeSingle:async()=>({data:null,error:null})};},
+    storage:{from(){return {
+     async upload(_path,_blob,opts){
+      sawSignal=Boolean(opts && opts.signal && typeof opts.signal.aborted==='boolean');
+      return {data:null,error:{code:'HTTP_400',statusCode:'400',message:'한 장당 20MB 이하의 사진만 업로드할 수 있습니다.'}};
+     },
+     async download(){downloadCalled=true;return {data:null,error:{code:'HTTP_404',message:'not found'}};}
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true,blobHash:async()=>'a'.repeat(64),canonical:JSON.stringify},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{Blob,crypto:require('node:crypto').webcrypto});
+  const photo={id:'p-400',siteId:site.id,date:'2026-11-25',building:'101동',floor:'1F',name:'big.jpg',createdAt:1};
+  await assert.rejects(
+   mod.savePhoto(photo,new Blob(['orig'],{type:'image/jpeg'}),new Blob(['thumb'],{type:'image/jpeg'})),
+   err=>err && err.dbCode==='HTTP_400' && typeof err.dbDetail==='string' && /사진 업로드에 실패/.test(err.message),
+  );
+  assert.equal(sawSignal,true);
+  assert.equal(downloadCalled,false);
+ });
+ await check('photoBlob keeps originals out of memory cache and prefetchPhotoOriginals batch-presigns original paths',async()=>{
+  let origDownloads=0, thumbDownloads=0, presigned=[];
+  const origPath=`${site.id}/p1/original-${'a'.repeat(64)}`;
+  const thumbPath=`${site.id}/p1/thumbnail-${'b'.repeat(64)}`;
+  const rows=[{id:'p1',site_id:site.id,metadata:{id:'p1',siteId:site.id,name:'a.jpg'},original_path:origPath,thumbnail_path:thumbPath,original_hash:'a'.repeat(64)}];
+  const mod=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    async loadSitePhotos(){return {data:rows,error:null};},
+    storage:{from(){return {
+     async presignDownloads(paths){presigned.push(paths);return {data:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`])),error:null};},
+     async download(p){
+      if(p.includes('/original-'))origDownloads++; else thumbDownloads++;
+      return {data:new Blob([p],{type:'image/jpeg'}),error:null};
+     }
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{Blob});
+  const list=await mod.listPhotos(site.id);
+  await mod.prefetchPhotoOriginals(list);
+  assert.equal(JSON.stringify(presigned),JSON.stringify([[origPath]]));
+  await mod.photoBlob(list[0],false);
+  await mod.photoBlob(list[0],false);
+  assert.equal(thumbDownloads,1); // thumbnail stays cached
+  await mod.photoBlob(list[0],true);
+  await mod.photoBlob(list[0],true);
+  assert.equal(origDownloads,2); // original is not retained in memory blobCache
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

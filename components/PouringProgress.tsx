@@ -89,6 +89,9 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   useEffect(()=>()=>{clearInlineAutoSave();inlineKeyRef.current=null;},[]);
   const cellNodes = useRef(new Map<string,HTMLButtonElement>());
   const colorToolsRef = useRef<HTMLDivElement>(null);
+  const colorInputRef = useRef<HTMLInputElement>(null);
+  const pendingPickedColorRef = useRef<string | null>(null);
+  const chooseColorRef = useRef<(nextColor: string) => Promise<void>>(async () => {});
   const stickyRef = useRef<HTMLDivElement>(null), tableWrapRef = useRef<HTMLDivElement>(null);
   // The caret goes to the end, so a typed first digit is followed by the next one and F2 edits from the end as in a spreadsheet.
   const inlineEditKey = inlineEdit?.key;
@@ -195,7 +198,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   }, []);
 
   function resetEditor(next: ProgressDocument, preferredId?: string) {
-    clearInlineAutoSave(); inlineKeyRef.current = null;
+    clearInlineAutoSave(); inlineKeyRef.current = null; pendingPickedColorRef.current = null;
     const editor = progressEditor(next, preferredId);
     setBuildingId(editor.buildingId);
     setStageId(editor.stageId); setSelected([]);
@@ -318,7 +321,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     setSelected([`${bid}:${sid}`]);
   }
   function selectCell(bid: string, sid: string) {
-    clearInlineAutoSave();inlineKeyRef.current=null;
+    clearInlineAutoSave();inlineKeyRef.current=null;pendingPickedColorRef.current=null;
     setInlineEdit(null);
     const key = `${bid}:${sid}`;
     const nextSelection = multiple ? selected.includes(key) ? selected.filter(x => x !== key) : [...selected, key] : [key];
@@ -478,9 +481,33 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     </form>{inlineEdit.error && <p id="inline-cell-error" role="alert" className="inline-cell-error">{inlineEdit.error}</p>}</div>;
   }
   async function chooseColor(nextColor: string) {
-    if (!snapshot || lock.current || stale || !selected.length) return;
+    if (!snapshot || stale || !selected.length) return;
+    if (lock.current) {
+      pendingPickedColorRef.current = nextColor;
+      return;
+    }
     if (await applyRecords('color', nextColor)) setColor(nextColor);
   }
+  chooseColorRef.current = chooseColor;
+
+  // <input type="color">는 드래그 중 input/onChange가 연속 발생하므로, 확정 시 1회 발생하는 네이티브 change 이벤트에서만 저장한다.
+  useEffect(() => {
+    const input = colorInputRef.current;
+    if (!input) return;
+    const onCommitColor = (): void => {
+      void chooseColorRef.current(input.value);
+    };
+    input.addEventListener('change', onCommitColor);
+    return () => input.removeEventListener('change', onCommitColor);
+  }, []);
+
+  useEffect(() => {
+    if (saving || lock.current) return;
+    const queued = pendingPickedColorRef.current;
+    if (!queued) return;
+    pendingPickedColorRef.current = null;
+    void chooseColorRef.current(queued);
+  }, [saving]);
   async function applyRecords(action: 'color' | 'clear-color' | 'clear', selectedColor = color): Promise<boolean> {
     const targets = visibleSelection(document, selected, filter);
     if (targets.length !== selected.length) { setSelected(targets); setError('표시 범위가 바뀌었습니다. 칸을 다시 선택해주세요.'); return false; }
@@ -606,7 +633,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <h3 className="ui-label">선택 항목</h3><span className="progress-selection-name" title={single ? `${buildingLabel(selectedBuilding?.name || '')} · ${selectedStage?.name}` : undefined}>{single ? `${buildingLabel(selectedBuilding?.name || '')} · ${selectedStage?.name}` : selected.length ? `${selected.length}칸 선택` : '선택한 칸 없음'}</span>
         <button type="button" className="ui-button progress-mobile-editor-close" onClick={() => setMobileEditorOpen(false)}>접기</button>
         <div ref={colorToolsRef} className="progress-color-tools" role="group" aria-label="칸 배경색">
-          <label htmlFor="progress-cell-color" className="progress-color-picker"><span className="sr-only">사용자 지정 배경색</span><input id="progress-cell-color" type="color" value={color} disabled={!selected.length} onInput={e => { void chooseColor(e.currentTarget.value); }} /></label>
+          <label htmlFor="progress-cell-color" className="progress-color-picker"><span className="sr-only">사용자 지정 배경색</span><input ref={colorInputRef} id="progress-cell-color" type="color" value={color} disabled={!selected.length} onChange={e => setColor(e.currentTarget.value)} /></label>
           <div className="progress-swatches" role="group" aria-label="표준색">{standardColors.map(c => swatch(c.value, `표준색 ${c.name}`, `${c.name} (${c.value})`))}</div>
           {recentColors.length > 0 && <div className="progress-swatches progress-recent-swatches" role="group" aria-label="최근 사용 색"><span className="progress-recent-label" aria-hidden="true">최근</span>{recentColors.map(c => swatch(c, `최근 사용 색 ${c}`, c))}</div>}
         </div>

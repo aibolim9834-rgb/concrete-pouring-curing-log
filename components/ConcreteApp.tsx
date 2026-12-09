@@ -332,14 +332,14 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       () => saveLog(data, id), savedId => logTarget(data, savedId));
   };
 
-  const handleDeleteLog = async (id: string) => {
+  const handleDeleteLog = async (id: string, options?: { rethrow?: boolean }): Promise<boolean> => {
     let deleting: { at: number; target: string; siteId: string } | null = null;
     try {
       assertWritable(); assertOpenSite();
       if (siteLock.current) throw new Error('다른 작업을 처리 중입니다.');
       const target = siteLogs.find(log => log.id === id);
-      if (!target) return;
-      if (!await askConfirm({ title: '일지 삭제', message: `${target.date} ${target.building} ${target.floor} 일지를 삭제하시겠습니까?`, confirmLabel: '삭제', danger: true })) return;
+      if (!target) return false;
+      if (!await askConfirm({ title: '일지 삭제', message: `${target.date} ${target.building} ${target.floor} 일지를 삭제하시겠습니까?`, confirmLabel: '삭제', danger: true })) return false;
       if (siteLock.current) throw new Error('다른 작업을 처리 중입니다.');
       siteLock.current = true; setLogBusy(true); setOperationError(''); setNotice('');
       deleting = { at: Date.now(), target: logTarget(target, id), siteId: target.site_id }; noteAction('일지 삭제');
@@ -354,11 +354,14 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         writeCloudLogTabCache?.({ sites, logs: nextLogs, hasLogs: true, isSupabase });
         setLogs(nextLogs); setNotice('일지를 삭제했습니다.');
         logEvent({ page: appPage, action: '일지 삭제', outcome: 'ok', siteId: deleting.siteId, target: deleting.target, durationMs: Date.now() - deleting.at });
+        return true;
       } finally { siteLock.current = false; setLogBusy(false); }
     } catch (e) {
       const d = describeError(e);
       logEvent({ page: appPage, action: '일지 삭제', outcome: d.unexpected ? 'error' : 'warn', siteId: deleting?.siteId ?? selectedSiteId, target: deleting?.target ?? id, message: d.message, code: d.code, detail: d.detail, durationMs: deleting ? Date.now() - deleting.at : undefined });
       setOperationError(e instanceof Error ? e.message : '삭제에 실패했습니다.');
+      if (options?.rethrow) throw e;
+      return false;
     }
   };
 
@@ -522,13 +525,15 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   };
 
   // Excel file of the logs the table shows, with widths and real dates (CSV could not keep either).
-  const handleExportExcel = () => {
+  const handleExportExcel = (targetLogs?: PouringLog[], periodSuffix?: string): void => {
     if (!ready || dataIssue) { setOperationError('자료 읽기 오류를 해결한 뒤 내보내주세요.'); return; }
     if (!currentSite) {
       alert('내보낼 현장을 선택해주세요.');
       return;
     }
-    downloadFile(`${currentSite.name || '현장'}_콘크리트_타설_양생_일지.xlsx`, xlsxWorkbook(logWorkbookSheets(currentSite.name || '현장', viewedLogs)), XLSX_TYPE);
+    const rows = Array.isArray(targetLogs) ? targetLogs : viewedLogs;
+    const suffix = periodSuffix ? `_${periodSuffix}` : '';
+    downloadFile(`${currentSite.name || '현장'}${suffix}_콘크리트_타설_양생_일지.xlsx`, xlsxWorkbook(logWorkbookSheets(currentSite.name || '현장', rows)), XLSX_TYPE);
   };
 
   // 일지 opens the 인쇄/보고서 서식 view; 타설현황 prints its own table.

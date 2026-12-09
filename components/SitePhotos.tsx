@@ -17,6 +17,7 @@ import {
   photoArchive,
   photoHash,
   photoStorageUsage,
+  prefetchPhotoOriginals,
   prefetchPhotoThumbnails,
   readCachedPhotoList,
   savePhoto,
@@ -115,6 +116,9 @@ async function downloadPhotoZip(
 ): Promise<{ downloaded: number; failed: string[] }> {
   const loaded: { photo: SitePhoto; data: Uint8Array<ArrayBuffer> }[] = [];
   const failed: string[] = [];
+  if (typeof prefetchPhotoOriginals === 'function') {
+    await prefetchPhotoOriginals(targets);
+  }
   for (let i = 0; i < targets.length; i++) {
     onProgress(i, 'fetch');
     try {
@@ -408,21 +412,27 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     if (viewId && !dialog.current?.open) dialog.current?.showModal();
   }, [viewId]);
 
+  const activePhotoCount = photos.reduce((n, p) => n + (p.deletedAt ? 0 : 1), 0);
+  const deletedPhotoCount = photos.length - activePhotoCount;
+
+  // 일괄 업로드·삭제 작업 중(busy)에는 매 장마다 호출하지 않고 작업이 끝난 뒤 1회만 용량·보관 대기를 갱신한다.
   useEffect(() => {
+    if (busy) return;
     let active = true;
     photoStorageUsage()
       .then(u => { if (active) setUsage(u); })
       .catch(() => { if (active) setUsage(null); });
     return () => { active = false; };
-  }, [photos.length]);
+  }, [activePhotoCount, deletedPhotoCount, busy]);
 
   useEffect(() => {
+    if (busy) return;
     let active = true;
     pendingArchive()
       .then(p => { if (active) setArchiveWait(p); })
       .catch(() => { if (active) setArchiveWait(null); });
     return () => { active = false; };
-  }, [photos.length]);
+  }, [activePhotoCount, deletedPhotoCount, busy]);
 
   useEffect(() => {
     try {
