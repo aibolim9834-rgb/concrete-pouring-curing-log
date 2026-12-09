@@ -2057,6 +2057,39 @@ function uiHarness(file, name, props, extra = {}) {
     await new Promise(r=>setImmediate(r));
     same(savedColors,['#334455']);
   });
+  await check('ConcreteApp logs target/durationMs on load failure and recovers via 다시 불러오기 button',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const events=[];
+    let attempts=0;
+    const h=appHarness(null,false,{
+      '@/lib/event-log':{...eventLogStub,logEvent:e=>events.push(e)},
+      '@/lib/cloud-log-data':{async loadCloudLogData(){
+        attempts++;
+        if(attempts===1)throw new Error('임시 조회 실패');
+        return {sites:[site],logs:[log]};
+      }},
+      '@/lib/supabase':{
+        supabase:{loadLogData:async()=>({data:null,error:null})},
+        checkSupabaseHealth:async()=>true,
+      },
+    });
+    h.render();
+    for(const ef of h.effects)ef();
+    await new Promise(r=>setImmediate(r));
+    await new Promise(r=>setImmediate(r));
+    let tree=h.render();
+    assert.equal(events.length,1);
+    assert.equal(events[0].target,'log-data(full)');
+    assert(typeof events[0].durationMs==='number' && events[0].durationMs>=0);
+    const retryBtn=all(tree,n=>n.type==='button'&&n.props?.children==='다시 불러오기')[0];
+    assert(retryBtn);
+    retryBtn.props.onClick();
+    await new Promise(r=>setImmediate(r));
+    await new Promise(r=>setImmediate(r));
+    tree=h.render();
+    assert.equal(all(tree,n=>n.type==='button'&&n.props?.children==='다시 불러오기').length,0);
+    assert.equal(find(tree,'RecordTable').props.logs.length,1);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

@@ -376,7 +376,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           : '사진을 불러오는 중입니다.',
       );
     }
-    listPhotos(site.id)
+    const startedAt = Date.now();
+    listPhotos(site.id, { shouldCancel: () => !alive.current || isPageLeaving() })
       .then(rows => {
         if (alive.current) {
           setPhotos(rows);
@@ -387,7 +388,17 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       .catch(e => {
         if (!alive.current || isPageLeaving()) return;
         const d = describeError(e);
-        logEvent({ page: '사진', action: '사진 불러오기', outcome: 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail });
+        logEvent({
+          page: '사진',
+          action: '사진 불러오기',
+          outcome: 'error',
+          siteId: site.id,
+          target: 'site_photos',
+          message: d.message,
+          code: d.code,
+          detail: d.detail,
+          durationMs: Date.now() - startedAt,
+        });
         setMessage(e instanceof Error ? e.message : '사진 저장소를 열지 못했습니다. 기존 자료는 유지됩니다.');
       })
       .finally(() => {

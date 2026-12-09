@@ -2,7 +2,7 @@ import * as local from './site-photos';
 import { normalizePhotoBuilding, normalizePhotoFloor } from './floor';
 import { supabase } from './supabase';
 import { blobHash, canonical, cloudStorageEnabled } from './cloud-storage';
-import { READ_TIMEOUT_MESSAGE, timed, WRITE_TIMEOUT_MESSAGE } from './request-timeout';
+import { READ_FIRST_TIMEOUT_MS, READ_RETRY_TIMEOUT_MS, READ_TIMEOUT_MESSAGE, retryRead, timed, WRITE_TIMEOUT_MESSAGE } from './request-timeout';
 import { dbError } from './db-error';
 import { md5Hex } from './md5';
 import type { SitePhoto } from './site-photos';
@@ -107,11 +107,18 @@ export function clearCachedPhotoList(site?: string): void {
  if (site) photoListCache.delete(site);
  else photoListCache.clear();
 }
-async function serverRows(site:string):Promise<PhotoRow[]> {
+async function serverRows(site:string, shouldCancel?: () => boolean):Promise<PhotoRow[]> {
  const loadAll=supabase.loadSitePhotos;
  if(typeof loadAll==='function'){
-  const {data,error}=await timed(signal=>loadAll(site,signal),READ_TIMEOUT_MESSAGE);
-  if(error||!data)throw Error('사진 정보를 서버에서 불러오지 못했습니다. '+(error?.message||''));
+  const data = await retryRead(
+   async attempt => {
+    const timeoutMs = attempt === 0 ? READ_FIRST_TIMEOUT_MS : READ_RETRY_TIMEOUT_MS;
+    const {data: loaded, error} = await timed(signal => loadAll(site, signal), READ_TIMEOUT_MESSAGE, timeoutMs);
+    if(error || !loaded) throw dbError('사진 정보를 서버에서 불러오지 못했습니다.', error);
+    return loaded;
+   },
+   { shouldCancel },
+  );
   const result:PhotoRow[]=[],ids=new Set<string>();
   for(const row of data){if(typeof row.id!=='string'||ids.has(row.id))throw Error('조회 중 서버 사진이 변경되었습니다. 새로고침해주세요.');ids.add(row.id);result.push(row);}
   result.forEach(row=>rows.set(row.id,row));return result;
@@ -283,11 +290,11 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
  clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
 }
-async function migrate(site:string):Promise<PhotoRow[]|null>{
+async function migrate(site:string, shouldCancel?: () => boolean):Promise<PhotoRow[]|null>{
  const source=await local.listPhotos(site);
  // 로컬 브라우저에 이전할 사진이 없으면 불필요한 서버 선조회 없이 즉시 종료한다.
  if(!source.length)return null;
- const server=await serverRows(site),byId=new Map(server.map(r=>[r.id,r]));
+ const server=await serverRows(site, shouldCancel),byId=new Map(server.map(r=>[r.id,r]));
  let uploaded=false;
  for(const photo of source){
   const key=`cp_photo_cloud_import:${photo.id}`,signature=canonical(photo),marker=localStorage.getItem(key),existing=byId.get(photo.id);
@@ -299,12 +306,12 @@ async function migrate(site:string):Promise<PhotoRow[]|null>{
  }
  return uploaded?null:server;
 }
-export async function listPhotos(site:string){
+export async function listPhotos(site:string, options?: { shouldCancel?: () => boolean }){
  if(!cloudStorageEnabled())return local.listPhotos(site);
  let pending=migrating.get(site);
  let prefetched:PhotoRow[]|null=null;
  if(!pending){
-  const run=migrate(site);
+  const run=migrate(site, options?.shouldCancel);
   pending=run.then(()=>undefined);
   migrating.set(site,pending);
   pending.catch(()=>migrating.delete(site));
@@ -312,7 +319,7 @@ export async function listPhotos(site:string){
  }else{
   await pending;
  }
- const list=(prefetched??await serverRows(site)).map(r=>r.metadata);
+ const list=(prefetched??await serverRows(site, options?.shouldCancel)).map(r=>r.metadata);
  writeCachedPhotoList(site,list);
  return list;
 }

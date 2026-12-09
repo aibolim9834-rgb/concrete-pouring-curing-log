@@ -429,5 +429,70 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   await mod.photoBlob(list[0],true);
   assert.equal(origDownloads,2); // original is not retained in memory blobCache
  });
+ await check('retryRead retries transient failures once, skips server refusals/offline/cancel, and caps at 2 attempts',async()=>{
+  // 1) Transient Failed to fetch recovers on 2nd attempt.
+  let calls=0;
+  const recovered=await requestTimeout.retryRead(async()=>{
+   calls++;
+   if(calls===1)throw dbError.dbError('네트워크 끊김',{code:'',message:'Failed to fetch'});
+   return 'ok';
+  },{delayMs:1});
+  assert.equal(recovered,'ok');assert.equal(calls,2);
+  // 2) Server refusal (42501 / HTTP_403) does NOT retry.
+  let refusedCalls=0;
+  await assert.rejects(requestTimeout.retryRead(async()=>{
+   refusedCalls++;
+   throw dbError.dbError('권한 거부',{code:'42501',message:'permission denied'});
+  },{delayMs:1}),/42501/);
+  assert.equal(refusedCalls,1);
+  // 3) Offline state does NOT retry.
+  const offlineMod=load('lib/request-timeout.ts',{},{AbortSignal,AbortController,setTimeout,clearTimeout,navigator:{onLine:false}});
+  let offlineCalls=0;
+  await assert.rejects(offlineMod.retryRead(async()=>{
+   offlineCalls++;
+   throw new TypeError('Failed to fetch');
+  },{delayMs:1}),/Failed to fetch/);
+  assert.equal(offlineCalls,1);
+  // 4) Page leave / cancel skips retry.
+  let cancelCalls=0;
+  await assert.rejects(requestTimeout.retryRead(async()=>{
+   cancelCalls++;
+   throw new requestTimeout.RequestTimeoutError('timeout');
+  },{delayMs:1,shouldCancel:()=>true}),/timeout/);
+  assert.equal(cancelCalls,1);
+  // 5) Persistent timeout stops after exactly 2 attempts (never infinite loop).
+  let persistentCalls=0;
+  await assert.rejects(requestTimeout.retryRead(async()=>{
+   persistentCalls++;
+   throw new requestTimeout.RequestTimeoutError('still stalled');
+  },{delayMs:1}),/still stalled/);
+  assert.equal(persistentCalls,2);
+ });
+ await check('loadCloudLogData and listPhotos recover from one-off network failure and do not retry DB refusal',async()=>{
+  const fastRetry={...requestTimeout,retryRead:(run,opts)=>requestTimeout.retryRead(run,{...opts,delayMs:1})};
+  let logCalls=0;
+  const logApi=load('lib/cloud-log-data.ts',{
+   './supabase':{supabase:{async loadLogData(){logCalls++;if(logCalls===1)return {data:null,error:{code:'',message:'Failed to fetch'}};return {data:{sites:[site],logs:[]},error:null};}}},
+   './log-data':data,'./request-timeout':fastRetry,'./db-error':dbError
+  });
+  const loaded=await logApi.loadCloudLogData();
+  assert.equal(loaded.sites.length,1);assert.equal(logCalls,2);
+  let refusedLogCalls=0;
+  const refusedLogApi=load('lib/cloud-log-data.ts',{
+   './supabase':{supabase:{async loadLogData(){refusedLogCalls++;return {data:null,error:{code:'28P01',message:'auth failed'}};}}},
+   './log-data':data,'./request-timeout':fastRetry,'./db-error':dbError
+  });
+  await assert.rejects(refusedLogApi.loadCloudLogData(),/28P01/);
+  assert.equal(refusedLogCalls,1);
+  let photoCalls=0;
+  const photoApi=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{async loadSitePhotos(){photoCalls++;if(photoCalls===1)return {data:null,error:{code:'HTTP_503',message:'service unavailable'}};return {data:[],error:null};}}},
+   './cloud-storage':{cloudStorageEnabled:()=>true},
+   './request-timeout':fastRetry,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  });
+  const photos=await photoApi.listPhotos(site.id);
+  assert.equal(photos.length,0);assert.equal(photoCalls,2);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -145,11 +145,21 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   }
   function openSiteManager() { if (!canLeavePhotos()) return; refreshArchives(); setIsSiteModalOpen(true); }
 
+  const loadSeqRef = useRef(0);
+  const reloadDataRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     resetPageLeaving?.();
     startEventLog(); // once per load; later calls do nothing
     let active = true;
-    async function initData() {
+    async function initData(manual = false) {
+      const seq = ++loadSeqRef.current;
+      const startedAt = Date.now();
+      const shouldCancel = (): boolean => !active || seq !== loadSeqRef.current || isPageLeaving();
+      if (manual) {
+        setLoading(true);
+        setDataIssue('');
+      }
       try {
         preloadViewChunks(initialView);
         const preferred = new URLSearchParams(window.location.search).get('site') || localStorage.getItem('cp_selected_site');
@@ -159,15 +169,15 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         if (combinedCloud) {
           // 타설현황·현장 사진 첫 진입/새로고침 시 sites 조회와 병렬로 본문 API를 선행 요청해 직렬 대기를 제거한다.
           if (!needLogs) supabase.prefetchView?.(initialView, preferred);
-          loaded = await loadCloudLogData(needLogs ? undefined : { sitesOnly: true });
+          loaded = await loadCloudLogData(needLogs ? undefined : { sitesOnly: true }, shouldCancel);
         } else {
           healthy = await checkSupabaseHealth();
-          if (!active) return;
-          loaded = healthy ? await loadCloudLogData(needLogs ? undefined : { sitesOnly: true }) : readLocalData(localStorage);
+          if (shouldCancel()) return;
+          loaded = healthy ? await loadCloudLogData(needLogs ? undefined : { sitesOnly: true }, shouldCancel) : readLocalData(localStorage);
         }
-        if (!active) return;
+        if (shouldCancel()) return;
         setIsSupabase(healthy);
-        if (!active) return;
+        if (shouldCancel()) return;
         const loadedSites = sortSites(loaded.sites);
         // 사용자가 캐시 화면에서 이미 편집·저장을 시작했다면 백그라운드 응답이 입력을 덮어쓰지 않도록 건너뛴다.
         if (!siteLock.current && !logWorkPending.current) {
@@ -179,13 +189,26 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         writeCloudLogTabCache?.({ sites: loadedSites, logs: loaded.logs, hasLogs: needLogs, isSupabase: healthy });
         setReady(true); setDataIssue('');
       } catch (e) {
-        if (!active || isPageLeaving()) return;
+        if (shouldCancel()) return;
         const d = describeError(e);
-        logEvent({ page: appPage, action: '자료 불러오기', outcome: 'error', message: d.message, code: d.code, detail: d.detail });
+        logEvent({
+          page: appPage,
+          action: '자료 불러오기',
+          outcome: 'error',
+          target: needLogs ? 'log-data(full)' : 'log-data(sitesOnly)',
+          message: d.message,
+          code: d.code,
+          detail: d.detail,
+          durationMs: Date.now() - startedAt,
+        });
         setDataIssue(`자료를 안전하게 불러오지 못해 입력을 중지했습니다. 원본은 덮어쓰지 않습니다. ${e instanceof Error ? e.message : ''}`);
-      } finally { if (active) setLoading(false); }
+      } finally { if (active && seq === loadSeqRef.current) setLoading(false); }
     }
-    void initData();
+    reloadDataRef.current = () => {
+      if (siteLock.current || logWorkPending.current) return;
+      void initData(true);
+    };
+    void initData(false);
     const changed = (event: StorageEvent) => {
       if (event.key === null || ['cp_sites','cp_logs'].includes(event.key)) setDataIssue('다른 화면에서 현장 또는 일지가 바뀌었습니다. 작성 중인 내용을 확인한 뒤 새로고침해주세요.');
     };
@@ -574,7 +597,13 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
       />
 
       <div className="app-status-strip max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-        {dataIssue && <div className="progress-error" role="alert">{dataIssue}<button className="ui-button" onClick={async () => { if (await askConfirm({ title: '새로고침', message: '작성 중인 내용을 따로 보관하셨나요? 새로고침하면 저장하지 않은 입력은 사라집니다.', confirmLabel: '새로고침' })) window.location.reload(); }}>새로고침</button></div>}
+        {dataIssue && <div className="progress-error" role="alert">
+          <span>{dataIssue}</span>
+          <div className="progress-actions mt-2">
+            <button type="button" className="ui-button ui-primary" disabled={loading || logBusy} onClick={() => reloadDataRef.current()}>{loading ? '불러오는 중…' : '다시 불러오기'}</button>
+            <button type="button" className="ui-button" onClick={async () => { if (await askConfirm({ title: '새로고침', message: '작성 중인 내용을 따로 보관하셨나요? 새로고침하면 저장하지 않은 입력은 사라집니다.', confirmLabel: '새로고침' })) window.location.reload(); }}>새로고침</button>
+          </div>
+        </div>}
         {/* DB mode has no whole-app backup, so the menu only appears for browser storage. */}
         {!loading && !isSupabase && <BackupManager cloud={isSupabase} blocked={!ready || !!dataIssue} loading={loading} siteId={selectedSiteId} />}
         {readOnly && currentSite && <div className="site-closed-band" role="status"><span>종료된 현장입니다{currentSite.closed_at ? ` (${shortDate(currentSite.closed_at, '.')} 종료)` : ''} · 읽기 전용</span>

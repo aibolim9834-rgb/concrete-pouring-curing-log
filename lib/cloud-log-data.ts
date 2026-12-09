@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { PouringLog, Site } from './types';
 import { validateLogs, validateSites } from './log-data';
-import { READ_TIMEOUT_MESSAGE, timed } from './request-timeout';
+import { READ_FIRST_TIMEOUT_MS, READ_RETRY_TIMEOUT_MS, READ_TIMEOUT_MESSAGE, retryRead, timed } from './request-timeout';
 import { dbError } from './db-error';
 
 export interface CloudLogTabCache {
@@ -62,18 +62,26 @@ async function readRows(table: 'sites' | 'pouring_logs', column: string, ascendi
   }
 }
 
-export async function loadCloudLogData(options?: { sitesOnly?: boolean }): Promise<{ sites: Site[]; logs: PouringLog[] }> {
+export async function loadCloudLogData(options?: { sitesOnly?: boolean }, shouldCancel?: () => boolean): Promise<{ sites: Site[]; logs: PouringLog[] }> {
   const sitesOnly = Boolean(options?.sitesOnly);
   // Neon 서버 통합 경로가 있으면 1회 요청으로 현장·일지를 불러옵니다(현황·사진 탭은 sitesOnly로 일지 조회 생략).
   const loadCombined = supabase.loadLogData;
   if (typeof loadCombined === 'function') {
-    const { data, error } = await timed(
-      signal => (sitesOnly ? loadCombined(signal, { sitesOnly: true }) : loadCombined(signal)),
-      READ_TIMEOUT_MESSAGE,
+    const data = await retryRead(
+      async attempt => {
+        const timeoutMs = attempt === 0 ? READ_FIRST_TIMEOUT_MS : READ_RETRY_TIMEOUT_MS;
+        const { data: loaded, error } = await timed(
+          signal => (sitesOnly ? loadCombined(signal, { sitesOnly: true }) : loadCombined(signal)),
+          READ_TIMEOUT_MESSAGE,
+          timeoutMs,
+        );
+        if (error || !loaded) {
+          throw dbError('서버 연결을 확인하지 못했습니다. 로컬 자료로 전환하지 않고 입력을 중지했습니다. 연결 상태를 확인한 뒤 새로고침해주세요.', error);
+        }
+        return loaded;
+      },
+      { shouldCancel },
     );
-    if (error || !data) {
-      throw dbError('서버 연결을 확인하지 못했습니다. 로컬 자료로 전환하지 않고 입력을 중지했습니다. 연결 상태를 확인한 뒤 새로고침해주세요.', error);
-    }
     const logs = sitesOnly
       ? []
       : data.logs.map(log => ({ ...log, remicon_company: log.remicon_company ?? '', curing_watering: log.curing_watering ?? '', curing_protection: log.curing_protection ?? '' }));
