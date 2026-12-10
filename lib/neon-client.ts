@@ -392,20 +392,30 @@ export function createNeonStorage(localOnly: boolean) {
             if (cached) result[p] = cached;
             else missing.push(p);
           }
+          const chunks: string[][] = [];
           for (let i = 0; i < missing.length; i += PRESIGN_BATCH_SIZE) {
-            const chunk = missing.slice(i, i + PRESIGN_BATCH_SIZE);
-            const res = await callApi<{ urls?: Record<string, string> }>(
-              '/api/storage/presign-download',
-              { method: 'POST', body: JSON.stringify({ paths: chunk }) },
-              opts?.signal,
+            chunks.push(missing.slice(i, i + PRESIGN_BATCH_SIZE));
+          }
+          // 50건 단위 배치를 최대 4개까지 병렬 발급해 대량 ZIP(200장+) 선행 대기를 줄인다.
+          for (let i = 0; i < chunks.length; i += 4) {
+            const batchResults = await Promise.all(
+              chunks.slice(i, i + 4).map(chunk =>
+                callApi<{ urls?: Record<string, string> }>(
+                  '/api/storage/presign-download',
+                  { method: 'POST', body: JSON.stringify({ paths: chunk }) },
+                  opts?.signal,
+                ),
+              ),
             );
-            if (res.error || !res.data?.urls) {
-              return { data: null, error: res.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 일괄 발급하지 못했습니다.' } };
-            }
-            for (const [p, url] of Object.entries(res.data.urls)) {
-              if (typeof url === 'string' && url) {
-                setCachedPresignUrl(p, url);
-                result[p] = url;
+            for (const res of batchResults) {
+              if (res.error || !res.data?.urls) {
+                return { data: null, error: res.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 일괄 발급하지 못했습니다.' } };
+              }
+              for (const [p, url] of Object.entries(res.data.urls)) {
+                if (typeof url === 'string' && url) {
+                  setCachedPresignUrl(p, url);
+                  result[p] = url;
+                }
               }
             }
           }

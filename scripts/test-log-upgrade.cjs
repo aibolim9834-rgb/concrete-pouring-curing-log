@@ -637,6 +637,55 @@ function uiHarness(file, name, props, extra = {}) {
     assert(multiText.includes('알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg'));
     assert(multiText.includes('철근 배근/2026-11-26/102동 3F/REBAR_01.jpg'));
   });
+  await check('SitePhotos ZIP download fetches up to 6 originals concurrently while preserving deterministic entry order',async()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    let inFlight=0,maxInFlight=0,blobSeq=0;
+    const downloads=[],blobs=new Map();
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts',{},{Blob}),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/site-photos-cloud':{
+        photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+        photoBlob:async(p)=>{
+          inFlight++;if(inFlight>maxInFlight)maxInFlight=inFlight;
+          // Earlier photos finish slower to verify output order still stays deterministic.
+          const delay=(11-Number(p.id.slice(1)))*3;
+          await new Promise(r=>setTimeout(r,delay));
+          inFlight--;
+          return new Blob([`body-${p.name}`],{type:'image/jpeg'});
+        },
+      },
+    },{
+      Blob,setTimeout,
+      URL:{createObjectURL:b=>{const u=`blob:${++blobSeq}`;blobs.set(u,b);return u;},revokeObjectURL(){}},
+      document:{createElement:()=>({href:'',download:'',click(){downloads.push({href:this.href,download:this.download});}})},
+    });
+    const photos=Array.from({length:10},(_,i)=>({id:`p${i+1}`,siteId:site.id,date:'2026-11-25',building:'101동',floor:'5F',name:`IMG_${String(i+1).padStart(2,'0')}.jpg`,createdAt:1700000000000+i*1000}));
+    bucket={states:[photos,true],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-open-btn'))[0].props.onClick();
+    tree=render();
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-run-btn'))[0].props.onClick();
+    for(let i=0;i<30&&!downloads.length;i++)await new Promise(r=>setTimeout(r,20));
+    assert.equal(downloads.length,1);
+    assert.equal(maxInFlight,6);
+    const bytes=new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer());
+    const view=new DataView(bytes.buffer),dec=new TextDecoder(),names=[];
+    let at=0;
+    while(at+30<=bytes.length&&view.getUint32(at,true)===0x04034b50){
+      const size=view.getUint32(at+18,true),nLen=view.getUint16(at+26,true);
+      names.push(dec.decode(bytes.subarray(at+30,at+30+nLen)));
+      at+=30+nLen+size;
+    }
+    same(names,photos.map(p=>`알폼핀 체결/2026-11-25/101동 5F/${p.name}`));
+  });
   await check('photo duplicate helper detects renamed SHA-256 matches, in-batch duplicates, ignores deleted photos, and falls back to name+size locally',async()=>{
     const dup=load('lib/photo-duplicate.ts');
     const existing=[

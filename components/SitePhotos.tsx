@@ -137,6 +137,8 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
   return failed;
 }
 
+const PHOTO_ZIP_CONCURRENCY = 6;
+
 // 5장 이상 선택 또는 일괄 ZIP 내려받기 시 사진함/날짜/동·층 폴더 트리로 무압축 ZIP 1개를 생성한다.
 async function downloadPhotoZip(
   targets: SitePhoto[],
@@ -146,21 +148,34 @@ async function downloadPhotoZip(
   options?: { month?: string },
 ): Promise<{ downloaded: number; failed: string[] }> {
   const ordered = sortPhotosForZip(targets);
-  const loaded: { photo: SitePhoto; data: Uint8Array<ArrayBuffer> }[] = [];
-  const failed: string[] = [];
   if (typeof prefetchPhotoOriginals === 'function') {
     await prefetchPhotoOriginals(ordered);
   }
-  for (let i = 0; i < ordered.length; i++) {
-    onProgress(i, 'fetch');
-    try {
-      const blob = await photoBlob(ordered[i], true);
-      const data = new Uint8Array(await blob.arrayBuffer());
-      loaded.push({ photo: ordered[i], data });
-    } catch {
-      failed.push(ordered[i].name);
-    }
-  }
+  const results: ({ photo: SitePhoto; data: Uint8Array<ArrayBuffer> } | null)[] = new Array(ordered.length).fill(null);
+  const failedNames: (string | null)[] = new Array(ordered.length).fill(null);
+  let nextIndex = 0;
+  let finished = 0;
+  onProgress(0, 'fetch');
+  const workerCount = Math.min(PHOTO_ZIP_CONCURRENCY, ordered.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < ordered.length) {
+        const idx = nextIndex++;
+        const photo = ordered[idx];
+        try {
+          const blob = await photoBlob(photo, true);
+          const data = new Uint8Array(await blob.arrayBuffer());
+          results[idx] = { photo, data };
+        } catch {
+          failedNames[idx] = photo.name;
+        }
+        finished++;
+        onProgress(finished, 'fetch');
+      }
+    }),
+  );
+  const loaded = results.filter((item): item is { photo: SitePhoto; data: Uint8Array<ArrayBuffer> } => item !== null);
+  const failed = failedNames.filter((name): name is string => name !== null);
   if (!loaded.length) return { downloaded: 0, failed };
   onProgress(loaded.length, 'zip');
   const paths = uniqueZipTreePaths(loaded.map(item => toZipTreeInput(item.photo)));
@@ -841,7 +856,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         vaultTitle,
         (count, phase) => {
           if (!alive.current) return;
-          setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${count + 1} / ${targets.length}장 준비 중`);
+          setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${Math.min(count, targets.length)} / ${targets.length}장 준비 중`);
         },
         options,
       );

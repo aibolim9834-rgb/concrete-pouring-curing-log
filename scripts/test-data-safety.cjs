@@ -494,5 +494,24 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const photos=await photoApi.listPhotos(site.id);
   assert.equal(photos.length,0);assert.equal(photoCalls,2);
  });
+ await check('presignDownloads issues 50-item chunks in parallel and merges all URLs',async()=>{
+  let inFlight=0,maxInFlight=0,batches=0;
+  const neonMod=load('lib/neon-client.ts',{},{
+   window:{},URLSearchParams,setTimeout,
+   fetch:async(_url,init)=>{
+    batches++;inFlight++;if(inFlight>maxInFlight)maxInFlight=inFlight;
+    const {paths}=JSON.parse(init.body);
+    await new Promise(r=>setTimeout(r,10));
+    inFlight--;
+    return {ok:true,status:200,json:async()=>({urls:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`]))})};
+   },
+  });
+  const paths=Array.from({length:120},(_,i)=>`${site.id}/p${i}/original-${'a'.repeat(64)}`);
+  const res=await neonMod.createNeonStorage(false).from('site-photos').presignDownloads(paths);
+  assert.equal(res.error,null);
+  assert.equal(batches,3);
+  assert.equal(maxInFlight,3);
+  assert.equal(Object.keys(res.data).length,120);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
