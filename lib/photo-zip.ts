@@ -13,6 +13,27 @@ export interface PhotoZipMeta {
   building: string;
 }
 
+export interface PhotoZipTreeInput {
+  vaultTitle: string;
+  date: string;
+  building: string;
+  floor: string;
+  detail?: string;
+  name: string;
+}
+
+export interface PhotoZipTreeLine {
+  depth: number;
+  type: 'dir' | 'file' | 'more';
+  text: string;
+}
+
+export interface PhotoZipTreePreview {
+  lines: PhotoZipTreeLine[];
+  dirCount: number;
+  totalCount: number;
+}
+
 const UTF8_FLAG = 0x0800;
 const RESERVED_WIN_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const encoder = new TextEncoder();
@@ -63,23 +84,129 @@ export function uniqueZipEntryNames(names: ReadonlyArray<string>): string[] {
   });
 }
 
+function photoZipDateSegment(iso: string): string {
+  const trimmed = iso.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '날짜 미정';
+}
+
+export function photoZipLocationSegment(building: string, floor: string, detail?: string): string {
+  const rawBuilding = building.trim();
+  const rawFloor = floor.trim();
+  const b = /^\d+$/.test(rawBuilding) ? `${rawBuilding}동` : rawBuilding;
+  const f = /^\d+$/.test(rawFloor) ? `${rawFloor}층` : rawFloor;
+  const loc = [b, f].filter(Boolean).join(' ') || '위치 미정';
+  const det = (detail ?? '').trim();
+  return sanitizeZipSegment(det ? `${loc}_${det}` : loc, '위치 미정');
+}
+
+// 사진함 / 날짜(YYYY-MM-DD) / 동·층 / 원본파일명 폴더 트리를 만들고 같은 폴더 안에서만 중복 파일명에 (2), (3)을 붙인다.
+export function uniqueZipTreePaths(items: ReadonlyArray<PhotoZipTreeInput>): string[] {
+  const usedByDir = new Map<string, Set<string>>();
+  return items.map((item, index) => {
+    const vaultDir = sanitizeZipSegment(item.vaultTitle, '현장사진');
+    const dateDir = photoZipDateSegment(item.date);
+    const locDir = photoZipLocationSegment(item.building, item.floor, item.detail);
+    const dir = `${vaultDir}/${dateDir}/${locDir}`;
+    const dirKey = dir.toLowerCase();
+    let used = usedByDir.get(dirKey);
+    if (!used) {
+      used = new Set<string>();
+      usedByDir.set(dirKey, used);
+    }
+    const base = sanitizeZipSegment(item.name.split(/[\\/]/).pop() || '', `photo_${index + 1}.jpg`);
+    const dot = base.lastIndexOf('.');
+    const hasExt = dot > 0 && dot < base.length - 1;
+    const stem = hasExt ? base.slice(0, dot) : base;
+    const ext = hasExt ? base.slice(dot) : '';
+    let candidate = base;
+    let seq = 2;
+    while (used.has(candidate.toLowerCase())) {
+      candidate = `${stem} (${seq})${ext}`;
+      seq++;
+    }
+    used.add(candidate.toLowerCase());
+    return `${dir}/${candidate}`;
+  });
+}
+
+// ZIP 내려받기 팝업에서 실제 폴더 계층과 폴더 수를 미리보기로 보여 주기 위한 트리 라인 목록을 만든다.
+export function buildPhotoZipTreePreview(paths: ReadonlyArray<string>, maxFiles = 12): PhotoZipTreePreview {
+  type TreeNode = Map<string, TreeNode | string>;
+  const root: TreeNode = new Map();
+  const allDirs = new Set<string>();
+  let shownFiles = 0;
+
+  for (const fullPath of paths) {
+    const segments = fullPath.split('/').filter(Boolean);
+    if (!segments.length) continue;
+    let dirAcc = '';
+    for (let i = 0; i < segments.length - 1; i++) {
+      dirAcc = dirAcc ? `${dirAcc}/${segments[i]}` : segments[i];
+      allDirs.add(dirAcc);
+    }
+    if (shownFiles >= maxFiles) continue;
+    let node: TreeNode = root;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const seg = segments[i];
+      let next = node.get(seg);
+      if (!(next instanceof Map)) {
+        next = new Map();
+        node.set(seg, next);
+      }
+      node = next;
+    }
+    const file = segments[segments.length - 1];
+    node.set(`\0file:${shownFiles}:${file}`, file);
+    shownFiles++;
+  }
+
+  const lines: PhotoZipTreeLine[] = [];
+  const walk = (map: TreeNode, depth: number): void => {
+    for (const [key, value] of Array.from(map.entries())) {
+      if (value instanceof Map) {
+        lines.push({ depth, type: 'dir', text: `${key}/` });
+        walk(value, depth + 1);
+      } else {
+        lines.push({ depth, type: 'file', text: value });
+      }
+    }
+  };
+  walk(root, 0);
+
+  if (paths.length > shownFiles) {
+    lines.push({ depth: 0, type: 'more', text: `… 외 ${paths.length - shownFiles}장 포함` });
+  }
+  return { lines, dirCount: allDirs.size, totalCount: paths.length };
+}
+
 function shortZipDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
   return m ? `${m[1].slice(2)}.${m[2]}.${m[3]}` : '';
+}
+
+function shortZipMonth(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym.trim());
+  return m ? `${m[1].slice(2)}.${m[2]}월` : '';
 }
 
 export function buildPhotoZipFilename(
   siteName: string,
   vaultTitle: string,
   photos: ReadonlyArray<PhotoZipMeta>,
+  options?: { month?: string },
 ): string {
   const site = sanitizeZipSegment(siteName, '현장');
   const vault = sanitizeZipSegment(vaultTitle, '현장사진');
   const dates = Array.from(new Set(photos.map(p => shortZipDate(p.date)).filter(Boolean)));
   const buildings = Array.from(new Set(photos.map(p => sanitizeZipSegment(p.building, '')).filter(Boolean)));
   const parts = [site];
-  if (dates.length === 1) parts.push(dates[0]);
-  if (dates.length === 1 && buildings.length === 1) parts.push(buildings[0]);
+  if (dates.length === 1) {
+    parts.push(dates[0]);
+    if (buildings.length === 1) parts.push(buildings[0]);
+  } else if (options?.month) {
+    const monthLabel = shortZipMonth(options.month);
+    if (monthLabel) parts.push(monthLabel);
+  }
   parts.push(vault, `${photos.length}장`);
   return `${parts.join('_')}.zip`;
 }

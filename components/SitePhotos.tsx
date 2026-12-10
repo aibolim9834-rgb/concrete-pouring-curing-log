@@ -42,10 +42,12 @@ import { extractClipboardImages } from '@/lib/clipboard-images';
 import { findDuplicatePhotos, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import {
   buildPhotoZipFilename,
+  buildPhotoZipTreePreview,
   buildStoredZipBlob,
   PhotoZipEntry,
+  PhotoZipTreeInput,
   shouldZipPhotos,
-  uniqueZipEntryNames,
+  uniqueZipTreePaths,
 } from '@/lib/photo-zip';
 import { askConfirm } from './ConfirmDialog';
 import { PhotoDuplicateModal } from './PhotoDuplicateModal';
@@ -80,9 +82,37 @@ function photoLocation(photo: SitePhoto): string {
 }
 
 const photoBuildingCollator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+const vaultOrderMap = new Map<PhotoCategory, number>(PHOTO_VAULTS.map((v, idx) => [v.id, idx]));
 
 function photoGroupKey(photo: Pick<SitePhoto, 'date' | 'building'>): string {
   return `${photo.date}\0${photo.building.trim()}`;
+}
+
+function sortPhotosForZip(list: ReadonlyArray<SitePhoto>): SitePhoto[] {
+  return [...list].sort((a, b) => {
+    const va = vaultOrderMap.get(photoCategoryOf(a)) ?? 99;
+    const vb = vaultOrderMap.get(photoCategoryOf(b)) ?? 99;
+    return (
+      va - vb
+      || b.date.localeCompare(a.date)
+      || photoBuildingCollator.compare(a.building, b.building)
+      || photoBuildingCollator.compare(a.floor, b.floor)
+      || photoBuildingCollator.compare(a.detail || '', b.detail || '')
+      || a.createdAt - b.createdAt
+      || a.id.localeCompare(b.id)
+    );
+  });
+}
+
+function toZipTreeInput(photo: SitePhoto): PhotoZipTreeInput {
+  return {
+    vaultTitle: photoVaultOf(photoCategoryOf(photo)).title,
+    date: photo.date,
+    building: photo.building,
+    floor: photo.floor,
+    detail: photo.detail,
+    name: photo.name,
+  };
 }
 
 // 사진을 원본 파일명 그대로 순차 다운로드하고, 실패한 파일명 목록을 반환합니다.
@@ -107,33 +137,35 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
   return failed;
 }
 
-// 5장 이상 선택 시 원본 파일명 그대로 무압축 ZIP 1개로 묶어 내려받고, 성공 수와 실패 목록을 반환합니다.
+// 5장 이상 선택 또는 일괄 ZIP 내려받기 시 사진함/날짜/동·층 폴더 트리로 무압축 ZIP 1개를 생성한다.
 async function downloadPhotoZip(
   targets: SitePhoto[],
   siteName: string,
   vaultTitle: string,
   onProgress: (count: number, phase: 'fetch' | 'zip') => void,
+  options?: { month?: string },
 ): Promise<{ downloaded: number; failed: string[] }> {
+  const ordered = sortPhotosForZip(targets);
   const loaded: { photo: SitePhoto; data: Uint8Array<ArrayBuffer> }[] = [];
   const failed: string[] = [];
   if (typeof prefetchPhotoOriginals === 'function') {
-    await prefetchPhotoOriginals(targets);
+    await prefetchPhotoOriginals(ordered);
   }
-  for (let i = 0; i < targets.length; i++) {
+  for (let i = 0; i < ordered.length; i++) {
     onProgress(i, 'fetch');
     try {
-      const blob = await photoBlob(targets[i], true);
+      const blob = await photoBlob(ordered[i], true);
       const data = new Uint8Array(await blob.arrayBuffer());
-      loaded.push({ photo: targets[i], data });
+      loaded.push({ photo: ordered[i], data });
     } catch {
-      failed.push(targets[i].name);
+      failed.push(ordered[i].name);
     }
   }
   if (!loaded.length) return { downloaded: 0, failed };
   onProgress(loaded.length, 'zip');
-  const names = uniqueZipEntryNames(loaded.map(item => item.photo.name));
+  const paths = uniqueZipTreePaths(loaded.map(item => toZipTreeInput(item.photo)));
   const entries: PhotoZipEntry[] = loaded.map((item, idx) => ({
-    name: names[idx],
+    name: paths[idx],
     data: item.data,
     modifiedAt: item.photo.createdAt,
   }));
@@ -141,7 +173,7 @@ async function downloadPhotoZip(
   const url = URL.createObjectURL(zipBlob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = buildPhotoZipFilename(siteName, vaultTitle, loaded.map(item => item.photo));
+  a.download = buildPhotoZipFilename(siteName, vaultTitle, loaded.map(item => item.photo), options);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   return { downloaded: loaded.length, failed };
@@ -344,6 +376,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     detailValue: string;
     vault: PhotoCategory;
   } | null>(null);
+  // 기존 테스트의 state 인덱스 호환을 위해 ZIP 내려받기 모달 상태는 맨 뒤에 둔다.
+  const [zipScope, setZipScope] = useState<'filtered' | 'vault' | 'all' | null>(null);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -351,6 +385,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const input = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const zipDialog = useRef<HTMLDialogElement>(null);
+  const zipOutsideDown = useRef(false);
   const outsideDown = useRef(false);
   const fieldRefs = {
     date: useRef<HTMLInputElement>(null),
@@ -423,6 +459,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     if (viewId && !dialog.current?.open) dialog.current?.showModal();
   }, [viewId]);
 
+  useEffect(() => {
+    if (zipScope && !zipDialog.current?.open) zipDialog.current?.showModal();
+    if (!zipScope && zipDialog.current?.open) zipDialog.current.close();
+  }, [zipScope]);
+
   const activePhotoCount = photos.reduce((n, p) => n + (p.deletedAt ? 0 : 1), 0);
   const deletedPhotoCount = photos.length - activePhotoCount;
 
@@ -479,6 +520,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   // 타설 사진(logId 있음)은 타설일지 전용이므로 제외하고, 현재 사진함 구분만 표시합니다.
   const activeVault = photoVaultOf(vault);
   const own = photos.filter(p => !p.logId);
+  const ownLive = own.filter(p => !p.deletedAt);
   const vaultOwn = own.filter(p => photoCategoryOf(p) === vault);
   const live = vaultOwn.filter(p => !p.deletedAt);
   const filtered = live.filter(p => (!month || p.date.startsWith(month)) && (!filter || p.building === filter));
@@ -489,6 +531,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
     return acc;
   }, {} as Record<string, number>);
+  const activeVaultCount = Object.values(vaultCounts).filter(c => c > 0).length;
   const dayCount = new Set(filtered.map(p => p.date)).size;
   const groups = Array.from(
     filtered
@@ -783,46 +826,88 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
   }
 
-  async function downloadSelected(): Promise<void> {
-    const targets = selectedPhotos;
+  async function runZipDownload(
+    targets: SitePhoto[],
+    vaultTitle: string,
+    options?: { month?: string },
+  ): Promise<void> {
     if (!targets.length || lock.current) return;
     lock.current = true;
     setDownloading(true);
     try {
-      if (shouldZipPhotos(targets.length)) {
-        const { downloaded, failed } = await downloadPhotoZip(
-          targets,
-          site.name,
-          activeVault.title,
-          (count, phase) => {
-            if (!alive.current) return;
-            setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${count + 1} / ${targets.length}장 준비 중`);
-          },
+      const { downloaded, failed } = await downloadPhotoZip(
+        targets,
+        site.name,
+        vaultTitle,
+        (count, phase) => {
+          if (!alive.current) return;
+          setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${count + 1} / ${targets.length}장 준비 중`);
+        },
+        options,
+      );
+      if (alive.current) {
+        setMessage(
+          !downloaded
+            ? `사진을 내려받지 못했습니다: ${failed.join(', ')}`
+            : failed.length
+              ? `${downloaded}장을 ZIP으로 받음 · 받지 못한 사진: ${failed.join(', ')}`
+              : `${downloaded}장을 ZIP 파일로 내려받았습니다.`,
         );
-        if (alive.current) {
-          setMessage(
-            !downloaded
-              ? `사진을 내려받지 못했습니다: ${failed.join(', ')}`
-              : failed.length
-                ? `${downloaded}장을 ZIP으로 받음 · 받지 못한 사진: ${failed.join(', ')}`
-                : `${downloaded}장을 ZIP 파일로 내려받았습니다.`,
-          );
-        }
-      } else {
-        const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`));
-        if (alive.current) {
-          setMessage(
-            failed.length
-              ? `${targets.length - failed.length}장 받음 · 받지 못한 사진: ${failed.join(', ')}`
-              : `${targets.length}장을 내려받았습니다.`,
-          );
-        }
       }
     } finally {
       lock.current = false;
       if (alive.current) setDownloading(false);
     }
   }
+
+  function openZipDialog(): void {
+    if (!ownLive.length) return;
+    if ((month || filter) && filtered.length > 0) setZipScope('filtered');
+    else if (live.length > 0) setZipScope('vault');
+    else setZipScope('all');
+  }
+
+  async function downloadSelected(): Promise<void> {
+    const targets = selectedPhotos;
+    if (!targets.length || lock.current) return;
+    if (shouldZipPhotos(targets.length)) {
+      await runZipDownload(targets, activeVault.title);
+      return;
+    }
+    lock.current = true;
+    setDownloading(true);
+    try {
+      const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`));
+      if (alive.current) {
+        setMessage(
+          failed.length
+            ? `${targets.length - failed.length}장 받음 · 받지 못한 사진: ${failed.join(', ')}`
+            : `${targets.length}장을 내려받았습니다.`,
+        );
+      }
+    } finally {
+      lock.current = false;
+      if (alive.current) setDownloading(false);
+    }
+  }
+
+  const zipScopeTargets = zipScope === 'filtered' ? filtered : zipScope === 'vault' ? live : zipScope === 'all' ? ownLive : [];
+  const zipOrderedTargets = zipScope ? sortPhotosForZip(zipScopeTargets) : [];
+  const zipVaultTitle = zipScope === 'all' && activeVaultCount > 1 ? '전 사진함' : activeVault.title;
+  const zipMonthOption = zipScope === 'filtered' && month ? { month } : undefined;
+  const zipFilename = zipOrderedTargets.length
+    ? buildPhotoZipFilename(site.name, zipVaultTitle, zipOrderedTargets, zipMonthOption)
+    : '';
+  const zipPreview = zipScope
+    ? buildPhotoZipTreePreview(uniqueZipTreePaths(zipOrderedTargets.map(toZipTreeInput)), 12)
+    : null;
+  const zipSubLabel = zipScope === 'filtered'
+    ? [month ? `${month.slice(2, 4)}년 ${Number(month.slice(5))}월` : '', filter].filter(Boolean).join(' · ')
+    : zipScope === 'vault'
+      ? activeVault.title
+      : zipScope === 'all'
+        ? `${activeVaultCount}개 사진함`
+        : '';
 
   const storageInfo = usage ? storageUsageLabel(usage.bytes) : null;
 
@@ -1105,7 +1190,22 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 ))}
               </select>
             </label>
-            <span className="ui-note">{dayCount}일 · {filtered.length}장</span>
+            <div className="photo-filters-tail">
+              <span className="ui-note">{dayCount}일 · {filtered.length}장</span>
+              <button
+                type="button"
+                className="ui-button photo-zip-open-btn"
+                disabled={photoBusy || loading || !ownLive.length}
+                onClick={openZipDialog}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>{downloading ? 'ZIP 준비 중…' : 'ZIP 내려받기'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1351,6 +1451,127 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
               </div>
             </div>
           </>
+        )}
+      </dialog>
+
+      <dialog
+        ref={zipDialog}
+        className="photo-zip-dialog"
+        aria-labelledby="photo-zip-title"
+        onClose={() => setZipScope(null)}
+        onPointerDown={e => { zipOutsideDown.current = e.target === zipDialog.current && outside(e); }}
+        onClick={e => {
+          if (zipOutsideDown.current && e.target === zipDialog.current && outside(e)) {
+            zipDialog.current?.close();
+          }
+          zipOutsideDown.current = false;
+        }}
+      >
+        {zipScope && zipPreview && (
+          <div className="photo-zip-shell">
+            <div className="photo-zip-head">
+              <div>
+                <h2 id="photo-zip-title">사진 ZIP 내려받기</h2>
+                <p>{site.name}{zipSubLabel ? ` · ${zipSubLabel}` : ''}</p>
+              </div>
+              <button
+                type="button"
+                className="ui-button photo-zip-close"
+                aria-label="닫기"
+                onClick={() => zipDialog.current?.close()}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="photo-zip-body">
+              <div>
+                <span className="photo-zip-label">대상 범위</span>
+                <div className="photo-zip-scopes" role="radiogroup" aria-label="ZIP 내려받기 범위">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={zipScope === 'filtered'}
+                    className={`photo-zip-scope-btn${zipScope === 'filtered' ? ' is-active' : ''}`}
+                    disabled={!filtered.length}
+                    onClick={() => setZipScope('filtered')}
+                  >
+                    <strong>현재 조회</strong>
+                    <span>{filtered.length}장</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={zipScope === 'vault'}
+                    className={`photo-zip-scope-btn${zipScope === 'vault' ? ' is-active' : ''}`}
+                    disabled={!live.length}
+                    onClick={() => setZipScope('vault')}
+                  >
+                    <strong>현재 사진함 전체</strong>
+                    <span>{live.length}장</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={zipScope === 'all'}
+                    className={`photo-zip-scope-btn${zipScope === 'all' ? ' is-active' : ''}`}
+                    disabled={!ownLive.length}
+                    onClick={() => setZipScope('all')}
+                  >
+                    <strong>이 현장 전 사진함</strong>
+                    <span>{activeVaultCount}개 · {ownLive.length}장</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="photo-zip-tree-box">
+                <div className="photo-zip-tree-bar">
+                  <span className="photo-zip-filename" title={zipFilename}>{zipFilename}</span>
+                  <span className="photo-zip-treemeta">폴더 {zipPreview.dirCount}개 · 총 {zipPreview.totalCount}장</span>
+                </div>
+                <ul className="photo-zip-tree-list" aria-label="ZIP 폴더 구조 미리보기">
+                  {zipPreview.lines.map((line, index) => (
+                    <li
+                      key={`${line.type}-${line.depth}-${index}`}
+                      className={`photo-zip-tree-row is-${line.type}`}
+                      style={{ paddingInlineStart: `${line.depth * 16}px` }}
+                    >
+                      {line.type === 'dir' && <span className="photo-zip-ico-dir" aria-hidden="true">▸</span>}
+                      {line.type === 'file' && <span className="photo-zip-ico-file" aria-hidden="true">·</span>}
+                      <span>{line.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="photo-zip-foot">
+              <span className="photo-zip-stat">총 <strong>{zipOrderedTargets.length}장</strong> · 무압축 원본 ZIP</span>
+              <div className="photo-zip-actions">
+                <button
+                  type="button"
+                  className="ui-button photo-zip-cancel-btn"
+                  onClick={() => zipDialog.current?.close()}
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="ui-button ui-primary photo-zip-run-btn"
+                  disabled={!zipOrderedTargets.length || photoBusy}
+                  onClick={() => {
+                    const nextTargets = zipOrderedTargets;
+                    const nextTitle = zipVaultTitle;
+                    const nextMonth = zipMonthOption;
+                    setZipScope(null);
+                    void runZipDownload(nextTargets, nextTitle, nextMonth);
+                  }}
+                >
+                  {zipOrderedTargets.length}장 ZIP 내려받기
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </dialog>
 

@@ -186,7 +186,7 @@
    Table internals, in-cell editors, swatches and the picker icon inside date fields keep their compact sizes. */
 @media screen and (pointer:coarse) {
   .concrete-app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea) { font-size:16px!important; }
-  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close) { min-block-size:44px; }
+  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close) { min-block-size:44px; }
   .concrete-app summary { padding-block:13px; }
 }
 

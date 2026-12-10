@@ -514,6 +514,39 @@ function uiHarness(file, name, props, extra = {}) {
     const cdOffset=view.getUint32(eocdOffset+16,true);
     assert.equal(view.getUint32(cdOffset,true),0x02014b50);
     assert.equal(view.getUint16(cdOffset+8,true),0x0800);
+    // Folder tree paths: 사진함/YYYY-MM-DD/동·층(_세부구분)/원본파일명 + 폴더별 중복 번호 + 월 파일명 + 미리보기
+    assert.deepEqual(
+      photoZip.uniqueZipTreePaths([
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'5F',name:'IMG_001.jpg'},
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'5F',name:'img_001.JPG'},
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'6F',name:'IMG_001.jpg'},
+        {vaultTitle:'보양 · 양생',date:'2026-12-08',building:'101',floor:'5',detail:'열풍기',name:'a:b.jpg'},
+        {vaultTitle:'',date:'bad',building:'',floor:'',name:''},
+      ]),
+      [
+        '알폼핀 체결/2026-12-08/101동 5F/IMG_001.jpg',
+        '알폼핀 체결/2026-12-08/101동 5F/img_001 (2).JPG',
+        '알폼핀 체결/2026-12-08/101동 6F/IMG_001.jpg',
+        '보양 · 양생/2026-12-08/101동 5층_열풍기/a_b.jpg',
+        '현장사진/날짜 미정/위치 미정/photo_5.jpg',
+      ],
+    );
+    assert.equal(
+      photoZip.buildPhotoZipFilename('대구 범어 자이 S&D','알폼핀 체결',[
+        {date:'2026-12-08',building:'101동'},
+        {date:'2026-12-05',building:'102동'},
+      ],{month:'2026-12'}),
+      '대구 범어 자이 S&D_26.12월_알폼핀 체결_2장.zip',
+    );
+    const preview=photoZip.buildPhotoZipTreePreview([
+      '알폼핀 체결/2026-12-08/101동 5F/IMG_01.jpg',
+      '알폼핀 체결/2026-12-08/101동 5F/IMG_02.jpg',
+      '알폼핀 체결/2026-12-05/102동 3F/IMG_03.jpg',
+    ],2);
+    assert.equal(preview.dirCount,5);
+    assert.equal(preview.totalCount,3);
+    assert.equal(preview.lines[preview.lines.length-1].type,'more');
+    assert.equal(preview.lines[preview.lines.length-1].text,'… 외 1장 포함');
   });
   await check('SitePhotos downloads individual files for 1-4 selected photos and one ZIP file for 5+ selected photos',async()=>{
     let bucket={states:[],refs:[]},cursor=0,refCursor=0;
@@ -574,6 +607,35 @@ function uiHarness(file, name, props, extra = {}) {
     const zipView=new DataView(zipBytes.buffer);
     assert.equal(zipView.getUint32(0,true),0x04034b50);
     assert.equal(zipView.getUint16(zipBytes.byteLength-12,true),5);
+    const firstNameLen=zipView.getUint16(26,true);
+    assert.equal(new TextDecoder().decode(zipBytes.subarray(30,30+firstNameLen)),'알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg');
+    // Top-bar ZIP button opens scope modal and exports multi-vault folder tree ZIP (even in readOnly/blocked mode).
+    downloads.length=0;
+    const multiVaultPhotos=[
+      ...photos.slice(0,2),
+      {id:'r1',siteId:site.id,category:'rebar',date:'2026-11-26',building:'102동',floor:'3F',name:'REBAR_01.jpg',createdAt:1700000010000},
+    ];
+    bucket={states:[multiVaultPhotos,true],refs:[]};
+    const renderBlocked=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,blocked:true,onWorkPending(){}});};
+    tree=renderBlocked();
+    const topZipBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-open-btn'))[0];
+    assert(topZipBtn);assert.equal(topZipBtn.props.disabled,false);
+    topZipBtn.props.onClick();
+    tree=renderBlocked();
+    const allScopeBtn=all(tree,n=>n.type==='button'&&n.props?.role==='radio')[2];
+    assert(allScopeBtn);
+    allScopeBtn.props.onClick();
+    tree=renderBlocked();
+    const runBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-run-btn'))[0];
+    assert(runBtn);
+    runBtn.props.onClick();
+    await flush();
+    assert.equal(downloads.length,1);
+    assert.equal(downloads[0].download,'검증 현장_전 사진함_3장.zip');
+    const multiBytes=new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer());
+    const multiText=new TextDecoder().decode(multiBytes);
+    assert(multiText.includes('알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg'));
+    assert(multiText.includes('철근 배근/2026-11-26/102동 3F/REBAR_01.jpg'));
   });
   await check('photo duplicate helper detects renamed SHA-256 matches, in-batch duplicates, ignores deleted photos, and falls back to name+size locally',async()=>{
     const dup=load('lib/photo-duplicate.ts');
