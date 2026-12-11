@@ -2236,6 +2236,98 @@ function uiHarness(file, name, props, extra = {}) {
     }).render());
     assert(!hourlyNoWind.includes('wh-wind-wrap'));
   });
+  await check('SitePhotos supports viewer arrow/swipe/zoom, photo load retry, and filter reset',async()=>{
+    const jsx=(type,props)=>({type,props});
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const p1={id:'p1',siteId:site.id,date:'2026-12-10',building:'101동',floor:'5F',name:'a.jpg',createdAt:100,category:'alform'};
+    const p2={id:'p2',siteId:site.id,date:'2026-12-10',building:'101동',floor:'5F',name:'b.jpg',createdAt:200,category:'alform'};
+    let blobCalls=0;
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(value){return bucket.refs[refCursor++] ||= {current:value};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        listPhotos:async()=>[p1,p2],
+        photoBlob:async()=>{blobCalls++;if(blobCalls===1)throw new Error('temporary fail');return {size:10};},
+        photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+      },
+    },{URL:{createObjectURL:()=>'blob:ok',revokeObjectURL(){}},window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}}});
+
+    // 1) Filter reset + Viewer arrow keys, horizontal swipe, and click-to-zoom
+    const renderSite=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=renderSite();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    tree=renderSite();
+    assert.equal(all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화').length,0);
+    const selects=all(tree,n=>n.type==='select');
+    selects[0].props.onChange({target:{value:'2026-12'}});
+    selects[1].props.onChange({target:{value:'101동'}});
+    tree=renderSite();
+    const resetBtn=all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화')[0];
+    assert(resetBtn,'필터 초기화 버튼 표시');
+    resetBtn.props.onClick();
+    tree=renderSite();
+    assert.equal(all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화').length,0);
+
+    // Expand group and open photo 1 in lightbox
+    const openGroupBtn=all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0];
+    openGroupBtn.props.onClick();
+    tree=renderSite();
+    const firstThumb=all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='p1')[0];
+    firstThumb.props.onOpen();
+    tree=renderSite();
+    const viewer=()=>all(tree,n=>n.type==='dialog'&&n.props?.className==='photo-viewer')[0];
+    assert(JSON.stringify(viewer()).includes('a.jpg'));
+    // Zoom toggle via lightbox PhotoImage click
+    const wellImg=()=>all(viewer(),n=>n.type===api.PhotoImage&&n.props?.original)[0];
+    wellImg().props.onToggleZoom();
+    tree=renderSite();
+    assert(all(viewer(),n=>String(n.props?.className||'').includes('photo-well is-zoom')).length===1);
+    // ArrowRight moves to p2 and resets zoom
+    let prevented=false;
+    viewer().props.onKeyDown({key:'ArrowRight',target:{tagName:'DIALOG'},preventDefault(){prevented=true;}});
+    tree=renderSite();
+    assert.equal(prevented,true);
+    assert(JSON.stringify(viewer()).includes('b.jpg'));
+    assert(all(viewer(),n=>String(n.props?.className||'').includes('photo-well is-zoom')).length===0);
+    // Swipe right moves back to p1; vertical drag does not move
+    const well=()=>all(viewer(),n=>String(n.props?.className||'').startsWith('photo-well'))[0];
+    well().props.onTouchStart({touches:[{clientX:100,clientY:200}]});
+    well().props.onTouchEnd({changedTouches:[{clientX:160,clientY:290}]});
+    tree=renderSite();
+    assert(JSON.stringify(viewer()).includes('b.jpg'));
+    well().props.onTouchStart({touches:[{clientX:100,clientY:200}]});
+    well().props.onTouchEnd({changedTouches:[{clientX:210,clientY:205}]});
+    tree=renderSite();
+    assert(JSON.stringify(viewer()).includes('a.jpg'));
+
+    // 2) PhotoImage individual retry recovers after initial load failure
+    bucket={states:[],refs:[],effects:[]};
+    const renderImg=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.PhotoImage({photo:p1,onOpen(){}});};
+    let imgTree=renderImg();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    imgTree=renderImg();
+    const retryBtn=all(imgTree,n=>n.type==='button'&&n.props?.children==='다시 불러오기')[0];
+    assert(retryBtn,'실패 사진 다시 불러오기 버튼 표시');
+    retryBtn.props.onClick();
+    imgTree=renderImg();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    imgTree=renderImg();
+    assert.equal(blobCalls,2);
+    assert(all(imgTree,n=>n.type==='img'&&n.props?.src==='blob:ok').length===1);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

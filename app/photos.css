@@ -28,6 +28,11 @@
 .photo-date-row>span{overflow-wrap:anywhere}.photo-date-row>span:nth-child(3){text-align:right;white-space:nowrap}.photo-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;gap:16px;padding:16px 0}
 .photo-card{border:1px solid var(--b-line);border-radius:8px;overflow:hidden;min-width:0}
 .concrete-app .photo-thumb{display:flex;align-items:center;justify-content:center;padding:0;width:100%;height:185px;background:var(--b-head);border:0;border-radius:0}
+.concrete-app .photo-thumb.is-failed{flex-direction:column;gap:8px;padding:12px;text-align:center;font-size:12.5px;color:var(--b-muted)}
+.photo-load-failed{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;color:#E4E4E7;font-size:13px}
+.concrete-app .photo-retry-btn{min-block-size:30px;padding:4px 10px;font-size:12px}
+.photo-well img.is-zoom-in{cursor:zoom-in}
+.photo-well img.is-zoom-out{cursor:zoom-out}
 .photo-thumb img{width:100%;height:100%;object-fit:cover}.photo-info{padding:14px}.photo-info p{overflow-wrap:anywhere;font-size:12px;margin:8px 0;color:var(--b-muted)}.photo-info p.photo-filename{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .photo-info>div{display:flex;justify-content:space-between;gap:8px}.site-photos .photo-delete{color:var(--b-danger)}
 /* A day shows all its photos at once (2026-11-09); the extra bottom space keeps the next date row apart. */
@@ -100,6 +105,7 @@
 
 /* 현장사진 목록 상단 ZIP 내려받기 버튼 및 폴더 트리 미리보기 팝업 */
 .photo-filters-tail{display:inline-flex;align-items:center;gap:10px}
+.photo-filter-reset{white-space:nowrap}
 .photo-zip-open-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border-color:#FDBA74;background:#FFF7ED;color:#C2410C;font-weight:700}
 .photo-zip-open-btn:hover:not(:disabled){background:#FFEDD5;border-color:var(--b-accent,#EA580C);color:#9A3412}
 .photo-zip-open-btn:disabled{opacity:.48;cursor:not-allowed}
@@ -141,6 +147,7 @@
 
 @media(max-width:760px){
   .photo-filters-tail{grid-column:1 / -1;display:flex;justify-content:space-between;inline-size:100%}
+  .photo-filter-reset{grid-column:1 / -1;justify-self:start}
   .photo-zip-shell{inline-size:calc(100vw - 16px);max-block-size:calc(100dvh - 20px)}
   .photo-zip-head{padding:12px 14px 10px}
   .photo-zip-body{padding:12px 14px;gap:10px}

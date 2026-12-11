@@ -194,9 +194,18 @@ async function downloadPhotoZip(
   return { downloaded: loaded.length, failed };
 }
 
-function PhotoImage({ photo, original = false }: { photo: SitePhoto; original?: boolean }) {
+interface PhotoImageProps {
+  photo: SitePhoto;
+  original?: boolean;
+  onOpen?: () => void;
+  zoom?: boolean;
+  onToggleZoom?: () => void;
+}
+
+export function PhotoImage({ photo, original = false, onOpen, zoom = false, onToggleZoom }: PhotoImageProps) {
   const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const photoRef = useRef(photo);
   photoRef.current = photo;
 
@@ -219,9 +228,35 @@ function PhotoImage({ photo, original = false }: { photo: SitePhoto; original?: 
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [photo.id, photo.siteId, original]);
+  }, [photo.id, photo.siteId, original, attempt]);
 
-  if (failed) return <span role="alert">사진을 불러오지 못했습니다.</span>;
+  if (failed) {
+    return (
+      <div className={onOpen ? 'photo-thumb is-failed' : 'photo-load-failed'} role="alert">
+        <span>사진을 불러오지 못했습니다.</span>
+        <button
+          type="button"
+          className="ui-button photo-retry-btn"
+          onClick={() => setAttempt(n => n + 1)}
+        >
+          다시 불러오기
+        </button>
+      </div>
+    );
+  }
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        className="photo-thumb"
+        aria-label={`${photo.name} 크게 보기`}
+        title="눌러서 크게 보기"
+        onClick={onOpen}
+      >
+        {url ? <img src={url} alt={photo.name} loading="lazy" decoding="async" /> : <span>불러오는 중…</span>}
+      </button>
+    );
+  }
   if (url) {
     return (
       <img
@@ -229,6 +264,9 @@ function PhotoImage({ photo, original = false }: { photo: SitePhoto; original?: 
         alt={photo.name}
         loading={original ? 'eager' : 'lazy'}
         decoding="async"
+        className={onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined}
+        title={onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined}
+        onClick={onToggleZoom}
       />
     );
   }
@@ -410,6 +448,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   };
   const pasteAttachRef = useRef<(files: File[]) => void>(() => {});
   const pasteBlockedRef = useRef(false);
+  const viewerTouchStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -829,6 +868,53 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setDay('');
   }
 
+  const hasPhotoFilters = Boolean(month || filter);
+  function resetPhotoFilters(): void {
+    changeMonth('');
+    setFilter('');
+  }
+
+  function stepViewer(delta: -1 | 1): void {
+    const target = dayPhotos[viewIndex + delta];
+    if (!target) return;
+    setZoom(false);
+    setViewId(target.id);
+  }
+
+  function handleViewerKeyDown(e: React.KeyboardEvent<HTMLDialogElement>): void {
+    if (!view) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'ArrowLeft' && viewIndex > 0) {
+      e.preventDefault();
+      stepViewer(-1);
+    } else if (e.key === 'ArrowRight' && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) {
+      e.preventDefault();
+      stepViewer(1);
+    }
+  }
+
+  function handleViewerTouchStart(e: React.TouchEvent<HTMLDivElement>): void {
+    if (zoom || e.touches.length !== 1) {
+      viewerTouchStart.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    viewerTouchStart.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleViewerTouchEnd(e: React.TouchEvent<HTMLDivElement>): void {
+    const start = viewerTouchStart.current;
+    viewerTouchStart.current = null;
+    if (!start || zoom || !e.changedTouches.length) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    if (dx < 0 && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) stepViewer(1);
+    else if (dx > 0 && viewIndex > 0) stepViewer(-1);
+  }
+
   function outside(e: React.PointerEvent<HTMLDialogElement> | React.MouseEvent<HTMLDialogElement>): boolean {
     const r = e.currentTarget.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
@@ -1205,6 +1291,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 ))}
               </select>
             </label>
+            {hasPhotoFilters && (
+              <button
+                type="button"
+                className="ui-button photo-filter-reset"
+                onClick={resetPhotoFilters}
+              >
+                필터 초기화
+              </button>
+            )}
             <div className="photo-filters-tail">
               <span className="ui-note">{dayCount}일 · {filtered.length}장</span>
               <button
@@ -1352,17 +1447,13 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                           />
                           선택
                         </label>
-                        <button
-                          className="photo-thumb"
-                          aria-label={`${p.name} 크게 보기`}
-                          title="눌러서 크게 보기"
-                          onClick={() => {
+                        <PhotoImage
+                          photo={p}
+                          onOpen={() => {
                             setZoom(false);
                             setViewId(p.id);
                           }}
-                        >
-                          <PhotoImage photo={p} />
-                        </button>
+                        />
                         <div className="photo-info">
                           <strong>{photoLocation(p)}</strong>
                           {p.detail && (
@@ -1409,6 +1500,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         className="photo-viewer"
         aria-labelledby="photo-viewer-title"
         ref={dialog}
+        onKeyDown={handleViewerKeyDown}
         onClose={() => {
           setViewId('');
           setZoom(false);
@@ -1439,8 +1531,18 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
               </div>
               <button className="ui-button" autoFocus onClick={() => dialog.current?.close()}>닫기</button>
             </div>
-            <div className={`photo-well ${zoom ? 'is-zoom' : ''}`}>
-              <PhotoImage key={view.id} photo={view} original />
+            <div
+              className={`photo-well ${zoom ? 'is-zoom' : ''}`}
+              onTouchStart={handleViewerTouchStart}
+              onTouchEnd={handleViewerTouchEnd}
+            >
+              <PhotoImage
+                key={view.id}
+                photo={view}
+                original
+                zoom={zoom}
+                onToggleZoom={() => setZoom(v => !v)}
+              />
             </div>
             <div className="photo-viewer-footer">
               <span>{viewIndex + 1} / {dayPhotos.length}</span>
@@ -1448,14 +1550,14 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 <button
                   className="ui-button"
                   disabled={viewIndex === 0}
-                  onClick={() => setViewId(dayPhotos[viewIndex - 1].id)}
+                  onClick={() => stepViewer(-1)}
                 >
                   이전
                 </button>
                 <button
                   className="ui-button"
                   disabled={viewIndex === dayPhotos.length - 1}
-                  onClick={() => setViewId(dayPhotos[viewIndex + 1].id)}
+                  onClick={() => stepViewer(1)}
                 >
                   다음
                 </button>
