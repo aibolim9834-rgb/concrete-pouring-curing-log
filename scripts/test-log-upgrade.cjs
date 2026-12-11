@@ -72,7 +72,7 @@ function uiHarness(file, name, props, extra = {}) {
   const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){effects.push(fn);},useCallback(fn){return fn;},useMemo(fn){return fn();},useRef(value){return refs[refCursor++] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const events=new Map();
-  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'./WeatherHourlyPanel':{WeatherHourlyPanel:'WeatherHourlyPanel'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/kakao-area':{fetchAddressArea:async()=>null},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
+  const exports=load(file,{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./Modal':{Modal:'Modal'},'./ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),'./WateringSelect':{WateringSelect:'WateringSelect'},'./MobileLogSheet':{MobileLogSheet:'MobileLogSheet'},'./ShortDateInput':{ShortDateInput:'ShortDateInput'},'./DailyReportDialog':{DailyReportDialog:'DailyReportDialog'},'./VolumeSummaryDialog':{VolumeSummaryDialog:'VolumeSummaryDialog'},'./ExportMenu':{ExportMenu:'ExportMenu'},'./SiteAddressFields':{SiteAddressFields:'SiteAddressFields'},'./WeatherCuringHelper':{LogWeatherHelperBar:'LogWeatherHelperBar',MobileCuringNotice:'MobileCuringNotice'},'./WeatherHourlyPanel':{WeatherHourlyPanel:'WeatherHourlyPanel'},'@/lib/curing-guide':load('lib/curing-guide.ts'),'@/lib/kma-asos':load('lib/kma-asos.ts'),'@/lib/kma-weather':load('lib/kma-weather.ts'),'@/lib/use-site-weather':load('lib/use-site-weather.ts',{react},{setTimeout,clearTimeout}),'@/lib/smooth-wheel':{smoothWheel(){}},'@/lib/event-log':eventLogStub,'@/lib/kma-area':load('lib/kma-area.ts'),'@/lib/kakao-area':{fetchAddressArea:async()=>null},'@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,listPhotos:async()=>[]},'@/lib/progress-structure':load('lib/progress-structure.ts'),'@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/site-archive':load('lib/site-archive.ts'),'@/lib/site-code':load('lib/site-code.ts'),'@/lib/date-only':load('lib/date-only.ts'),'@/lib/pouring-progress':load('lib/pouring-progress.ts'),'@/lib/watering':load('lib/watering.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/strength':load('lib/strength.ts'),'@/lib/remicon':load('lib/remicon.ts'),'@/lib/log-data':data,'lucide-react':new Proxy({}, {get:(_,name)=>name}),...extra},{Node:TestNode,CSS:{escape:value=>value},performance,setTimeout,clearTimeout,cancelAnimationFrame(){},requestAnimationFrame:fn=>fn(),document:{querySelector:()=>null,addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:(type)=>events.delete(type)},window:{addEventListener(){},removeEventListener(){}}});
   return {states,events,get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return exports[name](props);}};
 }
 (async()=>{
@@ -2200,6 +2200,41 @@ function uiHarness(file, name, props, extra = {}) {
     tree=h.render();
     assert.equal(all(tree,n=>n.type==='button'&&n.props?.children==='다시 불러오기').length,0);
     assert.equal(find(tree,'RecordTable').props.logs.length,1);
+  });
+  await check('SummaryCards and WeatherHourlyPanel render wind speeds with 10/15 m/s warn/danger states',()=>{
+    const banpo={code:'1165056000',label:'서울특별시 서초구 반포동',nx:60,ny:125};
+    const renderCard=(wind,maxWind)=>{
+      const h=uiHarness('components/SummaryCards.tsx','SummaryCards',{logs:[log],site:{...site,weather_area:banpo}});
+      h.states[0]={grid:'60,125',weather:{date:'2026-11-05',temp:6.3,observedAt:'10:00',min:2,max:9,pop:20,rain:null,popTomorrow:10,rainTomorrow:null,wind,maxWind},at:0,error:''};
+      return JSON.stringify(h.render());
+    };
+    const calm=renderCard(3.2,7);
+    for(const part of ['현재 풍속 / 오늘 최대','3.2m/s','최대 7m/s','풍속 3.2m/s (최대 7)'])assert(calm.includes(part),part);
+    assert(!calm.includes('today-weather-wind-badge'));
+
+    const warn=renderCard(11.4,13);
+    for(const part of ['today-weather-wind is-warn','today-weather-wind-badge is-warn','"주의"','풍속 11.4m/s (최대 13 · 주의)'])assert(warn.includes(part),part);
+
+    const danger=renderCard(15.6,17);
+    for(const part of ['today-weather-wind is-danger','today-weather-wind-badge is-danger','"경고"','풍속 15.6m/s (최대 17 · 경고)'])assert(danger.includes(part),part);
+
+    const hourlyWithWind=JSON.stringify(uiHarness('components/WeatherHourlyPanel.tsx','WeatherHourlyPanel',{
+      day:'today',onChangeDay(){},onClose(){},
+      hourlyToday:[
+        {hour:10,temp:6,pop:20,pcp:'',condition:'흐림',wind:4.5},
+        {hour:11,temp:7,pop:20,pcp:'',condition:'흐림',wind:11.2},
+        {hour:12,temp:8,pop:20,pcp:'',condition:'흐림',wind:16},
+      ],
+      hourlyTomorrow:[],
+    }).render());
+    for(const part of ['wh-wind-wrap','4.5m/s','wh-wind-val is-warn','11.2m/s','wh-wind-val is-danger','16m/s','wh-badge is-wind-danger','강풍 경고 12시 15m/s+ (최대 16m/s)'])assert(hourlyWithWind.includes(part),part);
+
+    const hourlyNoWind=JSON.stringify(uiHarness('components/WeatherHourlyPanel.tsx','WeatherHourlyPanel',{
+      day:'today',onChangeDay(){},onClose(){},
+      hourlyToday:[{hour:10,temp:6,pop:20,pcp:'',condition:'흐림'}],
+      hourlyTomorrow:[],
+    }).render());
+    assert(!hourlyNoWind.includes('wh-wind-wrap'));
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

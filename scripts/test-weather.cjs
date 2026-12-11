@@ -366,6 +366,57 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     ]);
   });
 
+  await check('wind speed (WSD) is extracted from existing KMA replies without extra API calls and flags 10/15 m/s thresholds', async () => {
+    const f = (category, date, hour, value) => ({ category, fcstDate: date, fcstTime: String(hour).padStart(2, '0') + '00', fcstValue: String(value) });
+    assert.equal(weather.nowcastWind([{ category: 'T1H', obsrValue: '10' }, { category: 'WSD', obsrValue: '3.24' }]), 3.2);
+    assert.equal(weather.nowcastWind([{ category: 'WSD', obsrValue: '0' }]), 0);
+    assert.equal(weather.nowcastWind([{ category: 'WSD', obsrValue: '-999' }]), null);
+    assert.equal(weather.windAlertLevel(9.9), 'normal');
+    assert.equal(weather.windAlertLevel(10), 'warn');
+    assert.equal(weather.windAlertLevel(14.9), 'warn');
+    assert.equal(weather.windAlertLevel(15), 'danger');
+    assert.equal(weather.formatWind(7), '7');
+    assert.equal(weather.formatWind(3.24), '3.2');
+
+    const fallback = [
+      f('TMP', '20261105', 14, 8), f('WSD', '20261105', 14, 10.2),
+      f('TMP', '20261105', 15, 7), f('WSD', '20261105', 15, 16.5),
+      f('TMP', '20261105', 16, 6), f('WSD', '20261105', 16, -999),
+    ];
+    const latest = [
+      f('TMP', '20261105', 13, 9), f('WSD', '20261105', 13, 20), // past hour ignored by fromHour=14
+      f('TMP', '20261105', 14, 8), f('WSD', '20261105', 14, 11.4),
+      f('TMP', '20261105', 16, 6), f('WSD', '20261105', 16, 12),
+    ];
+    assert.equal(weather.maxWindOutlook(latest, '20261105', 14, fallback), 16.5);
+    const slots = weather.hourlyOutlook(latest, '20261105', fallback);
+    assert.equal(slots.find(s => s.hour === 14)?.wind, 11.4);
+    assert.equal(slots.find(s => s.hour === 15)?.wind, 16.5);
+    assert.equal(slots.find(s => s.hour === 16)?.wind, 12);
+
+    same(weather.summarizeHourlySlots([
+      { hour: 10, temp: 8, pop: 10, pcp: '', condition: '맑음', wind: 10 },
+      { hour: 11, temp: 9, pop: 10, pcp: '', condition: '맑음', wind: 12.6 },
+    ]), [{ tone: 'wind-warn', text: '강풍 주의 10~11시 (최대 12.6m/s)' }]);
+    same(weather.summarizeHourlySlots([
+      { hour: 10, temp: 8, pop: 10, pcp: '', condition: '맑음', wind: 11 },
+      { hour: 11, temp: 9, pop: 10, pcp: '', condition: '맑음', wind: 15 },
+      { hour: 12, temp: 9, pop: 10, pcp: '', condition: '맑음', wind: 16.5 },
+    ]), [{ tone: 'wind-danger', text: '강풍 경고 11~12시 15m/s+ (최대 16.5m/s)' }]);
+
+    const r = route('k', url => url.pathname.endsWith('getUltraSrtNcst')
+      ? ok([{ category: 'T1H', obsrValue: '12.3' }, { category: 'WSD', obsrValue: '4.6' }])
+      : url.searchParams.get('base_time') === '0200'
+        ? ok([{ category: 'TMN', fcstDate: '20261105', fcstValue: '3' }, { category: 'TMX', fcstDate: '20261105', fcstValue: '13' }, ...fallback])
+        : ok(latest), now);
+    const res = await r.get('nx=60&ny=125');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.wind, 4.6);
+    assert.equal(res.body.maxWind, 16.5);
+    assert.equal(res.body.hourlyToday.find(s => s.hour === 15)?.wind, 16.5);
+    assert.equal(r.calls.length, 3); // 1 nowcast + 2 forecast (zero extra KMA requests)
+  });
+
   await check('Kakao Local address matcher resolves 법정동/도로명 via h_code, admin name, or KMA grid and /api/address-area keeps key off responses', async () => {
     const kakao = load('lib/kakao-area.ts', { './kma-area': area });
     // 의왕시 부곡동 (37.321, 126.960) → (60, 121), 서초구 반포1동 (37.504, 127.004) → (60, 125)

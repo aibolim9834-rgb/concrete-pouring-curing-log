@@ -18,6 +18,9 @@ export interface TodayWeather {
   rainTomorrow: RainSpell | null;
   // 타설 주간 시간대(08~17시) 대표 기상 (강수형태 PTY 우선, 없으면 하늘상태 SKY).
   condition: WeatherCondition | null;
+  // 현재 풍속(초단기실황 WSD) 및 오늘 남은 시간 최대 풍속(단기예보 WSD), 단위 m/s.
+  wind?: number | null;
+  maxWind?: number | null;
   // 오늘·내일 06~22시 1시간 단위 예보 (기존 단기예보 응답에서 추출, 추가 호출 없음).
   hourlyToday?: HourlySlot[];
   hourlyTomorrow?: HourlySlot[];
@@ -29,10 +32,13 @@ export interface HourlySlot {
   pop: number | null;
   pcp: string;
   condition: WeatherCondition | null;
+  wind?: number | null;
 }
 
+export type WindAlertLevel = 'normal' | 'warn' | 'danger';
+
 export interface HourlySummaryBadge {
-  tone: 'cold' | 'rain' | 'ok';
+  tone: 'cold' | 'rain' | 'wind-warn' | 'wind-danger' | 'ok';
   text: string;
 }
 // e.g. { hours: '14~17시', kind: '비', amount: '약 6mm' }; amount is '' when the issue carries no 강수량 (PCP).
@@ -90,8 +96,25 @@ export function readKmaBody<T = KmaItem>(text: string): T[] {
   return body.response?.body?.items?.item ?? [];
 }
 
-const num = (v?: string) => v == null || v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
-export const nowcastTemp = (items: KmaItem[]) => num(items.find(i => i.category === 'T1H')?.obsrValue);
+const num = (v?: string): number | null => v == null || v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+// 기상청 풍속(WSD, m/s)은 음수(-999 등 결측치)를 제외하고 소수 첫째 자리까지 정규화한다.
+const windNum = (v?: string): number | null => {
+  const n = num(v);
+  return n === null || n < 0 ? null : Math.round(n * 10) / 10;
+};
+export const nowcastTemp = (items: KmaItem[]): number | null => num(items.find(i => i.category === 'T1H')?.obsrValue);
+export const nowcastWind = (items: KmaItem[]): number | null => windNum(items.find(i => i.category === 'WSD')?.obsrValue);
+// 산업안전보건기준에 관한 규칙(제37조·제383조) 참고 구간: 10m/s 이상 주의, 15m/s 이상 경고.
+export function windAlertLevel(speed: number | null | undefined): WindAlertLevel {
+  if (speed == null) return 'normal';
+  if (speed >= 15) return 'danger';
+  if (speed >= 10) return 'warn';
+  return 'normal';
+}
+export function formatWind(speed: number): string {
+  const rounded = Math.round(speed * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
 // TMN/TMX of the given day (YYYYMMDD) from a 단기예보 issue.
 export function todayRange(items: KmaItem[], ymd: string) {
   const value = (category: string) => num(items.find(i => i.category === category && i.fcstDate === ymd)?.fcstValue);
@@ -138,6 +161,23 @@ export function rainOutlook(items: KmaItem[], ymd: string, fromHour = 0): { pop:
     pop: pops.length ? Math.max(...pops) : null,
     rain: hours.length ? { hours: spellHours(hours), kind: spellKind(new Set(wet.map(i => i.fcstValue!.trim()))), amount: rainAmount(hourly('PCP').map(i => i.fcstValue ?? '')) } : null,
   };
+}
+
+// 지정 날짜의 fromHour 이후 시간별 풍속(WSD) 중 최대값을 추출한다. 최신 발표본을 우선하고 보조본으로 빈 시각을 채운다.
+export function maxWindOutlook(items: KmaItem[], ymd: string, fromHour = 0, fallbackItems: KmaItem[] = []): number | null {
+  const byHour = new Map<number, number>();
+  const put = (list: KmaItem[]): void => {
+    for (const item of list) {
+      if (item.category !== 'WSD' || item.fcstDate !== ymd || !item.fcstTime) continue;
+      const hour = Number(item.fcstTime.slice(0, 2));
+      const speed = windNum(item.fcstValue);
+      if (!Number.isInteger(hour) || hour < fromHour || speed === null) continue;
+      byHour.set(hour, speed);
+    }
+  };
+  put(fallbackItems);
+  put(items);
+  return byHour.size ? Math.max(...Array.from(byHour.values())) : null;
 }
 
 // 타설 주간 시간대(08~17시)의 PTY·SKY로 오늘 대표 기상을 판정한다.
@@ -203,15 +243,15 @@ export function hourlyOutlook(
   startHour = 6,
   endHour = 22,
 ): HourlySlot[] {
-  const byHour = new Map<number, { tmp?: string; pop?: string; pty?: string; pcp?: string; sky?: string }>();
+  const byHour = new Map<number, { tmp?: string; pop?: string; pty?: string; pcp?: string; sky?: string; wsd?: string }>();
   const put = (list: KmaItem[]): void => {
     for (const item of list) {
       if (item.fcstDate !== ymd || !item.fcstTime || item.fcstValue == null) continue;
       const hour = Number(item.fcstTime.slice(0, 2));
       if (!Number.isInteger(hour) || hour < startHour || hour > endHour) continue;
-      if (item.category !== 'TMP' && item.category !== 'POP' && item.category !== 'PTY' && item.category !== 'PCP' && item.category !== 'SKY') continue;
+      if (item.category !== 'TMP' && item.category !== 'POP' && item.category !== 'PTY' && item.category !== 'PCP' && item.category !== 'SKY' && item.category !== 'WSD') continue;
       const entry = byHour.get(hour) ?? {};
-      entry[item.category.toLowerCase() as 'tmp' | 'pop' | 'pty' | 'pcp' | 'sky'] = item.fcstValue.trim();
+      entry[item.category.toLowerCase() as 'tmp' | 'pop' | 'pty' | 'pcp' | 'sky' | 'wsd'] = item.fcstValue.trim();
       byHour.set(hour, entry);
     }
   };
@@ -219,18 +259,33 @@ export function hourlyOutlook(
   put(items);
   return Array.from(byHour.entries())
     .sort((a, b) => a[0] - b[0])
-    .map(([hour, e]) => ({
-      hour,
-      temp: num(e.tmp),
-      pop: num(e.pop),
-      pcp: compactPcp(e.pcp),
-      condition: slotCondition(e.pty, e.sky),
-    }));
+    .map(([hour, e]) => {
+      const wind = windNum(e.wsd);
+      return {
+        hour,
+        temp: num(e.tmp),
+        pop: num(e.pop),
+        pcp: compactPcp(e.pcp),
+        condition: slotCondition(e.pty, e.sky),
+        ...(wind !== null ? { wind } : {}),
+      };
+    });
 }
 
 const hh = (hour: number): string => `${String(hour).padStart(2, '0')}시`;
 
-// 06~22시 슬롯에서 현장 타설 판단용 핵심 요약(영하 전환 시각, 강수 구간)을 계산한다.
+function windSummaryBadge(slots: ReadonlyArray<HourlySlot>): HourlySummaryBadge | null {
+  const windy = slots.filter(s => s.wind != null && s.wind >= 10);
+  if (!windy.length) return null;
+  const peak = Math.max(...windy.map(s => s.wind!));
+  const danger = windy.filter(s => s.wind! >= 15);
+  if (danger.length) {
+    return { tone: 'wind-danger', text: `강풍 경고 ${spellHours(danger.map(s => s.hour))} 15m/s+ (최대 ${formatWind(peak)}m/s)` };
+  }
+  return { tone: 'wind-warn', text: `강풍 주의 ${spellHours(windy.map(s => s.hour))} (최대 ${formatWind(peak)}m/s)` };
+}
+
+// 06~22시 슬롯에서 현장 타설 판단용 핵심 요약(영하 전환 시각, 강수 구간, 강풍 구간)을 계산한다.
 export function summarizeHourlySlots(slots: ReadonlyArray<HourlySlot>): HourlySummaryBadge[] {
   if (!slots.length) return [];
   const badges: HourlySummaryBadge[] = [];
@@ -255,6 +310,8 @@ export function summarizeHourlySlots(slots: ReadonlyArray<HourlySlot>): HourlySu
     const dryMorning = firstWet >= 11 ? ` · 오전 06~${hh(firstWet - 1)} 강수 없음` : '';
     badges.push({ tone: 'rain', text: `강수 ${range}${dryMorning}` });
   }
+  const windBadge = windSummaryBadge(slots);
+  if (windBadge) badges.push(windBadge);
   if (!badges.length) {
     badges.push({ tone: 'ok', text: '전 시간 영상 유지 · 강수 예보 없음' });
   }

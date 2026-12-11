@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Cloud, CloudRain, Snowflake, Sun } from 'lucide-react';
-import { HourlySlot, kstHour, summarizeHourlySlots, WeatherCondition } from '@/lib/kma-weather';
+import { formatWind, HourlySlot, kstHour, summarizeHourlySlots, WeatherCondition, windAlertLevel } from '@/lib/kma-weather';
 
 export interface WeatherHourlyPanelProps {
   day: 'today' | 'tomorrow';
@@ -40,6 +40,7 @@ export function WeatherHourlyPanel({
   const activeDay = day === 'tomorrow' && hasTomorrow ? 'tomorrow' : hasToday ? 'today' : 'tomorrow';
   const slots = activeDay === 'today' ? hourlyToday : hourlyTomorrow;
   const badges = summarizeHourlySlots(slots);
+  const hasWind = slots.some(s => s.wind != null);
   const nowHour = kstHour(Date.now());
   const temps = slots.map(s => s.temp).filter((t): t is number => t !== null);
   const minT = temps.length ? Math.min(...temps) : 0;
@@ -47,7 +48,7 @@ export function WeatherHourlyPanel({
   const span = Math.max(1, maxT - minT);
 
   return (
-    <section className="weather-hourly-panel" aria-label="시간별 기온 및 강수 예보">
+    <section className="weather-hourly-panel" aria-label="시간별 기온, 강수 및 풍속 예보">
       <div className="wh-head">
         <div className="wh-head-left">
           <div className="wh-day-seg" role="tablist" aria-label="예보 날짜 선택">
@@ -118,6 +119,21 @@ export function WeatherHourlyPanel({
                   <span className={`wh-pop-text${popVal >= 60 ? ' is-high' : ''}`}>{slot.pop === null ? '-' : `${slot.pop}%`}</span>
                   <span className="wh-pcp">{slot.pcp}</span>
                 </div>
+                {hasWind && (() => {
+                  const wLevel = windAlertLevel(slot.wind);
+                  const wTone = wLevel === 'danger' ? ' is-danger' : wLevel === 'warn' ? ' is-warn' : '';
+                  const wNote = wLevel === 'danger' ? ' (경고)' : wLevel === 'warn' ? ' (주의)' : '';
+                  return (
+                    <div className="wh-wind-wrap">
+                      <span
+                        className={`wh-wind-val${wTone}`}
+                        title={slot.wind != null ? `풍속 ${formatWind(slot.wind)}m/s${wNote}` : undefined}
+                      >
+                        {slot.wind == null ? '-' : `${formatWind(slot.wind)}m/s`}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
@@ -125,8 +141,8 @@ export function WeatherHourlyPanel({
       </div>
 
       <div className="wh-foot">
-        <span>기상청 단기예보 기준 (06~22시)</span>
-        <span>파란 온도: 영하(0℃ 이하) · 진한 파란 막대: 강수확률 60% 이상</span>
+        <span>{`기상청 단기예보 기준 (06~22시${hasWind ? ' · 평균풍속 m/s' : ''})`}</span>
+        <span>{`파란 온도: 영하(0℃ 이하) · 진한 파란 막대: 강수확률 60% 이상${hasWind ? ' · 풍속 강조: 10m/s↑ 주의 · 15m/s↑ 경고' : ''}`}</span>
       </div>
     </section>
   );

@@ -673,6 +673,13 @@ html.is-reordering-buildings, html.is-reordering-buildings * { cursor: grabbing 
 .concrete-app .summary-card-value { font-size: 16px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 /* 강수확률 sits one step below the temperatures (14px 600); 60%+ keeps the warning yellow at 700. */
 .concrete-app .today-weather-pop { font-size: 14px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+.concrete-app .today-weather-wind-group { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.concrete-app .today-weather-wind { font-variant-numeric: tabular-nums; color: var(--b-ink, #f1f5f9); font-weight: 700; }
+.concrete-app .today-weather-wind.is-warn { color: var(--b-warning, #fbbf24); font-weight: 800; }
+.concrete-app .today-weather-wind.is-danger { color: var(--b-danger, #f87171); font-weight: 800; }
+.concrete-app .today-weather-wind-badge { display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 17px; font-weight: 700; border: 1px solid var(--b-line, #475569); }
+.concrete-app .today-weather-wind-badge.is-warn { background: var(--b-warning-soft, rgba(245, 158, 11, 0.16)); border-color: #EAD18A; color: var(--b-warning, #fbbf24); }
+.concrete-app .today-weather-wind-badge.is-danger { background: var(--b-danger-soft, rgba(239, 68, 68, 0.16)); border-color: #F3C2C7; color: var(--b-danger, #f87171); }
 /* Stacked by default; two columns once the card is wide enough (container query, Baseline 2023). */
 .concrete-app .today-weather-card { container-type: inline-size; }
 .concrete-app .today-weather-cell + .today-weather-cell { margin-top: 4px; }

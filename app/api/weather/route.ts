@@ -1,4 +1,4 @@
-import { forecastBase, hourlyOutlook, KmaItem, kstDate, kstHour, latestForecastBase, nowcastBase, nowcastTemp, rainOutlook, readKmaBody, serviceKeyParam, todayCondition, todayRange, TodayWeather } from '@/lib/kma-weather';
+import { forecastBase, hourlyOutlook, KmaItem, kstDate, kstHour, latestForecastBase, maxWindOutlook, nowcastBase, nowcastTemp, nowcastWind, rainOutlook, readKmaBody, serviceKeyParam, todayCondition, todayRange, TodayWeather } from '@/lib/kma-weather';
 
 // 오늘 날씨 for one 단기예보 grid. The 기상청 key stays on the server (KMA_SERVICE_KEY in Vercel).
 // Each 기상청 request is kept 30 minutes in the Next.js data cache, so every viewer of a site shares one call per half hour.
@@ -36,8 +36,13 @@ export async function GET(request: Request) {
       (async () => {
         // The latest hour can still be empty right after it is served; the hour before is used then.
         for (const back of [0, 1]) {
-          const base = nowcastBase(now, back), temp = nowcastTemp(await kma('getUltraSrtNcst', key, { numOfRows: 10, ...base, ...grid }));
-          if (temp !== null) return { temp, observedAt: `${base.base_time.slice(0, 2)}:00` };
+          const base = nowcastBase(now, back);
+          const items = await kma('getUltraSrtNcst', key, { numOfRows: 10, ...base, ...grid });
+          const temp = nowcastTemp(items);
+          if (temp !== null) {
+            const wind = nowcastWind(items);
+            return { temp, observedAt: `${base.base_time.slice(0, 2)}:00`, ...(wind !== null ? { wind } : {}) };
+          }
         }
         return { temp: null, observedAt: '' };
       })(),
@@ -51,6 +56,7 @@ export async function GET(request: Request) {
     const outlookItems = outlook.status === 'fulfilled' ? outlook.value : [];
     const rest = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, today, kstHour(now)) : { pop: null, rain: null };
     const next = outlook.status === 'fulfilled' ? rainOutlook(outlookItems, tomorrow) : { pop: null, rain: null };
+    const maxWind = maxWindOutlook(outlookItems, today, kstHour(now), forecastItems);
     const hourlyToday = hourlyOutlook(outlookItems, today, forecastItems);
     const hourlyTomorrow = hourlyOutlook(outlookItems, tomorrow, forecastItems);
     const weather: TodayWeather = {
@@ -59,6 +65,7 @@ export async function GET(request: Request) {
       ...(forecast.status === 'fulfilled' ? todayRange(forecastItems, today) : { min: null, max: null }),
       pop: rest.pop, rain: rest.rain, popTomorrow: next.pop, rainTomorrow: next.rain,
       condition: todayCondition(outlookItems, today, forecastItems),
+      ...(maxWind !== null ? { maxWind } : {}),
       ...(hourlyToday.length ? { hourlyToday } : {}),
       ...(hourlyTomorrow.length ? { hourlyTomorrow } : {}),
     };

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { PouringLog, Site } from '@/lib/types';
 import { shortAreaLabel } from '@/lib/kma-area';
+import { formatWind, windAlertLevel, WindAlertLevel } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
 import { TodayWeatherState, useTodayWeather, useWeatherWarnings, WeatherWarningsState } from '@/lib/use-site-weather';
 import { WeatherHourlyPanel } from './WeatherHourlyPanel';
@@ -28,6 +29,13 @@ const degrees = (value: number | null): string => value === null ? '-' : `${valu
 // 강수확률 60% 이상은 주의(노란색) 표시를 적용한다.
 const likelyRain = (pop: number | null | undefined): boolean => pop != null && pop >= 60;
 const popClass = (pop: number | null | undefined, plain: string): string => likelyRain(pop) ? 'summary-compact-alert is-advisory' : plain;
+const windToneClass = (level: WindAlertLevel): string => level === 'danger' ? 'is-danger' : level === 'warn' ? 'is-warn' : '';
+const windBadgeText = (level: WindAlertLevel): string => level === 'danger' ? '경고' : level === 'warn' ? '주의' : '';
+const windSpeedText = (speed: number | null | undefined): string => speed == null ? '-' : `${formatWind(speed)}m/s`;
+const peakWindSpeed = (wind: number | null | undefined, maxWind: number | null | undefined): number | null => {
+  const values = [wind, maxWind].filter((v): v is number => v != null);
+  return values.length ? Math.max(...values) : null;
+};
 
 // 기상청 날씨누리 레이더·낙뢰 페이지 새 탭 링크
 const RADAR_URL = 'https://www.weather.go.kr/w/weather/radar/radar.do';
@@ -199,11 +207,27 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
             {/* Temperatures and the 기상특보 line on the left, 강수 on the right when the card is wide enough (stacked otherwise), so the row keeps its height.
                 Each line is its own cell numbered by --row, so 현재 기온 and 오늘 강수확률 share a text line, as do 최저/최고 and the next 강수 line. */}
             {(() => {
+              const hasWind = weather.wind != null || weather.maxWind != null;
+              const nowWindLevel = windAlertLevel(weather.wind);
+              const maxWindLevel = windAlertLevel(weather.maxWind);
+              const peakLevel = windAlertLevel(peakWindSpeed(weather.wind, weather.maxWind));
+              const peakTag = windBadgeText(peakLevel);
               const left = [
                 <div key="now" className="flex items-baseline justify-between text-xs"><span className="text-slate-400">{`현재 기온${weather.observedAt ? ` (${weather.observedAt} 관측)` : ''}`}</span><span className="today-weather-now font-extrabold text-slate-100">{degrees(weather.temp)}</span></div>,
                 <div key="range" className="flex items-center justify-between text-xs"><span className="text-slate-400">오늘 최저 / 최고 (예보)</span><span className="summary-card-value font-bold"><span className="text-blue-400">{degrees(weather.min)}</span><span className="text-slate-400"> / </span><span className="text-red-400">{degrees(weather.max)}</span></span></div>,
+                hasWind && (
+                  <div key="wind" className="flex items-center justify-between gap-2 text-xs" title="기상청 10분 평균풍속 (참고: 10m/s 이상 주의, 15m/s 이상 경고)">
+                    <span className="text-slate-400">현재 풍속 / 오늘 최대</span>
+                    <span className="today-weather-wind-group font-bold">
+                      <span className={`today-weather-wind${windToneClass(nowWindLevel) ? ` ${windToneClass(nowWindLevel)}` : ''}`}>{windSpeedText(weather.wind)}</span>
+                      <span className="text-slate-400"> / </span>
+                      <span className={`today-weather-wind${windToneClass(maxWindLevel) ? ` ${windToneClass(maxWindLevel)}` : ''}`}>{weather.maxWind != null ? `최대 ${formatWind(weather.maxWind)}m/s` : '-'}</span>
+                      {peakTag && <span className={`today-weather-wind-badge ${windToneClass(peakLevel)}`}>{peakTag}</span>}
+                    </span>
+                  </div>
+                ),
                 <div key="alerts">{warningLine(alerts.data, alerts.error)}</div>,
-              ];
+              ].filter(Boolean);
               // 강수 for the rest of today and for tomorrow, from the newest 단기예보 issue; wet hours get their own warning line.
               const right = [
                 weather.pop != null && <div key="pop" className="flex items-center justify-between text-xs" title="지금부터 자정까지 시간별 강수확률 중 가장 높은 값"><span className="text-slate-400">오늘 강수확률</span><span className={`today-weather-pop ${popClass(weather.pop, 'text-slate-100')}`}>{`${weather.pop}%`}</span></div>,
@@ -294,6 +318,17 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           </div>
         </div>
         <div className="summary-compact-weather-meta">
+          {weather && (weather.wind != null || weather.maxWind != null) && (() => {
+            const level = windAlertLevel(peakWindSpeed(weather.wind, weather.maxWind));
+            const tag = windBadgeText(level);
+            const tone = windToneClass(level);
+            const text = weather.wind != null && weather.maxWind != null
+              ? `풍속 ${formatWind(weather.wind)}m/s (최대 ${formatWind(weather.maxWind)}${tag ? ` · ${tag}` : ''})`
+              : weather.wind != null
+                ? `풍속 ${formatWind(weather.wind)}m/s${tag ? ` · ${tag}` : ''}`
+                : `최대 풍속 ${formatWind(weather.maxWind!)}m/s${tag ? ` · ${tag}` : ''}`;
+            return <span className={`today-weather-wind${tone ? ` ${tone}` : ''}`}>{text}</span>;
+          })()}
           {weather?.pop != null && <span className={popClass(weather.pop, 'text-slate-400')}>{`강수 ${weather.pop}%`}</span>}
           {weather?.rain && <span className="summary-compact-alert is-advisory">{`${weather.rain.kind} ${weather.rain.hours}`}</span>}
           {weather?.rain?.amount && <span className="summary-compact-alert is-advisory">{weather.rain.amount}</span>}
