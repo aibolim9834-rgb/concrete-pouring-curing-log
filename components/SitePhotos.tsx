@@ -521,24 +521,24 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const activePhotoCount = photos.reduce((n, p) => n + (p.deletedAt ? 0 : 1), 0);
   const deletedPhotoCount = photos.length - activePhotoCount;
 
-  // 일괄 업로드·삭제 작업 중(busy)에는 매 장마다 호출하지 않고 작업이 끝난 뒤 1회만 용량·보관 대기를 갱신한다.
+  // 목록이 준비된 뒤(ready)와 일괄 업로드·삭제가 끝난 뒤(!busy)에만 용량·보관 대기를 1회 갱신한다.
   useEffect(() => {
-    if (busy) return;
+    if (busy || !ready) return;
     let active = true;
     photoStorageUsage()
       .then(u => { if (active) setUsage(u); })
       .catch(() => { if (active) setUsage(null); });
     return () => { active = false; };
-  }, [activePhotoCount, deletedPhotoCount, busy]);
+  }, [ready, activePhotoCount, deletedPhotoCount, busy]);
 
   useEffect(() => {
-    if (busy) return;
+    if (busy || !ready) return;
     let active = true;
     pendingArchive()
       .then(p => { if (active) setArchiveWait(p); })
       .catch(() => { if (active) setArchiveWait(null); });
     return () => { active = false; };
-  }, [activePhotoCount, deletedPhotoCount, busy]);
+  }, [ready, activePhotoCount, deletedPhotoCount, busy]);
 
   useEffect(() => {
     try {

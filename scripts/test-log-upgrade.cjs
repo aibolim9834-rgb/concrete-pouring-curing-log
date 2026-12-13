@@ -2410,6 +2410,48 @@ function uiHarness(file, name, props, extra = {}) {
     drTree=renderDr();
     assert(JSON.stringify(copyBtn()).includes('"복사"'));
   });
+  await check('SitePhotos waits for ready before fetching pendingArchive and photoStorageUsage once',async()=>{
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0,resolveList;
+    let usageCalls=0,pendingCalls=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(value){return bucket.refs[refCursor++] ||= {current:value};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        listPhotos:()=>new Promise(yes=>{resolveList=yes;}),
+        photoStorageUsage:async()=>{usageCalls++;return null;},
+        photoArchive:()=>undefined,
+        pendingArchive:async()=>{pendingCalls++;return null;},
+        archiveDelay:()=>null,
+        latestDeletedBatch:()=>[],
+      },
+    },{window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}}});
+    const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    // Initial mount (ready=false): only listPhotos starts; usage & pendingArchive wait until ready.
+    render();
+    bucket.effects[0]();
+    bucket.effects[4]();
+    bucket.effects[5]();
+    assert.equal(usageCalls,0);
+    assert.equal(pendingCalls,0);
+    // After listPhotos resolves (ready=true, count=1): each runs exactly once.
+    resolveList([{id:'p1',siteId:site.id,date:'2026-12-10',building:'101동',floor:'5F',name:'a.jpg',createdAt:100,category:'alform'}]);
+    await new Promise(setImmediate);
+    render();
+    bucket.effects[4]();
+    bucket.effects[5]();
+    assert.equal(usageCalls,1);
+    assert.equal(pendingCalls,1);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
