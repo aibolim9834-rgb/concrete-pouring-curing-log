@@ -13,6 +13,8 @@ export interface PhotoZipMeta {
   building: string;
 }
 
+export type PhotoZipNamingMode = 'original' | 'structured';
+
 export interface PhotoZipTreeInput {
   vaultTitle: string;
   date: string;
@@ -99,21 +101,78 @@ export function photoZipLocationSegment(building: string, floor: string, detail?
   return sanitizeZipSegment(det ? `${loc}_${det}` : loc, '위치 미정');
 }
 
-// 사진함 / 날짜(YYYY-MM-DD) / 동·층 / 원본파일명 폴더 트리를 만들고 같은 폴더 안에서만 중복 파일명에 (2), (3)을 붙인다.
-export function uniqueZipTreePaths(items: ReadonlyArray<PhotoZipTreeInput>): string[] {
-  const usedByDir = new Map<string, Set<string>>();
-  return items.map((item, index) => {
+function photoZipCompactDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  return m ? `${m[1].slice(2)}${m[2]}${m[3]}` : '';
+}
+
+function photoZipNameToken(value: string): string {
+  return sanitizeZipSegment(value, '')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function photoZipExtension(rawName: string): string {
+  const base = sanitizeZipSegment(rawName.split(/[\\/]/).pop() || '', '');
+  const dot = base.lastIndexOf('.');
+  if (dot > 0 && dot < base.length - 1) {
+    const ext = base.slice(dot).toLowerCase();
+    if (/^\.[a-z0-9]{1,8}$/.test(ext)) return ext;
+  }
+  return '.jpg';
+}
+
+function buildStructuredZipFilename(item: PhotoZipTreeInput, seq: number, padWidth: number): string {
+  const rawBuilding = item.building.trim();
+  const rawFloor = item.floor.trim();
+  const building = photoZipNameToken(/^\d+$/.test(rawBuilding) ? `${rawBuilding}동` : rawBuilding);
+  const floor = photoZipNameToken(/^\d+$/.test(rawFloor) ? `${rawFloor}층` : rawFloor);
+  const detail = photoZipNameToken(item.detail ?? '');
+  const tokens = [photoZipCompactDate(item.date), building, floor, detail].filter(Boolean);
+  const prefix = (tokens.length ? tokens.join('_') : 'photo').slice(0, 100);
+  const ext = photoZipExtension(item.name);
+  return `${prefix}_${String(seq).padStart(padWidth, '0')}${ext}`;
+}
+
+// 사진함 / 날짜(YYYY-MM-DD) / 동·층 / 파일명 폴더 트리를 만들고 같은 폴더 안에서만 중복 파일명에 (2), (3)을 붙인다.
+export function uniqueZipTreePaths(
+  items: ReadonlyArray<PhotoZipTreeInput>,
+  naming: PhotoZipNamingMode = 'original',
+): string[] {
+  const resolved = items.map(item => {
     const vaultDir = sanitizeZipSegment(item.vaultTitle, '현장사진');
     const dateDir = photoZipDateSegment(item.date);
     const locDir = photoZipLocationSegment(item.building, item.floor, item.detail);
     const dir = `${vaultDir}/${dateDir}/${locDir}`;
-    const dirKey = dir.toLowerCase();
+    return { item, dir, dirKey: dir.toLowerCase() };
+  });
+
+  const folderTotals = new Map<string, number>();
+  if (naming === 'structured') {
+    for (const entry of resolved) {
+      folderTotals.set(entry.dirKey, (folderTotals.get(entry.dirKey) ?? 0) + 1);
+    }
+  }
+
+  const folderSeq = new Map<string, number>();
+  const usedByDir = new Map<string, Set<string>>();
+  return resolved.map(({ item, dir, dirKey }, index) => {
     let used = usedByDir.get(dirKey);
     if (!used) {
       used = new Set<string>();
       usedByDir.set(dirKey, used);
     }
-    const base = sanitizeZipSegment(item.name.split(/[\\/]/).pop() || '', `photo_${index + 1}.jpg`);
+    let base: string;
+    if (naming === 'structured') {
+      const nextSeq = (folderSeq.get(dirKey) ?? 0) + 1;
+      folderSeq.set(dirKey, nextSeq);
+      const total = folderTotals.get(dirKey) ?? 1;
+      const padWidth = total >= 100 ? String(total).length : 2;
+      base = buildStructuredZipFilename(item, nextSeq, padWidth);
+    } else {
+      base = sanitizeZipSegment(item.name.split(/[\\/]/).pop() || '', `photo_${index + 1}.jpg`);
+    }
     const dot = base.lastIndexOf('.');
     const hasExt = dot > 0 && dot < base.length - 1;
     const stem = hasExt ? base.slice(0, dot) : base;

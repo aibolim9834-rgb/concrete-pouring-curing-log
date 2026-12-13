@@ -45,6 +45,7 @@ import {
   buildPhotoZipTreePreview,
   buildStoredZipBlob,
   PhotoZipEntry,
+  PhotoZipNamingMode,
   PhotoZipTreeInput,
   shouldZipPhotos,
   uniqueZipTreePaths,
@@ -138,6 +139,26 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
 }
 
 const PHOTO_ZIP_CONCURRENCY = 6;
+const PHOTO_ZIP_NAMING_STORAGE_KEY = 'cp_photo_zip_naming_v1';
+
+function readPhotoZipNaming(): PhotoZipNamingMode {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'original';
+    return window.localStorage.getItem(PHOTO_ZIP_NAMING_STORAGE_KEY) === 'structured' ? 'structured' : 'original';
+  } catch {
+    return 'original';
+  }
+}
+
+function writePhotoZipNaming(mode: PhotoZipNamingMode): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PHOTO_ZIP_NAMING_STORAGE_KEY, mode);
+    }
+  } catch {
+    /* 저장소 제한 환경 무시 */
+  }
+}
 
 // 5장 이상 선택 또는 일괄 ZIP 내려받기 시 사진함/날짜/동·층 폴더 트리로 무압축 ZIP 1개를 생성한다.
 async function downloadPhotoZip(
@@ -145,7 +166,7 @@ async function downloadPhotoZip(
   siteName: string,
   vaultTitle: string,
   onProgress: (count: number, phase: 'fetch' | 'zip') => void,
-  options?: { month?: string },
+  options?: { month?: string; naming?: PhotoZipNamingMode },
 ): Promise<{ downloaded: number; failed: string[] }> {
   const ordered = sortPhotosForZip(targets);
   if (typeof prefetchPhotoOriginals === 'function') {
@@ -178,7 +199,7 @@ async function downloadPhotoZip(
   const failed = failedNames.filter((name): name is string => name !== null);
   if (!loaded.length) return { downloaded: 0, failed };
   onProgress(loaded.length, 'zip');
-  const paths = uniqueZipTreePaths(loaded.map(item => toZipTreeInput(item.photo)));
+  const paths = uniqueZipTreePaths(loaded.map(item => toZipTreeInput(item.photo)), options?.naming);
   const entries: PhotoZipEntry[] = loaded.map((item, idx) => ({
     name: paths[idx],
     data: item.data,
@@ -431,6 +452,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   } | null>(null);
   // 기존 테스트의 state 인덱스 호환을 위해 ZIP 내려받기 모달 상태는 맨 뒤에 둔다.
   const [zipScope, setZipScope] = useState<'filtered' | 'vault' | 'all' | null>(null);
+  const [zipNaming, setZipNaming] = useState<PhotoZipNamingMode>(readPhotoZipNaming);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -927,10 +949,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
   }
 
+  function selectZipNaming(mode: PhotoZipNamingMode): void {
+    setZipNaming(mode);
+    writePhotoZipNaming(mode);
+  }
+
   async function runZipDownload(
     targets: SitePhoto[],
     vaultTitle: string,
-    options?: { month?: string },
+    options?: { month?: string; naming?: PhotoZipNamingMode },
   ): Promise<void> {
     if (!targets.length || lock.current) return;
     lock.current = true;
@@ -944,7 +971,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           if (!alive.current) return;
           setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${Math.min(count, targets.length)} / ${targets.length}장 준비 중`);
         },
-        options,
+        { ...options, naming: options?.naming ?? zipNaming },
       );
       if (alive.current) {
         setMessage(
@@ -1000,8 +1027,12 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     ? buildPhotoZipFilename(site.name, zipVaultTitle, zipOrderedTargets, zipMonthOption)
     : '';
   const zipPreview = zipScope
-    ? buildPhotoZipTreePreview(uniqueZipTreePaths(zipOrderedTargets.map(toZipTreeInput)), 12)
+    ? buildPhotoZipTreePreview(uniqueZipTreePaths(zipOrderedTargets.map(toZipTreeInput), zipNaming), 12)
     : null;
+  const zipOriginalSample = zipOrderedTargets[0]?.name || 'IMG_0912.jpg';
+  const zipStructuredSample = zipOrderedTargets.length
+    ? uniqueZipTreePaths([toZipTreeInput(zipOrderedTargets[0])], 'structured')[0]?.split('/').pop() || '261125_101동_5F_01.jpg'
+    : '261125_101동_5F_01.jpg';
   const zipSubLabel = zipScope === 'filtered'
     ? [month ? `${month.slice(2, 4)}년 ${Number(month.slice(5))}월` : '', filter].filter(Boolean).join(' · ')
     : zipScope === 'vault'
@@ -1641,6 +1672,32 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 </div>
               </div>
 
+              <div>
+                <span className="photo-zip-label">파일명</span>
+                <div className="photo-zip-naming" role="radiogroup" aria-label="ZIP 파일명 형식">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={zipNaming === 'original'}
+                    className={`photo-zip-naming-btn${zipNaming === 'original' ? ' is-active' : ''}`}
+                    onClick={() => selectZipNaming('original')}
+                  >
+                    <strong>원본 파일명</strong>
+                    <span className="photo-zip-naming-code" title={zipOriginalSample}>{zipOriginalSample}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={zipNaming === 'structured'}
+                    className={`photo-zip-naming-btn${zipNaming === 'structured' ? ' is-active' : ''}`}
+                    onClick={() => selectZipNaming('structured')}
+                  >
+                    <strong>날짜_동_층_순번</strong>
+                    <span className="photo-zip-naming-code" title={zipStructuredSample}>{zipStructuredSample}</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="photo-zip-tree-box">
                 <div className="photo-zip-tree-bar">
                   <span className="photo-zip-filename" title={zipFilename}>{zipFilename}</span>
@@ -1680,8 +1737,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                     const nextTargets = zipOrderedTargets;
                     const nextTitle = zipVaultTitle;
                     const nextMonth = zipMonthOption;
+                    const nextNaming = zipNaming;
                     setZipScope(null);
-                    void runZipDownload(nextTargets, nextTitle, nextMonth);
+                    void runZipDownload(nextTargets, nextTitle, { ...nextMonth, naming: nextNaming });
                   }}
                 >
                   {zipOrderedTargets.length}장 ZIP 내려받기

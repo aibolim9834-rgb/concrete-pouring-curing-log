@@ -531,6 +531,29 @@ function uiHarness(file, name, props, extra = {}) {
         '현장사진/날짜 미정/위치 미정/photo_5.jpg',
       ],
     );
+    // Structured naming mode: 6-digit YYMMDD_동_층(_세부구분)_순번 + per-folder reset + extension preservation + 100+ 3-digit padding.
+    assert.deepEqual(
+      photoZip.uniqueZipTreePaths([
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'5F',name:'KakaoTalk_001.JPG'},
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'5F',name:'KakaoTalk_002.webp'},
+        {vaultTitle:'알폼핀 체결',date:'2026-12-08',building:'101동',floor:'6F',name:'IMG_001.jpg'},
+        {vaultTitle:'보양 · 양생',date:'2026-12-08',building:'101',floor:'5',detail:'열풍기',name:'heater.PNG'},
+        {vaultTitle:'',date:'bad',building:'',floor:'',name:'noext'},
+      ],'structured'),
+      [
+        '알폼핀 체결/2026-12-08/101동 5F/261208_101동_5F_01.jpg',
+        '알폼핀 체결/2026-12-08/101동 5F/261208_101동_5F_02.webp',
+        '알폼핀 체결/2026-12-08/101동 6F/261208_101동_6F_01.jpg',
+        '보양 · 양생/2026-12-08/101동 5층_열풍기/261208_101동_5층_열풍기_01.png',
+        '현장사진/날짜 미정/위치 미정/photo_01.jpg',
+      ],
+    );
+    const hundredItems=Array.from({length:100},(_,i)=>({
+      vaultTitle:'알폼핀 체결',date:'2026-11-25',building:'101동',floor:'30F',name:`IMG_${i}.jpg`,
+    }));
+    const hundredPaths=photoZip.uniqueZipTreePaths(hundredItems,'structured');
+    assert.equal(hundredPaths[0],'알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_001.jpg');
+    assert.equal(hundredPaths[99],'알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_100.jpg');
     assert.equal(
       photoZip.buildPhotoZipFilename('대구 범어 자이 S&D','알폼핀 체결',[
         {date:'2026-12-08',building:'101동'},
@@ -636,6 +659,73 @@ function uiHarness(file, name, props, extra = {}) {
     const multiText=new TextDecoder().decode(multiBytes);
     assert(multiText.includes('알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg'));
     assert(multiText.includes('철근 배근/2026-11-26/102동 3F/REBAR_01.jpg'));
+  });
+  await check('SitePhotos ZIP auto-naming option persists via localStorage and applies to both modal ZIP and 5+ selected bulk ZIP',async()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    const storage=new Map();
+    const localStorageStub={getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>{storage.set(k,String(v));}};
+    const downloads=[],blobs=new Map();
+    let blobSeq=0;
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts',{},{Blob}),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},'@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/site-photos-cloud':{
+        photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+        photoBlob:async(p)=>new Blob([`payload-${p.name}`],{type:'image/jpeg'}),
+      },
+    },{
+      Blob,
+      window:{localStorage:localStorageStub},
+      URL:{createObjectURL:b=>{const u=`blob:${++blobSeq}`;blobs.set(u,b);return u;},revokeObjectURL(){}},
+      document:{createElement:()=>({href:'',download:'',click(){downloads.push({href:this.href,download:this.download});}})},
+      setTimeout:fn=>fn(),
+    });
+    const flush=()=>new Promise(r=>setImmediate(r));
+    const photos=[1,2,3,4,5].map(n=>({id:`p${n}`,siteId:site.id,date:'2026-11-25',building:'101동',floor:'30F',name:`KakaoTalk_20261125_${n}.JPG`,createdAt:1700000000000+n*1000}));
+    bucket={states:[photos,true],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    // Open ZIP modal and switch naming mode to structured (6-digit date_동_층_순번).
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-open-btn'))[0].props.onClick();
+    tree=render();
+    const namingBtns=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-naming-btn'));
+    assert.equal(namingBtns.length,2);
+    assert.equal(namingBtns[0].props['aria-checked'],true);
+    namingBtns[1].props.onClick();
+    tree=render();
+    assert.equal(storage.get('cp_photo_zip_naming_v1'),'structured');
+    const previewFileRows=all(tree,n=>n.type==='li'&&String(n.props?.className||'').includes('is-file'));
+    assert(previewFileRows.some(row=>JSON.stringify(row.props.children).includes('261125_101동_30F_01.jpg')));
+    // Download from modal -> ZIP entries use structured filenames.
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-run-btn'))[0].props.onClick();
+    await flush();
+    assert.equal(downloads.length,1);
+    const modalText=new TextDecoder().decode(new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer()));
+    assert(modalText.includes('알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_01.jpg'));
+    assert(modalText.includes('알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_05.jpg'));
+    // Remount fresh component reading persisted localStorage -> 5+ checkbox bulk ZIP also uses structured filenames.
+    downloads.length=0;
+    bucket={states:[photos,true],refs:[]};
+    tree=render();
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.25 101동 사진 보기')[0].props.onClick();
+    tree=render();
+    const allSelBtn=all(tree,n=>n.type==='button'&&n.props?.children==='모두 선택')[0];
+    allSelBtn.props.onClick();
+    tree=render();
+    const bulkZipBtn=all(tree,n=>n.type==='button'&&n.props?.children==='ZIP 내려받기')[0];
+    assert(bulkZipBtn);
+    bulkZipBtn.props.onClick();
+    await flush();
+    assert.equal(downloads.length,1);
+    const bulkText=new TextDecoder().decode(new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer()));
+    assert(bulkText.includes('알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_01.jpg'));
+    assert(bulkText.includes('알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_05.jpg'));
   });
   await check('SitePhotos ZIP download fetches up to 6 originals concurrently while preserving deterministic entry order',async()=>{
     let bucket={states:[],refs:[]},cursor=0,refCursor=0;
