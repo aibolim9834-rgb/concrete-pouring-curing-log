@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
-import { ClipboardCopy, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, ClipboardCopy, X } from 'lucide-react';
 import { PouringLog, Site } from '@/lib/types';
 import { buildReport, REPORT_ITEMS, reportDates, reportOptions, ReportOptions } from '@/lib/daily-report';
 import { shortDateDay } from '@/lib/date-only';
@@ -25,11 +25,23 @@ export function DailyReportDialog({ site, logs, canSave, onSaveOptions, onClose 
   // Saves run one after another, so a slow earlier save can never land after a later choice.
   const saves = useRef(Promise.resolve());
   const [canShare] = useState(() => typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const text = edited ?? (date ? buildReport(site.name, logs, date, options) : '');
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  function resetCopyFeedback(): void {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    setCopyState('idle');
+    setStatus('');
+  }
 
   // stored is what the site keeps: the full choice, or null to go back to the defaults.
   function choose(next: ReturnType<typeof reportOptions>, stored: ReportOptions | null = next) {
-    setOptions(next); setEdited(null); setStatus('');
+    setOptions(next); setEdited(null); resetCopyFeedback();
     if (!canSave) return;
     setSaveError(''); setSaveState('저장 중');
     saves.current = saves.current.then(() => onSaveOptions(stored)).then(
@@ -37,8 +49,17 @@ export function DailyReportDialog({ site, logs, canSave, onSaveOptions, onClose 
       e => { setSaveState(''); setSaveError(e instanceof Error ? e.message : '항목 선택을 저장하지 못했습니다. 이번 문구에는 그대로 쓸 수 있습니다.'); });
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(text); setStatus('복사했습니다. 카톡이나 문자에 붙여 넣으세요.'); }
-    catch { textRef.current?.select(); setStatus('자동 복사가 막혀 글을 선택해 두었습니다. Ctrl+C(휴대폰은 길게 눌러 복사)로 복사하세요.'); }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyState('copied');
+      setStatus('복사했습니다. 카톡이나 문자에 붙여 넣으세요.');
+    } catch {
+      textRef.current?.select();
+      setCopyState('error');
+      setStatus('자동 복사가 막혀 글을 선택해 두었습니다. Ctrl+C(휴대폰은 길게 눌러 복사)로 복사하세요.');
+    }
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopyState('idle'), 1800);
   }
   async function share() {
     try { await navigator.share({ text }); }
@@ -55,7 +76,7 @@ export function DailyReportDialog({ site, logs, canSave, onSaveOptions, onClose 
       <div className="daily-report-body">
         {!dates.length ? <p className="ui-note">이 현장에는 아직 일지가 없습니다.</p> : <>
           <label className="daily-report-row" htmlFor="daily-report-date"><span>날짜</span>
-            <select id="daily-report-date" value={date} onChange={e => { setDate(e.target.value); setEdited(null); setStatus(''); }}>
+            <select id="daily-report-date" value={date} onChange={e => { setDate(e.target.value); setEdited(null); resetCopyFeedback(); }}>
               {dates.map(d => <option key={d.date} value={d.date}>{shortDateDay(d.date)} · {d.count}건</option>)}
             </select>
           </label>
@@ -71,13 +92,17 @@ export function DailyReportDialog({ site, logs, canSave, onSaveOptions, onClose 
             </label>)}
           </fieldset>
           <textarea ref={textRef} aria-label="보고 문구 (보내기 전에 고칠 수 있음)" value={text} spellCheck={false}
-            onChange={e => { setEdited(e.target.value); setStatus(''); }} />
+            onChange={e => { setEdited(e.target.value); resetCopyFeedback(); }} />
           <div className="daily-report-actions">
             {/* The real autofocus attribute, set before showModal() runs, so the window opens on 복사 instead of 닫기.
                 React's autoFocus prop only focuses on mount and leaves no attribute for the dialog to find. */}
-            <button type="button" className="ui-button ui-primary" onClick={copy} ref={button => button?.setAttribute('autofocus', '')}><ClipboardCopy className="w-4 h-4" aria-hidden="true" />복사</button>
+            <button type="button" className="ui-button ui-primary" onClick={copy} ref={button => button?.setAttribute('autofocus', '')}>
+              {copyState === 'copied'
+                ? <><Check className="w-4 h-4" aria-hidden="true" />복사됨</>
+                : <><ClipboardCopy className="w-4 h-4" aria-hidden="true" />복사</>}
+            </button>
             {canShare && <button type="button" className="ui-button" onClick={share}>공유</button>}
-            <button type="button" className="ui-button" disabled={edited === null} onClick={() => { setEdited(null); setStatus(''); }}>원래 문구로</button>
+            <button type="button" className="ui-button" disabled={edited === null} onClick={() => { setEdited(null); resetCopyFeedback(); }}>원래 문구로</button>
             <button type="button" className="ui-button" onClick={() => choose(reportOptions(null), null)}>기본 항목으로</button>
           </div>
           <p className="ui-note" role="status">{status}</p>

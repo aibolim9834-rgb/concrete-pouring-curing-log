@@ -2328,6 +2328,88 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(blobCalls,2);
     assert(all(imgTree,n=>n.type==='img'&&n.props?.src==='blob:ok').length===1);
   });
+  await check('RecordTable search clear/Esc, SiteModal quick search, and DailyReportDialog copy button feedback work',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+
+    // 2) RecordTable search clear button + Esc
+    const rtProps={logs:[log],site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,onFiltersChange:f=>{rtProps.filters=f;}};
+    const rt=uiHarness('components/RecordTable.tsx','RecordTable',rtProps);
+    let tree=rt.render();
+    assert.equal(all(tree,n=>n.props?.['aria-label']==='검색어 지우기').length,0);
+    const searchInput=()=>all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='일지 검색')[0];
+    searchInput().props.onChange({target:{value:'101동'}});
+    tree=rt.render();
+    const clearBtn=all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='검색어 지우기')[0];
+    assert(clearBtn,'검색어 지우기 버튼 표시');
+    clearBtn.props.onClick();
+    tree=rt.render();
+    assert.equal(searchInput().props.value,'');
+    searchInput().props.onChange({target:{value:'삼표'}});
+    tree=rt.render();
+    let escPrevented=false,escStopped=false;
+    searchInput().props.onKeyDown({key:'Escape',preventDefault(){escPrevented=true;},stopPropagation(){escStopped=true;}});
+    tree=rt.render();
+    assert.equal(escPrevented,true);assert.equal(escStopped,true);assert.equal(searchInput().props.value,'');
+
+    // 3) SiteModal quick search (hidden when <6, filters by name/code/address when >=6)
+    const baseModal={isOpen:true,onClose(){},selectedSiteId:'s1',onSelectSite(){},onAddSite:async()=>{},onRenameSite:async()=>{},onSaveSiteAddress:async()=>{},onDeleteSite:async()=>{},onSetSiteStatus:async()=>{},archives:[],archiveError:'',canRestore:false,onRestoreSite:async()=>{}};
+    const few=uiHarness('components/SiteModal.tsx','SiteModal',{...baseModal,sites:[site]}).render();
+    assert.equal(all(few,n=>n.props?.['aria-label']==='현장 목록 검색').length,0);
+    const sixSites=[
+      {id:'s1',name:'노량진 2구역',code:'A0001',address:'서울 동작구'},
+      {id:'s2',name:'신반포 22차',code:'A0002',address:'서울 서초구'},
+      {id:'s3',name:'부산 온천장',code:'A0003',address:'부산 동래구'},
+      {id:'s4',name:'평택고덕 대우',code:'A0004',address:'경기 평택시'},
+      {id:'s5',name:'의왕역 SK',code:'A0005',address:'경기 의왕시'},
+      {id:'s6',name:'하남교산 대우',code:'A0006',address:'경기 하남시'},
+    ];
+    const sm=uiHarness('components/SiteModal.tsx','SiteModal',{...baseModal,sites:sixSites});
+    let smTree=sm.render();
+    const smInput=()=>all(smTree,n=>n.type==='input'&&n.props?.['aria-label']==='현장 목록 검색')[0];
+    assert(smInput(),'6개 이상일 때 현장 목록 검색창 표시');
+    smInput().props.onChange({target:{value:'A0003'}});
+    smTree=sm.render();
+    assert(JSON.stringify(smTree).includes('부산 온천장'));
+    assert(!JSON.stringify(smTree).includes('노량진 2구역'));
+    smInput().props.onChange({target:{value:'없는현장'}});
+    smTree=sm.render();
+    assert(JSON.stringify(smTree).includes('검색 조건에 맞는 현장이 없습니다.'));
+    let smEscStopped=false;
+    smInput().props.onKeyDown({key:'Escape',preventDefault(){},stopPropagation(){smEscStopped=true;}});
+    smTree=sm.render();
+    assert.equal(smEscStopped,true);
+    assert(JSON.stringify(smTree).includes('노량진 2구역'));
+
+    // 6) DailyReportDialog copy button shows 복사됨 then resets
+    const timers=[];let copied='';
+    const jsx=(type,props)=>({type,props});
+    let cursor=0,refCursor=0;const states=[],refs=[];
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useRef(v){return refs[refCursor++] ||= {current:v};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const drApi=load('components/DailyReportDialog.tsx',{
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      'lucide-react':new Proxy({},{get:(_,name)=>name}),
+      '@/lib/daily-report':load('lib/daily-report.ts'),
+      '@/lib/date-only':load('lib/date-only.ts'),
+      './Modal':{Modal:'Modal'},
+    },{
+      navigator:{clipboard:{writeText:async t=>{copied=t;}}},
+      window:{matchMedia:()=>({matches:false})},
+      setTimeout:fn=>{timers.push(fn);return timers.length;},
+      clearTimeout(){},
+    });
+    const renderDr=()=>{cursor=0;refCursor=0;return drApi.DailyReportDialog({site,logs:[log],canSave:true,onSaveOptions:async()=>{},onClose(){}});};
+    let drTree=renderDr();
+    const copyBtn=()=>all(drTree,n=>n.type==='button'&&String(n.props?.className||'').includes('ui-primary'))[0];
+    assert(JSON.stringify(copyBtn()).includes('"복사"'));
+    await copyBtn().props.onClick();
+    drTree=renderDr();
+    assert(copied.length>0);
+    assert(JSON.stringify(copyBtn()).includes('"복사됨"'));
+    timers.pop()();
+    drTree=renderDr();
+    assert(JSON.stringify(copyBtn()).includes('"복사"'));
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

@@ -191,6 +191,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   // PC 온도·물량 입력 중 '-', '12.0' 같은 중간 문자열을 보존하기 위한 문자열 드래프트(기존 훅 인덱스 호환을 위해 맨 뒤에 배치)
   const [newNumDraft, setNewNumDraft] = useState<NumericFieldDraft>({});
   const [editNumDraft, setEditNumDraft] = useState<NumericFieldDraft>({});
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -655,15 +656,37 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           {/* 검색창 + 모바일 전용 필터 토글 통합 줄 */}
           <div className="log-search-row">
             <div className="log-search relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 type="text"
                 aria-label="일지 검색"
                 placeholder="동·층·레미콘사 검색"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-slate-500"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSearchQuery('');
+                  }
+                }}
+                className={`w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg pl-8 ${searchQuery ? 'pr-7' : 'pr-3'} py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-slate-500`}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="log-search-clear"
+                  aria-label="검색어 지우기"
+                  title="검색어 지우기 (Esc)"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
             <button type="button" className={`log-filters-toggle ui-button${filtersOpen || activeFilterCount > 0 ? ' is-active' : ''}`}
               aria-expanded={filtersOpen} aria-controls="log-filters"

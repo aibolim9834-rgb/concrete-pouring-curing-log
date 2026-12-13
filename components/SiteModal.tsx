@@ -9,7 +9,7 @@ import { shortDate } from '@/lib/date-only';
 import { ShortDateInput } from './ShortDateInput';
 import { downloadFile } from '@/lib/pouring-progress';
 import { nextSiteCode } from '@/lib/site-code';
-import { X, Plus, Building2, Trash2, CheckCircle, MoreHorizontal } from 'lucide-react';
+import { X, Plus, Building2, Trash2, CheckCircle, MoreHorizontal, Search } from 'lucide-react';
 import { KmaRegion, matchAddress, resolveArea, shortAreaLabel, WeatherArea } from '@/lib/kma-area';
 import { fetchAddressArea } from '@/lib/kakao-area';
 import { SiteAddressFields } from './SiteAddressFields';
@@ -61,6 +61,9 @@ export const SiteModal: React.FC<SiteModalProps> = ({
   const [regions, setRegions] = useState<KmaRegion[] | null>(null), [regionError, setRegionError] = useState('');
   // 기존 현장이 있을 때는 등록 폼을 접어 목록을 바로 보여주고, 버튼으로 필요 시 펼친다.
   const [showAddForm, setShowAddForm] = useState(false);
+  // 기존 테스트 state 인덱스 호환을 위해 목록 검색 상태는 맨 뒤에 둔다.
+  const [siteSearch, setSiteSearch] = useState('');
+  const siteSearchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!isOpen || regions) return;
     let alive = true;
@@ -206,8 +209,51 @@ export const SiteModal: React.FC<SiteModalProps> = ({
                 return <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setClosing(null); setAddressing(null); setError(''); }}>{label} <small>{count}</small></button>;
               })}
             </div>
+            {(sites.length >= 6 || siteSearch.length > 0) && (
+              <div className="site-modal-search">
+                <Search className="site-modal-search-icon" aria-hidden="true" />
+                <input
+                  ref={siteSearchRef}
+                  type="text"
+                  aria-label="현장 목록 검색"
+                  placeholder="현장명·코드·주소 검색"
+                  value={siteSearch}
+                  onChange={e => setSiteSearch(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape' && siteSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSiteSearch('');
+                    }
+                  }}
+                />
+                {siteSearch && (
+                  <button
+                    type="button"
+                    className="site-search-clear"
+                    aria-label="현장 검색어 지우기"
+                    title="검색어 지우기 (Esc)"
+                    onClick={() => {
+                      setSiteSearch('');
+                      siteSearchRef.current?.focus();
+                    }}
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {(() => {
+              const tabSites = sites.filter(inTab);
+              const q = siteSearch.trim().toLowerCase();
+              const visibleSites = q
+                ? tabSites.filter(site =>
+                  [site.name, site.code ?? '', site.address ?? '', site.weather_area?.label ?? '']
+                    .some(field => field.toLowerCase().includes(q)))
+                : tabSites;
+              return (
             <div className="space-y-1.5 mt-2" role="tabpanel">
-              {sites.filter(inTab).map((site) => {
+              {visibleSites.map((site) => {
                 const isSelected = site.id === selectedSiteId, closed = isClosedSite(site);
                 if (closing?.id === site.id) return (
                   <form key={site.id} className="site-close-row" onSubmit={e => { e.preventDefault(); void run(async () => { await onSetSiteStatus(site.id, closing.date); setClosing(null); }); }}
@@ -303,8 +349,18 @@ export const SiteModal: React.FC<SiteModalProps> = ({
                   </div>
                 );
               })}
-              {!sites.some(inTab) && <p className="ui-note">{tab === 'closed' ? '종료된 현장이 없습니다.' : '진행 중인 현장이 없습니다.'}</p>}
+              {!visibleSites.length && (
+                <p className="ui-note">
+                  {q && tabSites.length > 0
+                    ? '검색 조건에 맞는 현장이 없습니다.'
+                    : tab === 'closed'
+                      ? '종료된 현장이 없습니다.'
+                      : '진행 중인 현장이 없습니다.'}
+                </p>
+              )}
             </div>
+              );
+            })()}
           </div>
 
           <div>

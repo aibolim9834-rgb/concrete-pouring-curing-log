@@ -186,7 +186,7 @@
    Table internals, in-cell editors, swatches and the picker icon inside date fields keep their compact sizes. */
 @media screen and (pointer:coarse) {
   .concrete-app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea) { font-size:16px!important; }
-  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close) { min-block-size:44px; }
+  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close,.log-search-clear,.site-search-clear) { min-block-size:44px; }
   .concrete-app summary { padding-block:13px; }
 }
 
@@ -418,6 +418,60 @@
    The 현장 관리 tab counts keep the tab's own 12px instead of the browser's smaller <small>. */
 .concrete-app .site-status-tabs small { font-size: 1em; font-weight: 400; color: var(--b-muted, #94a3b8); }
 .concrete-app .site-status-tabs button[aria-selected="true"] small { color: inherit; }
+.concrete-app .log-search-clear,
+.concrete-app .site-search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-block-size: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--b-muted);
+  cursor: pointer;
+}
+.concrete-app .log-search-clear:hover,
+.concrete-app .site-search-clear:hover {
+  background: var(--b-subtle);
+  color: var(--b-ink);
+}
+.concrete-app .site-modal-search {
+  position: relative;
+  margin-top: 8px;
+}
+.concrete-app .site-modal-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: var(--b-muted);
+  pointer-events: none;
+}
+.concrete-app .site-modal-search input {
+  width: 100%;
+  min-block-size: 32px;
+  min-height: 32px;
+  padding: 5px 28px 5px 30px;
+  border: 1px solid var(--b-control);
+  border-radius: 7px;
+  background: var(--b-surface);
+  color: var(--b-ink);
+  font-size: 12px;
+}
+.concrete-app .site-modal-search input:focus {
+  outline: none;
+  border-color: var(--b-action);
+}
 @media screen and (min-width: 761px) {
   .concrete-app .progress-page .progress-floor-note { font-size: 12px; line-height: 18px; }
   .concrete-app .app-header-title-row h1 { font-size: 16px; line-height: 24px; }
