@@ -327,7 +327,7 @@
   .concrete-app .log-filter-member { inline-size: 76px; }
   .concrete-app .log-toolbar .log-tools { margin-inline-start: auto; gap: 6px; }
   .concrete-app .log-toolbar .log-search-row { display: flex; align-items: center; flex: none; }
-  .concrete-app .log-toolbar .log-search { inline-size: 146px; flex: none; }
+  .concrete-app .log-toolbar .log-search { inline-size: 176px; flex: none; }
   .concrete-app .log-filter-date-error { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--b-line); border-radius: 0; }
   .concrete-app .record-log-table .record-display-row > td { padding-block: 2px; }
   .concrete-app .record-log-table .record-display-row > td span[class*="py-0.5"] { padding-block: 0; line-height: 20px; }
