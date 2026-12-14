@@ -233,5 +233,47 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert.equal(queries.length, 1);
   });
 
+  await check('check-client-events summarizes recent errors by app_version and cause without writing to DB', () => {
+    const checker = require('./check-client-events.cjs');
+    const parsed = checker.parseArgs(['--hours', '24', '--version', '47988', '--outcome', 'all', '--limit', '5', '--json']);
+    assert.equal(parsed.windowHours, 24);
+    assert.equal(parsed.windowLabel, '최근 24시간');
+    assert.equal(parsed.version, '47988');
+    assert.equal(parsed.outcome, 'all');
+    assert.equal(parsed.limit, 5);
+    assert.equal(parsed.json, true);
+
+    assert.equal(checker.classifyCause({ outcome: 'error', code: 'TIMEOUT' }), '시간 초과 (TIMEOUT)');
+    assert.equal(checker.classifyCause({ outcome: 'error', code: 'TypeError', message: 'Failed to fetch' }), '연결 실패 (네트워크)');
+    assert.equal(checker.classifyCause({ outcome: 'error', code: '22P02', message: 'invalid input' }), '서버 거부 (22P02)');
+    assert.equal(checker.classifyCause({ outcome: 'error', code: 'HTTP_400', message: 'bad' }), '서버 거부 (HTTP_400)');
+    assert.equal(checker.classifyCause({ outcome: 'warn', code: null, message: '충돌' }), '정상 막힘 (충돌·입력확인)');
+
+    const summary = checker.summarizeEvents(
+      [
+        { at: '2026-12-14T02:00:00Z', app_version: '47988e9', outcome: 'error', page: '일지', action: '일지 추가', code: '22P02', message: '숫자 형식 오류', detail: 'volume=text', device: 'd-dev00001', online: true },
+        { at: '2026-12-14T02:10:00Z', app_version: '47988e9', outcome: 'error', page: '일지', action: '일지 추가', code: '22P02', message: '숫자 형식 오류', detail: 'volume=text', device: 'd-dev00002', online: true },
+        { at: '2026-12-14T01:00:00Z', app_version: '2c2ecb2', outcome: 'warn', page: '타설현황', action: '현황 저장', code: null, message: '다른 화면에서 변경됨', detail: null, device: 'd-dev00001', online: true },
+      ],
+      [
+        { app_version: '47988e9', outcome: 'ok', cnt: 20, devices: 3, latest_at: '2026-12-14T03:00:00Z' },
+        { app_version: '47988e9', outcome: 'error', cnt: 2, devices: 2, latest_at: '2026-12-14T02:10:00Z' },
+        { app_version: '2c2ecb2', outcome: 'warn', cnt: 1, devices: 1, latest_at: '2026-12-14T01:00:00Z' },
+      ],
+      { windowLabel: '최근 7일', outcome: 'error', limit: 10 },
+    );
+    assert.equal(summary.totals.ok, 20);
+    assert.equal(summary.totals.error, 2);
+    assert.equal(summary.totals.warn, 1);
+    assert.equal(summary.byVersion[0].version, '47988e9');
+    assert.equal(summary.byCause.length, 1);
+    assert.equal(summary.byCause[0].count, 2);
+    assert.equal(summary.byCause[0].devices, 2);
+    assert.equal(summary.byCause[0].cause, '서버 거부 (22P02)');
+    const report = checker.formatReport(summary);
+    assert(report.includes('47988e9'));
+    assert(report.includes('서버 거부 (22P02)'));
+  });
+
   console.log(`${count} event log checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });
