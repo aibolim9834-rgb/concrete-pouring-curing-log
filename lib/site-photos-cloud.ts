@@ -282,8 +282,10 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
  }
  const path=`${photo.siteId}/${photo.id}`;
  const row:PhotoRow={id:photo.id,site_id:photo.siteId,metadata:photo,original_path:`${path}/original-${hash}`,thumbnail_path:`${path}/thumbnail-${thumbHash}`,original_hash:hash};
- await uploadVerified(row.original_path,original,hash);
- await uploadVerified(row.thumbnail_path,thumbnail,thumbHash);
+ await Promise.all([
+  uploadVerified(row.original_path,original,hash),
+  uploadVerified(row.thumbnail_path,thumbnail,thumbHash),
+ ]);
  const {error}=await timed(signal=>supabase.from('site_photos').insert(row).abortSignal(signal),WRITE_TIMEOUT_MESSAGE);
  if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
  rows.set(photo.id,row);

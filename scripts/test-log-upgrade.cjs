@@ -864,6 +864,60 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(all(tree,n=>n.type==='PhotoDuplicateModal').length,0);
     assert.deepEqual(savedNames,['brand_new.jpg','direct.jpg']);
   });
+  await check('SitePhotos uploads up to 3 photos concurrently and retries only failed files with original metadata',async()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    let inFlight=0,maxInFlight=0,failOnce=new Set(['UP_02.jpg','UP_05.jpg']);
+    const saved=[];
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),
+      '@/lib/cloud-storage':{cloudStorageEnabled:()=>true,blobHash:async f=>`sha-${f.name}`},
+      './ConfirmDialog':{askConfirm:async()=>true},
+      './PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        photoArchive:()=>undefined,photoHash:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+        makePhotoThumbnail:async()=>new Blob(['thumb']),
+        savePhoto:async p=>{
+          inFlight++;if(inFlight>maxInFlight)maxInFlight=inFlight;
+          await new Promise(r=>setTimeout(r,10));
+          inFlight--;
+          if(failOnce.has(p.name)){failOnce.delete(p.name);throw new Error('임시 네트워크 오류');}
+          saved.push({name:p.name,date:p.date,building:p.building,floor:p.floor});
+        },
+      },
+    },{Blob,setTimeout});
+    bucket={states:[[],true,'',false,'26.12.14','104동','33F'],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    const files=Array.from({length:7},(_,i)=>({name:`UP_0${i+1}.jpg`,size:100+i,type:'image/jpeg'}));
+    const fileInput=all(tree,n=>n.type==='input'&&n.props?.type==='file'&&n.props?.multiple)[0];
+    fileInput.props.onChange({target:{files}});
+    for(let i=0;i<40&&bucket.states[3];i++)await new Promise(r=>setTimeout(r,15));
+    await new Promise(r=>setTimeout(r,30));
+    tree=render();
+    assert.equal(maxInFlight,3);
+    assert.equal(saved.length,5);
+    const retryBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-run'))[0];
+    assert(retryBtn);
+    assert(JSON.stringify(retryBtn.props.children).includes('2'));
+    // Retry only the 2 failed files -> both succeed with the original date/building/floor and retry bar disappears.
+    retryBtn.props.onClick();
+    for(let i=0;i<40&&bucket.states[3];i++)await new Promise(r=>setTimeout(r,15));
+    await new Promise(r=>setTimeout(r,30));
+    tree=render();
+    assert.equal(saved.length,7);
+    assert.deepEqual(saved.slice(5).map(x=>`${x.name}@${x.date}/${x.building}/${x.floor}`).sort(),[
+      'UP_02.jpg@2026-12-14/104동/33F',
+      'UP_05.jpg@2026-12-14/104동/33F',
+    ]);
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-run')).length,0);
+  });
   await check('corrupt JSON blocks reads without rewriting source',()=>{for(const key of ['cp_sites','cp_logs']){storage.entries.clear();storage.setItem(key,'{broken');assert.throws(()=>data.readLocalData(storage));assert.equal(storage.getItem(key),'{broken');}});
   await check('invalid arrays and fields are rejected',()=>{storage.entries.clear();storage.setItem('cp_sites','{}');assert.throws(()=>data.readLocalData(storage));assert.throws(()=>data.validateLogs([{...log,building:null}]));});
   await check('defaults contain no unconfirmed temperature volume weather or curing claims',()=>{const input=data.newLog(site.id);same([input.min_temp,input.max_temp,input.volume,input.weather,input.curing_watering,input.curing_protection],[null,null,'','','','']);});

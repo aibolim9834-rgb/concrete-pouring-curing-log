@@ -139,7 +139,22 @@ async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: numb
 }
 
 const PHOTO_ZIP_CONCURRENCY = 6;
+const PHOTO_UPLOAD_CONCURRENCY = 3;
 const PHOTO_ZIP_NAMING_STORAGE_KEY = 'cp_photo_zip_naming_v1';
+
+interface PhotoUploadMeta {
+  iso: string;
+  building: string;
+  floor: string;
+  detailValue: string;
+  vault: PhotoCategory;
+}
+
+interface FailedUploadBatch {
+  files: File[];
+  errors: string[];
+  meta: PhotoUploadMeta;
+}
 
 function readPhotoZipNaming(): PhotoZipNamingMode {
   try {
@@ -453,6 +468,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   // 기존 테스트의 state 인덱스 호환을 위해 ZIP 내려받기 모달 상태는 맨 뒤에 둔다.
   const [zipScope, setZipScope] = useState<'filtered' | 'vault' | 'all' | null>(null);
   const [zipNaming, setZipNaming] = useState<PhotoZipNamingMode>(readPhotoZipNaming);
+  const [failedUploads, setFailedUploads] = useState<FailedUploadBatch | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -474,6 +491,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
 
   useEffect(() => {
     alive.current = true;
+    setFailedUploads(null);
+    setUploadProgress(null);
     const cached = typeof readCachedPhotoList === 'function' ? readCachedPhotoList(site.id) : null;
     if (cached) {
       setPhotos(cached);
@@ -657,6 +676,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setBulkError('');
     setUploadError(null);
     setPendingDuplicate(null);
+    setFailedUploads(null);
     setMessage('');
     try {
       const url = new URL(window.location.href);
@@ -684,9 +704,47 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const fieldError = (field: 'date' | 'building' | 'floor') =>
     uploadError?.field === field ? { 'aria-invalid': true, 'aria-describedby': 'photo-upload-error' } : {};
 
+  async function uploadSinglePhoto(
+    file: File,
+    index: number,
+    total: number,
+    meta: PhotoUploadMeta,
+    normBuilding: string,
+    normFloor: string,
+    vaultTitle: string,
+  ): Promise<SitePhoto> {
+    const id = crypto.randomUUID();
+    const place = `${meta.iso} ${normBuilding} ${normFloor}`;
+    return tracked(
+      {
+        page: '사진',
+        action: '사진 올리기',
+        siteId: site.id,
+        target: `${id} · ${vaultTitle} · ${place} · ${Math.round(file.size / 1024)}KB ${file.type || '형식 모름'} · ${index + 1}/${total}`,
+      },
+      async () => {
+        const thumbnail = await makePhotoThumbnail(file);
+        const photo: SitePhoto = {
+          id,
+          siteId: site.id,
+          date: meta.iso,
+          building: normBuilding,
+          floor: normFloor,
+          ...(meta.vault !== 'alform' ? { category: meta.vault } : {}),
+          ...(meta.detailValue ? { detail: meta.detailValue } : {}),
+          name: file.name,
+          size: file.size,
+          createdAt: Date.now(),
+        };
+        await savePhoto(photo, file, thumbnail);
+        return photo;
+      },
+    );
+  }
+
   async function uploadBatch(
     files: File[],
-    meta: { iso: string; building: string; floor: string; detailValue: string; vault: PhotoCategory },
+    meta: PhotoUploadMeta,
     skippedDuplicates = 0,
   ): Promise<void> {
     if (!files.length || lock.current) return;
@@ -695,57 +753,58 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     const normFloor = normalizePhotoFloor(meta.floor);
     lock.current = true;
     setBusy(true);
+    setFailedUploads(null);
+    setUploadProgress({ done: 0, total: files.length });
+    setMessage(`0 / ${files.length}장 처리 중`);
     let saved = 0;
-    const errors: string[] = [];
+    let nextIndex = 0;
+    let finished = 0;
+    const failedSlots: ({ file: File; error: string } | null)[] = new Array(files.length).fill(null);
     try {
-      for (let i = 0; i < files.length; i++) {
-        if (!alive.current) break;
-        setMessage(`${i + 1} / ${files.length}장 처리 중`);
-        try {
-          const file = files[i];
-          const id = crypto.randomUUID();
-          const place = `${meta.iso} ${normBuilding} ${normFloor}`;
-          await tracked(
-            {
-              page: '사진',
-              action: '사진 올리기',
-              siteId: site.id,
-              target: `${id} · ${vaultInfo.title} · ${place} · ${Math.round(file.size / 1024)}KB ${file.type || '형식 모름'} · ${i + 1}/${files.length}`,
-            },
-            async () => {
-              const thumbnail = await makePhotoThumbnail(file);
-              const photo: SitePhoto = {
-                id,
-                siteId: site.id,
-                date: meta.iso,
-                building: normBuilding,
-                floor: normFloor,
-                ...(meta.vault !== 'alform' ? { category: meta.vault } : {}),
-                ...(meta.detailValue ? { detail: meta.detailValue } : {}),
-                name: file.name,
-                size: file.size,
-                createdAt: Date.now(),
-              };
-              await savePhoto(photo, file, thumbnail);
+      const workerCount = Math.min(PHOTO_UPLOAD_CONCURRENCY, files.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIndex < files.length && alive.current) {
+            const idx = nextIndex++;
+            const file = files[idx];
+            try {
+              const photo = await uploadSinglePhoto(file, idx, files.length, meta, normBuilding, normFloor, vaultInfo.title);
               saved++;
               if (alive.current) setPhotos(rows => [...rows, photo]);
-            },
-          );
-        } catch (e) {
-          errors.push(`${files[i].name}: ${e instanceof Error ? e.message : '저장 실패'}`);
-        }
-      }
+            } catch (e) {
+              failedSlots[idx] = { file, error: `${file.name}: ${e instanceof Error ? e.message : '저장 실패'}` };
+            }
+            finished++;
+            if (alive.current) {
+              setUploadProgress({ done: finished, total: files.length });
+              setMessage(`${finished} / ${files.length}장 처리 중`);
+            }
+          }
+        }),
+      );
+      const failedItems = failedSlots.filter((item): item is { file: File; error: string } => item !== null);
       if (alive.current) {
-        setMonth(m => m && meta.iso.slice(0, 7));
-        setFilter('');
-        setDay(photoGroupKey({ date: meta.iso, building: normBuilding }));
+        if (failedItems.length) {
+          setFailedUploads({
+            files: failedItems.map(item => item.file),
+            errors: failedItems.map(item => item.error),
+            meta,
+          });
+        }
+        if (saved > 0) {
+          setMonth(m => m && meta.iso.slice(0, 7));
+          setFilter('');
+          setDay(photoGroupKey({ date: meta.iso, building: normBuilding }));
+        }
         const skippedNote = skippedDuplicates > 0 ? ` · 중복 ${skippedDuplicates}장 제외` : '';
-        setMessage(`${saved}장 저장 완료${skippedNote}${errors.length ? ` · ${errors.join(' / ')}` : ''}`);
+        const errorText = failedItems.map(item => item.error).join(' / ');
+        setMessage(`${saved}장 저장 완료${skippedNote}${errorText ? ` · ${errorText}` : ''}`);
       }
     } finally {
       lock.current = false;
       if (alive.current) {
         setBusy(false);
+        setUploadProgress(null);
         if (input.current) input.current.value = '';
       }
     }
@@ -1254,6 +1313,46 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           <p className="ui-note">JPG · PNG · WebP / 한 장당 20MB 이하</p>
         </div>
 
+        {uploadProgress && (
+          <div className="photo-upload-progress" role="status" aria-live="polite">
+            <span className="photo-upload-progress-text">
+              {uploadProgress.done} / {uploadProgress.total}장 저장 중
+            </span>
+            <span className="photo-upload-progress-track" aria-hidden="true">
+              <i style={{ width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%` }} />
+            </span>
+          </div>
+        )}
+        {failedUploads && !photoBusy && (
+          <div className="photo-retry-bar" role="alert">
+            <div className="photo-retry-info">
+              <span className="photo-retry-badge">{failedUploads.files.length}장 저장 실패</span>
+              <span className="photo-retry-names" title={failedUploads.errors.join('\n')}>
+                {failedUploads.files.map(f => f.name).join(', ')}
+              </span>
+            </div>
+            <div className="photo-retry-actions">
+              <button
+                type="button"
+                className="ui-button ui-primary photo-retry-run"
+                disabled={blocked || photoBusy}
+                onClick={() => {
+                  const retryTarget = failedUploads;
+                  void uploadBatch(retryTarget.files, retryTarget.meta, 0);
+                }}
+              >
+                실패 {failedUploads.files.length}장 다시 올리기
+              </button>
+              <button
+                type="button"
+                className="ui-button photo-retry-dismiss"
+                onClick={() => setFailedUploads(null)}
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        )}
         <p className="photo-status ui-note" role="status">
           {message || (cloudStorageEnabled() ? '' : '사진은 이 브라우저에 저장됩니다. 기존 자료 백업에는 사진이 포함되지 않습니다.')}
         </p>
