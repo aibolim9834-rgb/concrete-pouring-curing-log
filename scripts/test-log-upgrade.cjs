@@ -1619,6 +1619,7 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>'',xlsxWorkbook:()=>''},
       '@/lib/progress-image':{progressImage:async()=>''},
       '@/lib/progress-editor':load('lib/progress-editor.ts'),
+      'next/dynamic':{default:()=>'Progress3DModal'},
     };
     const win={
       document:{
@@ -2430,7 +2431,7 @@ function uiHarness(file, name, props, extra = {}) {
     const doc={version:1,buildings:[{id:'b1',name:'101동',stages:[{id:'f1',name:'1F',order:1}],records:{}}]};
     const savedColors=[];
     const mod=load('components/PouringProgress.tsx',{
-      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},'next/dynamic':{default:()=>'Progress3DModal'},
       'clsx':{clsx:(...v)=>v.filter(Boolean).join(' ')},'tailwind-merge':{twMerge:v=>v},
       '@/lib/date-only':load('lib/date-only.ts',{'./pouring-progress':model}),
       '@/lib/progress-schedule':load('lib/progress-schedule.ts'),

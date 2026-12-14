@@ -11,7 +11,7 @@
     "check": "npm run lint && tsc --noEmit && npm test",
     "check:events": "node scripts/check-client-events.cjs",
     "backup:cloud": "node scripts/export-cloud-backup.cjs",
-    "test": "node scripts/test-data-safety.cjs && node scripts/test-log-upgrade.cjs && node scripts/test-pouring-progress.cjs && node scripts/test-progress-print.cjs && node scripts/test-progress-schedule.cjs && node scripts/test-progress-structure.cjs && node scripts/test-same-day-progress.cjs && node scripts/test-daily-report.cjs && node scripts/test-weather.cjs && node scripts/test-weather-warning.cjs && node scripts/test-event-log.cjs && node scripts/test-photo-archive.cjs && node scripts/test-write-guard.cjs"
+    "test": "node scripts/test-data-safety.cjs && node scripts/test-log-upgrade.cjs && node scripts/test-pouring-progress.cjs && node scripts/test-progress-print.cjs && node scripts/test-progress-schedule.cjs && node scripts/test-progress-structure.cjs && node scripts/test-same-day-progress.cjs && node scripts/test-progress-3d.cjs && node scripts/test-daily-report.cjs && node scripts/test-weather.cjs && node scripts/test-weather-warning.cjs && node scripts/test-event-log.cjs && node scripts/test-photo-archive.cjs && node scripts/test-write-guard.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1182.0",
@@ -23,12 +23,14 @@
     "pretendard": "1.3.9",
     "react": "19.0.9",
     "react-dom": "19.0.9",
-    "tailwind-merge": "^2.3.0"
+    "tailwind-merge": "^2.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.9",
     "@types/react": "19.0.14",
     "@types/react-dom": "19.0.6",
+    "@types/three": "^0.187.0",
     "autoprefixer": "^10.4.19",
     "eslint": "^9.39.5",
     "eslint-config-next": "^15.5.29",

@@ -186,7 +186,7 @@
    Table internals, in-cell editors, swatches and the picker icon inside date fields keep their compact sizes. */
 @media screen and (pointer:coarse) {
   .concrete-app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea) { font-size:16px!important; }
-  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close,.photo-zoom-btn,.log-search-clear,.site-search-clear) { min-block-size:44px; }
+  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close,.photo-zoom-btn,.log-search-clear,.site-search-clear,.p3d-btn,.p3d-seg-btn) { min-block-size:44px; }
   .concrete-app summary { padding-block:13px; }
 }
 
@@ -1678,4 +1678,435 @@
     background:#15803D;
     color:#FFFFFF;
   }
+}
+
+/* 3D 건축 모형 타설현황 모달 (기본: 다크 스튜디오) */
+.concrete-app .progress-3d-trigger {
+  border-color:var(--b-action);
+  background:var(--b-surface);
+  color:var(--b-ink);
+  font-weight:700;
+}
+.concrete-app .progress-3d-trigger:hover:not(:disabled) {
+  border-color:var(--b-brand);
+  color:var(--b-brand);
+}
+.p3d-overlay {
+  --p3d-bg:#F0EEE7;
+  --p3d-surface:rgba(255,255,255,0.92);
+  --p3d-soft:#F6F5F0;
+  --p3d-ink:#18181B;
+  --p3d-muted:#6B6E75;
+  --p3d-line:#E6E4DD;
+  --p3d-control:#D4D1C8;
+  --p3d-brand:#EA580C;
+  --p3d-action:#18181B;
+  position:fixed;
+  inset:0;
+  z-index:120;
+  background:var(--p3d-bg);
+  color:var(--p3d-ink);
+  overflow:hidden;
+  user-select:none;
+}
+.p3d-overlay.is-dark {
+  --p3d-bg:#11151D;
+  --p3d-surface:rgba(20,25,34,0.92);
+  --p3d-soft:#1D2432;
+  --p3d-ink:#F4F4F5;
+  --p3d-muted:#A1A1AA;
+  --p3d-line:#2B3445;
+  --p3d-control:#3B465C;
+  --p3d-action:#EA580C;
+}
+.p3d-viewport {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+}
+.p3d-viewport canvas {
+  display:block;
+  width:100%;
+  height:100%;
+  touch-action:none;
+}
+.p3d-error-box {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%, -50%);
+  z-index:20;
+  background:var(--p3d-surface);
+  border:1px solid var(--p3d-line);
+  border-radius:12px;
+  padding:20px 24px;
+  display:grid;
+  gap:12px;
+  justify-items:center;
+  text-align:center;
+}
+.p3d-error-box p { margin:0; font-size:13.5px; font-weight:600; }
+.p3d-labels-layer {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:4;
+  overflow:hidden;
+}
+.p3d-pin {
+  position:absolute;
+  transform:translate(-50%, -100%);
+  background:rgba(255,255,255,0.94);
+  color:#18181B;
+  border:1.5px solid #18181B;
+  border-radius:7px;
+  padding:2px 7px;
+  text-align:center;
+  white-space:nowrap;
+  box-shadow:0 4px 12px rgba(0,0,0,0.14);
+  font-variant-numeric:tabular-nums;
+}
+.p3d-overlay.is-dark .p3d-pin {
+  background:rgba(20,25,34,0.92);
+  color:#F4F4F5;
+  border-color:#EA580C;
+}
+.p3d-pin b { display:block; font-size:11.5px; font-weight:800; line-height:1.2; }
+.p3d-pin span { display:block; font-size:10px; font-weight:700; color:var(--p3d-brand); line-height:1.2; }
+.p3d-pin.is-done span { color:#22C55E; }
+.p3d-pin.is-context {
+  background:rgba(255,255,255,0.68);
+  border:1px solid #C4C1B8;
+  color:#6B6E75;
+  padding:1px 6px;
+  box-shadow:none;
+}
+.p3d-overlay.is-dark .p3d-pin.is-context {
+  background:rgba(24,30,40,0.65);
+  border-color:#3B465C;
+  color:#9CA3AF;
+}
+.p3d-pin.is-context b { font-size:10.5px; font-weight:600; }
+
+.p3d-top-hud {
+  position:absolute;
+  top:12px;
+  left:14px;
+  right:14px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:8px;
+  pointer-events:none;
+  z-index:10;
+}
+.p3d-card {
+  pointer-events:auto;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  background:var(--p3d-surface);
+  backdrop-filter:blur(12px);
+  border:1px solid var(--p3d-line);
+  border-radius:10px;
+  padding:7px 10px;
+  box-shadow:0 8px 24px rgba(0,0,0,0.16);
+}
+.p3d-badge {
+  font-size:11px;
+  font-weight:700;
+  padding:2px 6px;
+  border-radius:4px;
+  background:var(--p3d-soft);
+  border:1px solid var(--p3d-line);
+  color:var(--p3d-muted);
+  white-space:nowrap;
+}
+.p3d-badge.is-cad {
+  background:var(--p3d-brand);
+  border-color:var(--p3d-brand);
+  color:#fff;
+}
+.p3d-title {
+  margin:0;
+  font-size:14px;
+  font-weight:800;
+  letter-spacing:-0.02em;
+  color:var(--p3d-ink);
+}
+.p3d-kpi {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px;
+  border-radius:6px;
+  background:var(--p3d-soft);
+  border:1px solid var(--p3d-line);
+  font-size:11.5px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  color:var(--p3d-muted);
+}
+.p3d-kpi strong { font-weight:800; color:var(--p3d-ink); }
+.p3d-kpi strong.is-accent { color:var(--p3d-brand); }
+
+.p3d-controls-grid {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.p3d-preset-row,
+.p3d-toggle-row {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px;
+}
+.p3d-seg {
+  display:inline-flex;
+  background:var(--p3d-soft);
+  border:1px solid var(--p3d-line);
+  border-radius:7px;
+  padding:2px;
+  gap:2px;
+}
+.p3d-seg button {
+  height:26px;
+  min-block-size:26px;
+  padding:0 8px;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:var(--p3d-muted);
+  font-size:11.5px;
+  font-weight:700;
+  font-family:inherit;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.p3d-seg button.is-active {
+  background:var(--p3d-action);
+  color:#fff;
+}
+.p3d-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  height:30px;
+  min-block-size:30px;
+  padding:0 9px;
+  border:1px solid var(--p3d-control);
+  border-radius:7px;
+  background:var(--p3d-surface);
+  color:var(--p3d-ink);
+  font-size:11.5px;
+  font-weight:700;
+  font-family:inherit;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.p3d-btn:hover:not(:disabled) { border-color:var(--p3d-brand); }
+.p3d-btn:disabled { opacity:0.45; cursor:not-allowed; }
+.p3d-btn.is-on {
+  border-color:var(--p3d-action);
+  background:var(--p3d-soft);
+}
+.p3d-btn.is-accent,
+.p3d-btn.is-primary {
+  background:var(--p3d-action);
+  border-color:var(--p3d-action);
+  color:#fff;
+}
+.p3d-close-btn { width:30px; padding:0; }
+
+.p3d-mob-actions,
+.p3d-mob-only,
+.p3d-mob-drawer { display:none; }
+
+.p3d-bottom-hud {
+  position:absolute;
+  left:14px;
+  right:14px;
+  bottom:12px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  background:var(--p3d-surface);
+  backdrop-filter:blur(12px);
+  border:1px solid var(--p3d-line);
+  border-radius:10px;
+  padding:8px 12px;
+  box-shadow:0 8px 24px rgba(0,0,0,0.18);
+  z-index:10;
+}
+.p3d-date-pill {
+  min-width:96px;
+  text-align:center;
+  padding:4px 8px;
+  border-radius:6px;
+  background:var(--p3d-soft);
+  border:1px solid var(--p3d-line);
+  font-size:13px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+  color:var(--p3d-ink);
+}
+.p3d-slider-box {
+  flex:1 1 180px;
+  display:grid;
+  gap:2px;
+}
+.p3d-slider-box input[type="range"] {
+  width:100%;
+  accent-color:var(--p3d-brand);
+  cursor:pointer;
+  margin:0;
+}
+.p3d-slider-meta {
+  display:flex;
+  justify-content:space-between;
+  font-size:10.5px;
+  color:var(--p3d-muted);
+  font-variant-numeric:tabular-nums;
+}
+.p3d-legend {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  padding-left:8px;
+  border-left:1px solid var(--p3d-line);
+}
+.p3d-legend-item {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  font-size:11px;
+  font-weight:600;
+  color:var(--p3d-ink);
+}
+.p3d-swatch {
+  width:10px;
+  height:10px;
+  border-radius:2px;
+  border:1px solid rgba(255,255,255,0.22);
+}
+.p3d-swatch.is-glass {
+  background:rgba(148,163,184,0.24);
+  border:1px solid rgba(148,163,184,0.6);
+}
+
+.p3d-tooltip {
+  position:fixed;
+  pointer-events:none;
+  z-index:130;
+  background:rgba(15,18,24,0.96);
+  color:#fff;
+  border:1px solid rgba(255,255,255,0.14);
+  border-radius:9px;
+  padding:8px 11px;
+  font-size:12px;
+  min-width:172px;
+  box-shadow:0 12px 28px rgba(0,0,0,0.32);
+  font-variant-numeric:tabular-nums;
+}
+.p3d-tt-head {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-weight:800;
+  font-size:12.5px;
+  margin-bottom:4px;
+}
+.p3d-tt-dot {
+  width:9px;
+  height:9px;
+  border-radius:2px;
+  border:1px solid rgba(255,255,255,0.4);
+}
+.p3d-tt-row {
+  display:flex;
+  justify-content:space-between;
+  gap:12px;
+  font-size:11.5px;
+  color:#D4D4D8;
+  margin-top:2px;
+}
+.p3d-tt-row strong { color:#fff; font-weight:700; }
+.p3d-tt-row strong.is-fast { color:#4ADE80; }
+.p3d-tt-row strong.is-late { color:#FB923C; }
+
+@media screen and (max-width:760px) {
+  .p3d-pc-only,
+  .p3d-pc-controls { display:none !important; }
+  .p3d-mob-actions { display:flex; }
+  .p3d-mob-only { display:inline-flex; }
+  .p3d-top-hud {
+    top:8px;
+    left:8px;
+    right:8px;
+    flex-wrap:nowrap;
+    align-items:center;
+  }
+  .p3d-title-card {
+    flex:1 1 auto;
+    min-inline-size:0;
+    padding:6px 8px;
+    gap:5px;
+  }
+  .p3d-title {
+    font-size:13px;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    max-inline-size:120px;
+  }
+  .p3d-mob-actions {
+    flex:none;
+    padding:5px 6px;
+    gap:4px;
+  }
+  .p3d-mob-drawer {
+    display:block;
+    position:absolute;
+    top:58px;
+    left:8px;
+    right:8px;
+    z-index:15;
+    background:var(--p3d-surface);
+    backdrop-filter:blur(14px);
+    border:1px solid var(--p3d-line);
+    border-radius:10px;
+    padding:10px;
+    box-shadow:0 12px 30px rgba(0,0,0,0.3);
+  }
+  .p3d-mob-drawer .p3d-controls-grid {
+    display:grid;
+    gap:8px;
+  }
+  .p3d-mob-drawer .p3d-seg {
+    display:grid;
+    grid-auto-flow:column;
+    grid-auto-columns:1fr;
+  }
+  .p3d-bottom-hud {
+    left:8px;
+    right:8px;
+    bottom:8px;
+    padding:7px 8px;
+    gap:6px;
+    flex-wrap:nowrap;
+  }
+  .p3d-date-pill {
+    min-width:76px;
+    font-size:11.5px;
+    padding:4px 6px;
+  }
+  .p3d-slider-box { min-inline-size:0; }
 }
