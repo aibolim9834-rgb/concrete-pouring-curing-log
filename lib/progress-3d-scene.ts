@@ -69,10 +69,30 @@ interface FloorMeshEntry {
   mesh: THREE.Mesh;
   slab: THREE.Mesh | null;
   edge: THREE.LineSegments;
-  solidMat: THREE.MeshStandardMaterial;
+  baseMat: THREE.MeshStandardMaterial;
   isBasement: boolean;
   poured: boolean;
   rec: SimFloorRecord | null;
+}
+
+interface FloorMaterialPool {
+  pouredDark: THREE.MeshStandardMaterial;
+  pouredLight: THREE.MeshStandardMaterial;
+  recent: THREE.MeshStandardMaterial;
+  basementDark: THREE.MeshStandardMaterial;
+  basementLight: THREE.MeshStandardMaterial;
+  hover: THREE.MeshStandardMaterial;
+  getMonthMat: (hex: string, dark: boolean) => THREE.MeshStandardMaterial;
+}
+
+interface DomPinEntry {
+  anchor: BuildingAnchor;
+  el: HTMLDivElement;
+  subEl: HTMLSpanElement | null;
+  lastSub: string;
+  lastDone: boolean;
+  lastVisible: boolean;
+  lastTransform: string;
 }
 
 interface BuildingAnchor {
@@ -109,17 +129,93 @@ function ceramicTint(hex: string, dark: boolean): THREE.Color {
   return c;
 }
 
+/** 상태·월별 공유 머티리얼 풀을 생성해 층별 중복 머티리얼 할당을 제거한다. */
+function createFloorMaterialPool(
+  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
+): FloorMaterialPool {
+  const track = (m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
+    disposables.materials.push(m);
+    return m;
+  };
+  const monthCache = new Map<string, THREE.MeshStandardMaterial>();
+  return {
+    pouredDark: track(new THREE.MeshStandardMaterial({ color: 0xD6D9E0, roughness: 0.78, metalness: 0.04 })),
+    pouredLight: track(new THREE.MeshStandardMaterial({ color: 0xEFECE4, roughness: 0.78, metalness: 0.04 })),
+    recent: track(new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.72, metalness: 0.05 })),
+    basementDark: track(new THREE.MeshStandardMaterial({ color: 0x5B7A9E, roughness: 0.68, metalness: 0.05 })),
+    basementLight: track(new THREE.MeshStandardMaterial({ color: 0x8BA3BE, roughness: 0.72, metalness: 0.04 })),
+    hover: track(new THREE.MeshStandardMaterial({
+      color: 0xEA580C,
+      roughness: 0.72,
+      metalness: 0.05,
+      emissive: 0xEA580C,
+      emissiveIntensity: 0.35,
+    })),
+    getMonthMat(hex: string, dark: boolean): THREE.MeshStandardMaterial {
+      const norm = hex || '#B6E6FF';
+      const key = `${dark ? 'd' : 'l'}:${norm}`;
+      const cached = monthCache.get(key);
+      if (cached) return cached;
+      const mat = track(new THREE.MeshStandardMaterial({
+        color: ceramicTint(norm, dark),
+        roughness: 0.78,
+        metalness: 0.04,
+      }));
+      monthCache.set(key, mat);
+      return mat;
+    },
+  };
+}
+
+/** 3D 동 라벨 핀 DOM 노드를 한 번만 생성해 프레임마다 React 리렌더 없이 위치만 갱신한다. */
+function createDomPins(container: HTMLElement, anchors: readonly BuildingAnchor[]): DomPinEntry[] {
+  container.replaceChildren();
+  const frag = document.createDocumentFragment();
+  const pins: DomPinEntry[] = [];
+  for (const anchor of anchors) {
+    const el = document.createElement('div');
+    el.className = `p3d-pin${anchor.context ? ' is-context' : ''}`;
+    el.style.left = '0px';
+    el.style.top = '0px';
+    el.style.display = 'none';
+    const b = document.createElement('b');
+    b.textContent = anchor.text;
+    el.appendChild(b);
+    let subEl: HTMLSpanElement | null = null;
+    if (!anchor.context) {
+      subEl = document.createElement('span');
+      subEl.textContent = anchor.sub;
+      el.appendChild(subEl);
+    }
+    frag.appendChild(el);
+    pins.push({
+      anchor,
+      el,
+      subEl,
+      lastSub: anchor.sub,
+      lastDone: anchor.done,
+      lastVisible: false,
+      lastTransform: '',
+    });
+  }
+  container.appendChild(frag);
+  return pins;
+}
+
 function createEnvironment(
   scene: THREE.Scene,
   data: Resolved3DScene,
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
 ): {
+  board: THREE.Mesh;
   boardMat: THREE.MeshStandardMaterial;
   roadMat: THREE.MeshStandardMaterial;
   siteMat: THREE.MeshStandardMaterial;
   parkMat: THREE.MeshStandardMaterial;
   amenityMat: THREE.MeshStandardMaterial;
-  basementSlab: THREE.Mesh | null;
+  basementGroup: THREE.Group | null;
+  basementMat: THREE.MeshStandardMaterial | null;
+  basementEdgeMat: THREE.LineBasicMaterial | null;
 } {
   const group = new THREE.Group();
   scene.add(group);
@@ -138,7 +234,7 @@ function createEnvironment(
   grid.position.set(data.centerX, -0.28, data.centerZ);
   group.add(grid);
 
-  const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92 }));
+  const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92, transparent: true, opacity: 1 }));
   for (const r of data.roads) {
     const rm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(r.width, 0.14, r.depth)), roadMat);
     rm.position.set(r.cx, -0.22, r.cz);
@@ -171,15 +267,23 @@ function createEnvironment(
     group.add(pMesh);
   }
 
-  let basementSlab: THREE.Mesh | null = null;
+  let basementGroup: THREE.Group | null = null;
+  let basementMat: THREE.MeshStandardMaterial | null = null;
+  let basementEdgeMat: THREE.LineBasicMaterial | null = null;
   if (data.basementBoundary.length >= 3) {
+    basementGroup = new THREE.Group();
     const bGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.basementBoundary), { depth: 6.4, bevelEnabled: false }));
-    const bMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x94A3B8, roughness: 0.7, transparent: true, opacity: 0.22, side: THREE.DoubleSide }));
-    basementSlab = new THREE.Mesh(bGeo, bMat);
+    basementMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x38BDF8, roughness: 0.65, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide }));
+    const basementSlab = new THREE.Mesh(bGeo, basementMat);
     basementSlab.rotation.x = -Math.PI / 2;
     basementSlab.position.y = -6.8;
-    basementSlab.visible = false;
-    group.add(basementSlab);
+    basementEdgeMat = trackMat(new THREE.LineBasicMaterial({ color: 0x7DD3FC, transparent: true, opacity: 0.72 }));
+    const basementEdges = new THREE.LineSegments(trackGeo(new THREE.EdgesGeometry(bGeo, 25)), basementEdgeMat);
+    basementEdges.rotation.x = -Math.PI / 2;
+    basementEdges.position.y = -6.8;
+    basementGroup.add(basementSlab, basementEdges);
+    basementGroup.visible = false;
+    group.add(basementGroup);
   }
 
   if (data.zoneDivider) {
@@ -193,7 +297,7 @@ function createEnvironment(
     group.add(dLine);
   }
 
-  const amenityMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2C3547, roughness: 0.84 }));
+  const amenityMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2C3547, roughness: 0.84, transparent: true, opacity: 1 }));
   const amenityEdgeMat = trackMat(new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 }));
   for (const am of data.amenities) {
     const h = am.height ?? (am.area > 600 ? 5.6 : 4.0);
@@ -208,18 +312,19 @@ function createEnvironment(
     group.add(edges);
   }
 
-  return { boardMat, roadMat, siteMat, parkMat, amenityMat, basementSlab };
+  return { board, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
 }
 
 function createBuildingMeshes(
   scene: THREE.Scene,
   data: Resolved3DScene,
   shared: {
-    glassMat: THREE.MeshPhysicalMaterial;
+    glassMat: THREE.MeshStandardMaterial;
     wireEdgeMat: THREE.LineBasicMaterial;
     slabBandMat: THREE.MeshStandardMaterial;
     contextMat: THREE.MeshStandardMaterial;
     contextEdgeMat: THREE.LineBasicMaterial;
+    pool: FloorMaterialPool;
   },
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
 ): {
@@ -229,7 +334,6 @@ function createBuildingMeshes(
   maxHeight: number;
 } {
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => { disposables.geometries.push(g); return g; };
-  const trackMat = <T extends THREE.Material>(m: T): T => { disposables.materials.push(m); return m; };
 
   const contextGroup = new THREE.Group();
   const activeGroup = new THREE.Group();
@@ -282,8 +386,7 @@ function createBuildingMeshes(
     for (let i = below.length - 1; i >= 0; i--) {
       const stage = below[i];
       yBelow -= BASEMENT_H;
-      const solidMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.82, metalness: 0.03 }));
-      const mesh = new THREE.Mesh(geoBase, solidMat);
+      const mesh = new THREE.Mesh(geoBase, shared.pool.basementDark);
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = yBelow;
       mesh.receiveShadow = true;
@@ -291,7 +394,7 @@ function createBuildingMeshes(
       edge.rotation.x = -Math.PI / 2;
       edge.position.y = yBelow;
       activeGroup.add(mesh, edge);
-      const entry: FloorMeshEntry = { item, stage, mesh, slab: null, edge, solidMat, isBasement: true, poured: false, rec: null };
+      const entry: FloorMeshEntry = { item, stage, mesh, slab: null, edge, baseMat: shared.pool.basementDark, isBasement: true, poured: false, rec: null };
       mesh.userData = { entry };
       interactMeshes.push(mesh);
       bFloors.push(entry);
@@ -303,8 +406,7 @@ function createBuildingMeshes(
       const isPh = stage.order >= 1000 || /^PH|옥탑/i.test(stage.name);
       const isFirst = i === 0 && !isPh;
       const h = isFirst ? firstH : floorH;
-      const solidMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xD6D9E0, roughness: 0.78, metalness: 0.04 }));
-      const mesh = new THREE.Mesh(isPh ? geoPh : isFirst ? geoFirst : geoStd, solidMat);
+      const mesh = new THREE.Mesh(isPh ? geoPh : isFirst ? geoFirst : geoStd, shared.pool.pouredDark);
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = yCur;
       mesh.castShadow = true;
@@ -312,13 +414,14 @@ function createBuildingMeshes(
       const slab = new THREE.Mesh(isPh ? geoPhSlab : geoSlab, shared.slabBandMat);
       slab.rotation.x = -Math.PI / 2;
       slab.position.y = yCur + h - SLAB_BAND_H;
-      slab.castShadow = true;
+      // 바로 아래 층 메쉬가 이미 그림자를 드리우므로 슬래브 띠의 중복 그림자 패스를 생략한다.
+      slab.castShadow = false;
       slab.receiveShadow = true;
       const edge = new THREE.LineSegments(isPh ? edgePh : isFirst ? edgeFirst : edgeStd, shared.wireEdgeMat);
       edge.rotation.x = -Math.PI / 2;
       edge.position.y = yCur;
       activeGroup.add(mesh, slab, edge);
-      const entry: FloorMeshEntry = { item, stage, mesh, slab, edge, solidMat, isBasement: false, poured: false, rec: null };
+      const entry: FloorMeshEntry = { item, stage, mesh, slab, edge, baseMat: shared.pool.pouredDark, isBasement: false, poured: false, rec: null };
       mesh.userData = { entry };
       interactMeshes.push(mesh);
       bFloors.push(entry);
@@ -328,7 +431,7 @@ function createBuildingMeshes(
     if (yCur > maxHeight) maxHeight = yCur;
     anchors.push({
       id: item.building.id,
-      text: item.label,
+      text: item.pinLabel,
       sub: '미착수',
       done: false,
       context: false,
@@ -348,7 +451,8 @@ export function mountProgress3DScene(
   data: Resolved3DScene,
   callbacks: {
     onHover: (info: Progress3DHoverInfo | null) => void;
-    onLabels: (labels: Progress3DLabelItem[]) => void;
+    onLabels?: (labels: Progress3DLabelItem[]) => void;
+    labelsContainer?: HTMLElement | null;
   },
 ): Progress3DController {
   const isCompact = container.clientWidth <= 760;
@@ -356,7 +460,7 @@ export function mountProgress3DScene(
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCompact ? 1.5 : 2));
   renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -393,7 +497,8 @@ export function mountProgress3DScene(
   scene.add(hemiLight, sunLight, rimLight);
 
   const disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] } = { geometries: [], materials: [] };
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xCBD5E1, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.13, depthWrite: false });
+  const pool = createFloorMaterialPool(disposables);
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.32, metalness: 0.05, transparent: true, opacity: 0.13, depthWrite: false });
   const wireEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.34 });
   const slabBandMat = new THREE.MeshStandardMaterial({ color: 0x94A3B8, roughness: 0.72, metalness: 0.05 });
   const activeCapMat = new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.45, metalness: 0.08, emissive: 0xEA580C, emissiveIntensity: 0.18 });
@@ -402,20 +507,43 @@ export function mountProgress3DScene(
   disposables.materials.push(glassMat, wireEdgeMat, slabBandMat, activeCapMat, contextMat, contextEdgeMat);
 
   const env = createEnvironment(scene, data, disposables);
-  const built = createBuildingMeshes(scene, data, { glassMat, wireEdgeMat, slabBandMat, contextMat, contextEdgeMat }, disposables);
+  const built = createBuildingMeshes(scene, data, { glassMat, wireEdgeMat, slabBandMat, contextMat, contextEdgeMat, pool }, disposables);
+  const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
 
-  // Focus center of active buildings (so 1공구 sits naturally in view)
+  // 고층(35~40층)·좁은 대지·세로(모바일 390px) 뷰포트에서도 상단/측면 잘림 없이 단지 전체가 들어오도록 거리와 시점 높이를 산출한다.
+  const sBoundsFinal = Math.max(160, data.span * 0.85, built.maxHeight * 1.25);
+  sunLight.shadow.camera.left = -sBoundsFinal;
+  sunLight.shadow.camera.right = sBoundsFinal;
+  sunLight.shadow.camera.top = sBoundsFinal;
+  sunLight.shadow.camera.bottom = -sBoundsFinal;
+  sunLight.shadow.camera.updateProjectionMatrix();
+  controls.maxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 5.2);
+
   const focusX = data.buildings.length
     ? data.buildings.reduce((s, b) => s + b.cx, 0) / data.buildings.length
     : data.centerX;
   const focusZ = data.buildings.length
     ? data.buildings.reduce((s, b) => s - b.cy, 0) / data.buildings.length
     : data.centerZ;
-  const midY = Math.min(34, Math.max(14, built.maxHeight * 0.32));
-  const dist = Math.max(155, data.span * 1.12);
+  const midY = Math.max(14, Math.min(built.maxHeight * 0.44, 68));
+  const getPresetPose = (preset: CameraPreset): { pos: [number, number, number]; target: [number, number, number] } => {
+    const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
+    const portraitScale = aspect < 1 ? Math.min(1.85, (1 / Math.max(0.5, aspect)) * 0.92) : 1;
+    const dist = Math.max(155, data.span * 1.15, built.maxHeight * 2.15) * portraitScale;
+    const cx = data.centerX;
+    const cz = data.centerZ;
+    const map: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
+      hero: { pos: [focusX - dist * 0.65, Math.max(95, midY + dist * 0.48), focusZ + dist * 0.68], target: [(focusX + cx) / 2, midY, (focusZ + cz) / 2] },
+      se: { pos: [cx + dist * 0.72, Math.max(105, midY + dist * 0.52), cz + dist * 0.72], target: [cx, midY, cz] },
+      focus: { pos: [focusX - dist * 0.48, Math.max(64, midY + dist * 0.24), focusZ + dist * 0.36], target: [focusX, midY * 0.85, focusZ] },
+      top: { pos: [cx, Math.max(240, built.maxHeight + dist * 1.32), cz + 35], target: [cx, 0, cz] },
+    };
+    return map[preset];
+  };
 
-  camera.position.set(focusX - dist * 0.65, Math.max(95, dist * 0.54), focusZ + dist * 0.68);
-  controls.target.set((focusX + data.centerX) / 2, midY, (focusZ + data.centerZ) / 2);
+  const initialPose = getPresetPose('hero');
+  camera.position.set(...initialPose.pos);
+  controls.target.set(...initialPose.target);
   controls.update();
 
   let currentView: Progress3DViewState = {
@@ -426,17 +554,111 @@ export function mountProgress3DScene(
   let camAnim: { t0: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0v: THREE.Vector3; t1v: THREE.Vector3 } | null = null;
   let pointerDown = false;
   let rafId = 0;
+  let needsRender = false;
+  let disposed = false;
+
+  const projVec = new THREE.Vector3();
+  const prevCamPos = new THREE.Vector3();
+  const prevTarget = new THREE.Vector3();
+
+  const syncLabels = (): void => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (domPins) {
+      for (const pin of domPins) {
+        const a = pin.anchor;
+        if (!currentView.showLabels || (a.context && !currentView.showContext)) {
+          if (pin.lastVisible) {
+            pin.el.style.display = 'none';
+            pin.lastVisible = false;
+          }
+          continue;
+        }
+        projVec.set(a.x, a.y, a.z).project(camera);
+        const visible = projVec.z <= 1;
+        if (!visible) {
+          if (pin.lastVisible) {
+            pin.el.style.display = 'none';
+            pin.lastVisible = false;
+          }
+          continue;
+        }
+        if (!pin.lastVisible) {
+          pin.el.style.display = '';
+          pin.lastVisible = true;
+        }
+        if (pin.subEl && pin.lastSub !== a.sub) {
+          pin.subEl.textContent = a.sub;
+          pin.lastSub = a.sub;
+        }
+        if (pin.lastDone !== a.done) {
+          pin.el.classList.toggle('is-done', a.done);
+          pin.lastDone = a.done;
+        }
+        const x = Math.round((projVec.x * 0.5 + 0.5) * w);
+        const y = Math.round((-projVec.y * 0.5 + 0.5) * h);
+        const tf = `translate3d(${x}px,${y}px,0) translate(-50%,-100%)`;
+        if (pin.lastTransform !== tf) {
+          pin.el.style.transform = tf;
+          pin.lastTransform = tf;
+        }
+      }
+      return;
+    }
+    if (!callbacks.onLabels) return;
+    const list: Progress3DLabelItem[] = built.anchors.map(a => {
+      if (!currentView.showLabels || (a.context && !currentView.showContext)) {
+        return { id: a.id, text: a.text, sub: a.sub, x: 0, y: 0, visible: false, done: a.done, context: a.context };
+      }
+      projVec.set(a.x, a.y, a.z).project(camera);
+      return {
+        id: a.id,
+        text: a.text,
+        sub: a.sub,
+        x: (projVec.x * 0.5 + 0.5) * w,
+        y: (-projVec.y * 0.5 + 0.5) * h,
+        visible: projVec.z <= 1,
+        done: a.done,
+        context: a.context,
+      };
+    });
+    callbacks.onLabels(list);
+  };
+
+  // 필요한 프레임(회전·애니메이션·상태 변경)에만 WebGL을 렌더하고 정지 상태에서는 루프를 멈춘다.
+  const renderFrame = (now: number): void => {
+    rafId = 0;
+    if (disposed) return;
+    needsRender = false;
+    prevCamPos.copy(camera.position);
+    prevTarget.copy(controls.target);
+    if (camAnim) {
+      const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+      const ease = 1 - Math.pow(1 - t, 3);
+      camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
+      controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
+      if (t >= 1) camAnim = null;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    syncLabels();
+    const moved = camera.position.distanceToSquared(prevCamPos) > 1e-6
+      || controls.target.distanceToSquared(prevTarget) > 1e-6;
+    if (camAnim !== null || moved || pointerDown || needsRender) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
+  };
+
+  const scheduleRender = (): void => {
+    if (disposed) return;
+    needsRender = true;
+    if (rafId === 0) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
+  };
 
   const setCameraPreset = (preset: CameraPreset): void => {
-    const cx = data.centerX;
-    const cz = data.centerZ;
-    const targetMap: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-      hero: { pos: [focusX - dist * 0.65, Math.max(95, dist * 0.54), focusZ + dist * 0.68], target: [(focusX + cx) / 2, midY, (focusZ + cz) / 2] },
-      se: { pos: [cx + dist * 0.72, Math.max(105, dist * 0.58), cz + dist * 0.72], target: [cx, midY, cz] },
-      focus: { pos: [focusX - dist * 0.48, Math.max(64, dist * 0.28), focusZ + dist * 0.36], target: [focusX, midY * 0.85, focusZ] },
-      top: { pos: [cx, Math.max(240, dist * 1.38), cz + 35], target: [cx, 0, cz] },
-    };
-    const next = targetMap[preset];
+    const next = getPresetPose(preset);
     camAnim = {
       t0: performance.now(),
       dur: 620,
@@ -445,6 +667,7 @@ export function mountProgress3DScene(
       t0v: controls.target.clone(),
       t1v: new THREE.Vector3(...next.target),
     };
+    scheduleRender();
   };
 
   const applyThemeAndSun = (view: Progress3DViewState): void => {
@@ -476,10 +699,18 @@ export function mountProgress3DScene(
       sunLight.intensity = dark ? 0.98 : 1.15;
     }
 
-    env.siteMat.opacity = view.xray ? 0.28 : 1;
+    env.board.visible = !view.xray;
+    env.roadMat.opacity = view.xray ? 0.16 : 1;
+    env.roadMat.depthWrite = !view.xray;
+    env.siteMat.opacity = view.xray ? 0.14 : 1;
     env.siteMat.depthWrite = !view.xray;
-    env.parkMat.opacity = view.xray ? 0.2 : 0.85;
-    if (env.basementSlab) env.basementSlab.visible = view.xray;
+    env.parkMat.opacity = view.xray ? 0.12 : 0.85;
+    env.parkMat.depthWrite = !view.xray;
+    env.amenityMat.opacity = view.xray ? 0.22 : 1;
+    env.amenityMat.depthWrite = !view.xray;
+    if (env.basementGroup) env.basementGroup.visible = view.xray;
+    if (env.basementMat) env.basementMat.color.setHex(dark ? 0x38BDF8 : 0x475569);
+    if (env.basementEdgeMat) env.basementEdgeMat.color.setHex(dark ? 0x7DD3FC : 0x334155);
     built.contextGroup.visible = view.showContext;
   };
 
@@ -523,23 +754,29 @@ export function mountProgress3DScene(
 
         const showBasement = entry.isBasement ? next.xray : true;
         if (poured && showBasement) {
-          entry.mesh.visible = true;
-          entry.mesh.material = entry.solidMat;
-          entry.mesh.castShadow = !entry.isBasement;
-          entry.edge.visible = false;
+          let nextMat: THREE.MeshStandardMaterial;
           if (next.theme === 'month') {
             const hex = rec.color || '#B6E6FF';
-            entry.solidMat.color.copy(ceramicTint(hex, dark));
+            nextMat = pool.getMonthMat(hex, dark);
             const ym = rec.date.slice(0, 7);
             if (!usedMonths.has(ym)) usedMonths.set(ym, hex);
+          } else if (isRecent) {
+            nextMat = pool.recent;
           } else if (dark) {
-            entry.solidMat.color.setHex(isRecent ? 0xEA580C : entry.isBasement ? 0x475569 : 0xD6D9E0);
+            nextMat = entry.isBasement ? pool.basementDark : pool.pouredDark;
           } else {
-            entry.solidMat.color.setHex(isRecent ? 0xEA580C : entry.isBasement ? 0xCBD5E1 : 0xEFECE4);
+            nextMat = entry.isBasement ? pool.basementLight : pool.pouredLight;
           }
-          const isHov = hoveredEntry === entry;
-          entry.solidMat.emissive.setHex(isHov ? 0xEA580C : 0x000000);
-          entry.solidMat.emissiveIntensity = isHov ? 0.35 : 0;
+          entry.baseMat = nextMat;
+          entry.mesh.visible = true;
+          entry.mesh.castShadow = !entry.isBasement;
+          entry.edge.visible = entry.isBasement && next.xray;
+          if (hoveredEntry === entry) {
+            pool.hover.color.copy(nextMat.color);
+            entry.mesh.material = pool.hover;
+          } else {
+            entry.mesh.material = nextMat;
+          }
           if (entry.slab) {
             entry.slab.visible = true;
             entry.slab.material = isTopPoured ? activeCapMat : slabBandMat;
@@ -561,14 +798,15 @@ export function mountProgress3DScene(
       anchor.sub = bTop ? `${bTop.name} · ${pct}%` : '미착수';
     }
 
+    scheduleRender();
     return { usedMonths: Array.from(usedMonths.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-6) };
   };
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2(-9, -9);
 
-  const onPointerDown = (): void => { pointerDown = true; callbacks.onHover(null); };
-  const onPointerUp = (): void => { pointerDown = false; };
+  const onPointerDown = (): void => { pointerDown = true; callbacks.onHover(null); scheduleRender(); };
+  const onPointerUp = (): void => { pointerDown = false; scheduleRender(); };
   const onPointerMove = (e: PointerEvent): void => {
     if (pointerDown || e.pointerType === 'touch') return;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -581,14 +819,14 @@ export function mountProgress3DScene(
 
     if (nextEntry !== hoveredEntry) {
       if (hoveredEntry?.poured) {
-        hoveredEntry.solidMat.emissive.setHex(0x000000);
-        hoveredEntry.solidMat.emissiveIntensity = 0;
+        hoveredEntry.mesh.material = hoveredEntry.baseMat;
       }
       hoveredEntry = nextEntry;
       if (hoveredEntry?.poured) {
-        hoveredEntry.solidMat.emissive.setHex(0xEA580C);
-        hoveredEntry.solidMat.emissiveIntensity = 0.35;
+        pool.hover.color.copy(hoveredEntry.baseMat.color);
+        hoveredEntry.mesh.material = pool.hover;
       }
+      scheduleRender();
     }
     if (nextEntry) {
       const rec = nextEntry.rec;
@@ -612,13 +850,15 @@ export function mountProgress3DScene(
   };
   const onPointerLeave = (): void => {
     if (hoveredEntry?.poured) {
-      hoveredEntry.solidMat.emissive.setHex(0x000000);
-      hoveredEntry.solidMat.emissiveIntensity = 0;
+      hoveredEntry.mesh.material = hoveredEntry.baseMat;
+      scheduleRender();
     }
     hoveredEntry = null;
     callbacks.onHover(null);
   };
 
+  controls.addEventListener('change', scheduleRender);
+  controls.addEventListener('start', scheduleRender);
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   renderer.domElement.addEventListener('pointerup', onPointerUp);
   renderer.domElement.addEventListener('pointermove', onPointerMove);
@@ -631,47 +871,11 @@ export function mountProgress3DScene(
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      scheduleRender();
     })
     : null;
   resizeObserver?.observe(container);
-
-  const projVec = new THREE.Vector3();
-  let lastLabelFrame = 0;
-  const animate = (now: number): void => {
-    rafId = requestAnimationFrame(animate);
-    if (camAnim) {
-      const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
-      const ease = 1 - Math.pow(1 - t, 3);
-      camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
-      controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
-      if (t >= 1) camAnim = null;
-    }
-    controls.update();
-    renderer.render(scene, camera);
-    if (now - lastLabelFrame >= 32) {
-      lastLabelFrame = now;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      const list: Progress3DLabelItem[] = built.anchors.map(a => {
-        if (!currentView.showLabels || (a.context && !currentView.showContext)) {
-          return { id: a.id, text: a.text, sub: a.sub, x: 0, y: 0, visible: false, done: a.done, context: a.context };
-        }
-        projVec.set(a.x, a.y, a.z).project(camera);
-        return {
-          id: a.id,
-          text: a.text,
-          sub: a.sub,
-          x: (projVec.x * 0.5 + 0.5) * w,
-          y: (-projVec.y * 0.5 + 0.5) * h,
-          visible: projVec.z <= 1,
-          done: a.done,
-          context: a.context,
-        };
-      });
-      callbacks.onLabels(list);
-    }
-  };
-  rafId = requestAnimationFrame(animate);
+  scheduleRender();
 
   const exportPng = (title: string, subtitle: string, dark: boolean): string => {
     renderer.render(scene, camera);
@@ -700,13 +904,20 @@ export function mountProgress3DScene(
   };
 
   const dispose = (): void => {
-    cancelAnimationFrame(rafId);
+    disposed = true;
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     resizeObserver?.disconnect();
+    controls.removeEventListener('change', scheduleRender);
+    controls.removeEventListener('start', scheduleRender);
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
     renderer.domElement.removeEventListener('pointermove', onPointerMove);
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
     controls.dispose();
+    callbacks.labelsContainer?.replaceChildren();
     for (const g of disposables.geometries) g.dispose();
     for (const m of disposables.materials) m.dispose();
     renderer.dispose();

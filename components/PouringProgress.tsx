@@ -26,8 +26,10 @@ import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
 import { progressImage } from '@/lib/progress-image';
 
 import { progressEditor, visibleSelection } from '@/lib/progress-editor';
+import { prefetchSite3DLayout } from '@/lib/progress-3d';
 
-const Progress3DModal = dynamic(() => import('./Progress3DModal').then(m => m.Progress3DModal), { ssr: false });
+const loadProgress3DModal = (): Promise<typeof import('./Progress3DModal')> => import('./Progress3DModal');
+const Progress3DModal = dynamic(() => loadProgress3DModal().then(m => m.Progress3DModal), { ssr: false });
 
 const cn = (...values: (string | false | null | undefined)[]) => twMerge(clsx(values));
 const defaultColor = '#ffffff';
@@ -693,7 +695,14 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <button type="button" className={cn('ui-button progress-structure-top-btn', panel && 'is-panel-open')} aria-expanded={!!panel} aria-controls="structure-panel" disabled={!snapshot || saving || !!inlineEdit} onClick={toggleStructurePanel}>동·층 관리</button>
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
         <span className="progress-heading-divider" aria-hidden="true" />
-        <button type="button" className="ui-button progress-3d-trigger" disabled={!snapshot || !document.buildings.length || saving || !!inlineEdit} onClick={() => setShow3D(true)}>3D 보기</button>
+        <button
+          type="button"
+          className="ui-button progress-3d-trigger"
+          disabled={!snapshot || !document.buildings.length || saving || !!inlineEdit}
+          onPointerEnter={() => { if (snapshot && document.buildings.length) { void loadProgress3DModal(); prefetchSite3DLayout(site.id); } }}
+          onFocus={() => { if (snapshot && document.buildings.length) { void loadProgress3DModal(); prefetchSite3DLayout(site.id); } }}
+          onClick={() => setShow3D(true)}
+        >3D 보기</button>
         <ExportMenu className="page-output-button" busy={imaging ? '이미지 만드는 중…' : undefined} items={[
           ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
           { text: '이미지', run: () => { void saveImage(); }, disabled: !snapshot || !visible.length, title: '인쇄 양식 그대로 JPG 이미지로 저장합니다.' },

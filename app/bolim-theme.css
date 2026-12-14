@@ -1792,18 +1792,24 @@
 }
 .p3d-pin.is-context b { font-size:10.5px; font-weight:600; }
 
-.p3d-top-hud {
+.p3d-top-stack {
   position:absolute;
   top:12px;
   left:14px;
   right:14px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  pointer-events:none;
+  z-index:15;
+}
+.p3d-top-hud {
   display:flex;
   flex-wrap:wrap;
   align-items:flex-start;
   justify-content:space-between;
   gap:8px;
   pointer-events:none;
-  z-index:10;
 }
 .p3d-card {
   pointer-events:auto;
@@ -2050,12 +2056,14 @@
   .p3d-pc-controls { display:none !important; }
   .p3d-mob-actions { display:flex; }
   .p3d-mob-only { display:inline-flex; }
-  .p3d-top-hud {
+  .p3d-top-stack {
     top:8px;
     left:8px;
     right:8px;
+  }
+  .p3d-top-hud {
     flex-wrap:nowrap;
-    align-items:center;
+    align-items:flex-start;
   }
   .p3d-title-card {
     flex:1 1 auto;
@@ -2077,11 +2085,7 @@
   }
   .p3d-mob-drawer {
     display:block;
-    position:absolute;
-    top:58px;
-    left:8px;
-    right:8px;
-    z-index:15;
+    pointer-events:auto;
     background:var(--p3d-surface);
     backdrop-filter:blur(14px);
     border:1px solid var(--p3d-line);

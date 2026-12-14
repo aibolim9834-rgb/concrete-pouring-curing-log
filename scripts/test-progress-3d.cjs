@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const root = path.join(__dirname, '..');
-function load(file, extras = {}) {
+function load(file, extras = {}, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
@@ -19,6 +19,8 @@ function load(file, extras = {}) {
       throw new Error(`Unexpected dependency ${id}`);
     },
     Error, Date, Math, JSON, Set, Map, Array, Number, Object, String, Boolean, RegExp, Infinity,
+    Promise, encodeURIComponent,
+    ...globals,
   });
   return mod.exports;
 }
@@ -27,16 +29,19 @@ const model = load('lib/pouring-progress.ts');
 const p3d = load('lib/progress-3d.ts', { './pouring-progress': model });
 
 let count = 0;
-function check(name, run) {
-  run();
+async function check(name, run) {
+  await run();
   count++;
   console.log(`PASS ${name}`);
 }
 
-check('validates all official site CAD JSON files in public/site-3d and rejects malformed payloads', () => {
+async function main() {
+await check('validates all official site CAD JSON files in public/site-3d and rejects malformed payloads', () => {
   const dir = path.join(root, 'public/site-3d');
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
   assert(files.length >= 10, `expected >= 10 site CAD JSONs, got ${files.length}`);
+  const fileSiteIds = files.map(f => f.replace(/\.json$/, ''));
+  assert.deepEqual(Array.from(p3d.CAD_SITE_IDS).sort(), fileSiteIds, 'CAD_SITE_IDS must match public/site-3d/*.json');
   for (const file of files) {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
     const layout = p3d.validateSite3DLayout(raw);
@@ -55,7 +60,7 @@ check('validates all official site CAD JSON files in public/site-3d and rejects 
   assert.equal(p3d.validateSite3DLayout({ version: 1, siteId: 'x', siteBoundary: [[0, 0]], buildings: [] }), null);
 });
 
-check('matches DB building names (with type/unit suffixes) to CAD shapes and separates context buildings', () => {
+await check('matches DB building names (with type/unit suffixes) to CAD shapes and separates context buildings', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(root, 'public/site-3d/1e51ea86-5e2b-4c4c-976a-f4f36eae7468.json'), 'utf8'));
   const layout = p3d.validateSite3DLayout(raw);
   const stages = [
@@ -75,10 +80,14 @@ check('matches DB building names (with type/unit suffixes) to CAD shapes and sep
   assert.equal(scene.hasCadLayout, true);
   assert.equal(scene.buildings.length, 6);
   assert(scene.buildings.every(b => b.matchedFromCad));
+  assert.equal(scene.buildings[0].label, '101동(4type) 91세대');
+  assert.equal(scene.buildings[0].pinLabel, '101동');
+  assert.equal(p3d.compact3DBuildingLabel('전산동(본관) 12세대'), '전산동');
+  assert.equal(p3d.compute3DKpi(scene.buildings, '2026-12-14', 'actual').topLabel, '101동 B1F');
   assert.equal(scene.contextBuildings.length, 6);
 });
 
-check('falls back cleanly to architectural grid for sites without CAD JSON and flags horizontal parking zones', () => {
+await check('falls back cleanly to architectural grid for sites without CAD JSON and flags horizontal parking zones', () => {
   const towerStages = Array.from({ length: 20 }, (_, i) => ({ id: `f${i + 1}`, name: `${i + 1}F`, order: i + 1 }));
   const parkStages = [{ id: 'b2', name: 'B2F', order: -2 }, { id: 'b1', name: 'B1F', order: -1 }, { id: 'f1', name: '1F', order: 1 }];
   const scene = p3d.resolve3DScene(
@@ -96,7 +105,7 @@ check('falls back cleanly to architectural grid for sites without CAD JSON and f
   assert.equal(scene.siteBoundary.length, 4);
 });
 
-check('builds actual/simulated timelines, computes KPIs, and calculates pour schedule variance', () => {
+await check('builds actual/simulated timelines, computes KPIs, and calculates pour schedule variance', () => {
   const stages = [
     { id: 'f1', name: '1F', order: 1 },
     { id: 'f2', name: '2F', order: 2 },
@@ -125,4 +134,85 @@ check('builds actual/simulated timelines, computes KPIs, and calculates pour sch
   assert.equal(p3d.diffPourDays('2026-11-06', '2026-11-04'), 2);
 });
 
+await check('skips fetch for unregistered sites, caches CAD layouts, coalesces in-flight requests, and retries transient errors', async () => {
+  const samplePayload = JSON.parse(
+    fs.readFileSync(path.join(root, 'public/site-3d/1e51ea86-5e2b-4c4c-976a-f4f36eae7468.json'), 'utf8'),
+  );
+  const okId = '1e51ea86-5e2b-4c4c-976a-f4f36eae7468';
+  const missing404Id = '049a3f6b-bdbc-477e-8908-fc58ecaa55cb';
+  const flakyId = '2e8810f2-1f3e-490f-9812-86e8fa0a9962';
+  const unregisteredId = '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2';
+  const calls = [];
+  let failOnce = true;
+  let releasePending;
+  const pendingGate = new Promise(resolve => { releasePending = resolve; });
+
+  const mockFetch = async url => {
+    calls.push(url);
+    if (url.includes(okId)) {
+      await pendingGate;
+      return { ok: true, status: 200, json: async () => samplePayload };
+    }
+    if (url.includes(missing404Id)) {
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    if (url.includes(flakyId)) {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('network down');
+      }
+      return { ok: true, status: 200, json: async () => samplePayload };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+
+  const cachedP3d = load('lib/progress-3d.ts', { './pouring-progress': model }, { fetch: mockFetch });
+  cachedP3d.clearSite3DLayoutCache();
+
+  // Unregistered site immediately resolves to null with zero fetch calls (no 404 console error)
+  assert.equal(cachedP3d.hasSite3DCadLayout(unregisteredId), false);
+  assert.equal(cachedP3d.getCachedSite3DLayout(unregisteredId), null);
+  cachedP3d.prefetchSite3DLayout(unregisteredId);
+  assert.equal(await cachedP3d.loadSite3DLayout(unregisteredId), null);
+  assert.equal(calls.length, 0);
+
+  assert.equal(cachedP3d.getCachedSite3DLayout(okId), undefined);
+
+  // Concurrent loads + prefetch coalesce into a single fetch
+  const p1 = cachedP3d.loadSite3DLayout(okId);
+  const p2 = cachedP3d.loadSite3DLayout(okId);
+  cachedP3d.prefetchSite3DLayout(okId);
+  assert.equal(calls.length, 1);
+  releasePending();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert(r1 && r1.siteId === samplePayload.siteId);
+  assert.equal(r1, r2);
+  assert.equal(cachedP3d.getCachedSite3DLayout(okId), r1);
+
+  // Subsequent load & prefetch hit memory cache without calling fetch
+  const r3 = await cachedP3d.loadSite3DLayout(okId);
+  cachedP3d.prefetchSite3DLayout(okId);
+  assert.equal(r3, r1);
+  assert.equal(calls.length, 1);
+
+  // Unexpected 404 on a registered ID is cached as null
+  assert.equal(await cachedP3d.loadSite3DLayout(missing404Id), null);
+  assert.equal(cachedP3d.getCachedSite3DLayout(missing404Id), null);
+  assert.equal(await cachedP3d.loadSite3DLayout(missing404Id), null);
+  assert.equal(calls.filter(u => u.includes(missing404Id)).length, 1);
+
+  // Transient network failure is not cached, allowing retry to succeed
+  assert.equal(await cachedP3d.loadSite3DLayout(flakyId), null);
+  assert.equal(cachedP3d.getCachedSite3DLayout(flakyId), undefined);
+  const retried = await cachedP3d.loadSite3DLayout(flakyId);
+  assert(retried && retried.siteId === samplePayload.siteId);
+  assert.equal(calls.filter(u => u.includes(flakyId)).length, 2);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

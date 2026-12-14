@@ -1684,6 +1684,7 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>'',xlsxWorkbook:()=>''},
       '@/lib/progress-image':{progressImage:async()=>''},
       '@/lib/progress-editor':load('lib/progress-editor.ts'),
+      '@/lib/progress-3d':{prefetchSite3DLayout(){}},
       'next/dynamic':{default:()=>'Progress3DModal'},
     };
     const win={
@@ -2516,6 +2517,7 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/progress-rebase':load('lib/progress-rebase.ts'),'@/lib/event-log':eventLogStub,
       '@/lib/cloud-storage':{cloudStorageEnabled:()=>true},'@/lib/xlsx':{XLSX_TYPE:'',xlsxFile:()=>new Uint8Array()},
       '@/lib/progress-image':{progressImage:async()=>new Blob()},'@/lib/progress-editor':load('lib/progress-editor.ts'),
+      '@/lib/progress-3d':{prefetchSite3DLayout(){}},
     },{window:{document:{querySelector:()=>null,addEventListener(){},removeEventListener(){},documentElement:{style:{setProperty(){}}}},addEventListener(){},removeEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},structuredClone});
     const render=()=>{cursor=0;refCursor=0;effects.length=0;return mod.PouringProgress({site});};
     let tree=render();

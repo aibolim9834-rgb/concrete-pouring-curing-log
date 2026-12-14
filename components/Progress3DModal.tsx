@@ -8,19 +8,19 @@ import type { Site } from '@/lib/types';
 import {
   build3DTimeline,
   compute3DKpi,
+  getCachedSite3DLayout,
+  loadSite3DLayout,
   Progress3DMode,
   Progress3DSun,
   Progress3DTheme,
   resolve3DScene,
   Site3DLayout,
-  validateSite3DLayout,
 } from '@/lib/progress-3d';
 import {
   CameraPreset,
   mountProgress3DScene,
   Progress3DController,
   Progress3DHoverInfo,
-  Progress3DLabelItem,
 } from '@/lib/progress-3d-scene';
 
 export interface Progress3DModalProps {
@@ -133,10 +133,12 @@ function Progress3DViewControls(props: ViewControlsProps): React.ReactElement {
 
 export function Progress3DModal({ site, buildings, initialBasis, onClose }: Progress3DModalProps): React.ReactElement {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
 
-  const [layout, setLayout] = useState<Site3DLayout | null>(null);
-  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  const cachedInitial = getCachedSite3DLayout(site.id);
+  const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
+  const [layoutLoaded, setLayoutLoaded] = useState<boolean>(() => cachedInitial !== undefined);
   const [webglError, setWebglError] = useState('');
   const [mode, setMode] = useState<Progress3DMode>('actual');
   // 사용자 요청에 따라 다크 스튜디오를 기본 테마로 시작한다.
@@ -151,23 +153,31 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
   const [dateIdx, setDateIdx] = useState(0);
   const [hoverInfo, setHoverInfo] = useState<Progress3DHoverInfo | null>(null);
-  const [labels, setLabels] = useState<Progress3DLabelItem[]>([]);
   const [usedMonths, setUsedMonths] = useState<[string, string][]>([]);
 
-  // 현장 실측 3D JSON을 비동기 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
+  // 현장 실측 3D JSON을 메모리 캐시 우선으로 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
   useEffect(() => {
+    const cached = getCachedSite3DLayout(site.id);
+    if (cached !== undefined) {
+      setLayout(cached);
+      setLayoutLoaded(true);
+      return undefined;
+    }
     let alive = true;
+    setLayout(null);
+    setLayoutLoaded(false);
     const loadLayout = async (): Promise<void> => {
       try {
-        const res = await fetch(`/site-3d/${encodeURIComponent(site.id)}.json`, { cache: 'force-cache' });
-        if (!res.ok) {
-          if (alive) { setLayout(null); setLayoutLoaded(true); }
-          return;
+        const loaded = await loadSite3DLayout(site.id);
+        if (alive) {
+          setLayout(loaded);
+          setLayoutLoaded(true);
         }
-        const json: unknown = await res.json();
-        if (alive) { setLayout(validateSite3DLayout(json)); setLayoutLoaded(true); }
       } catch {
-        if (alive) { setLayout(null); setLayoutLoaded(true); }
+        if (alive) {
+          setLayout(null);
+          setLayoutLoaded(true);
+        }
       }
     };
     void loadLayout();
@@ -213,7 +223,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     try {
       const ctrl = mountProgress3DScene(viewportRef.current, sceneData, {
         onHover: setHoverInfo,
-        onLabels: setLabels,
+        labelsContainer: labelsRef.current,
       });
       controllerRef.current = ctrl;
       return () => {
@@ -281,88 +291,75 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         </div>
       )}
 
-      {showLabels && !webglError && (
-        <div className="p3d-labels-layer" aria-hidden="true">
-          {labels.map(lbl => (
-            lbl.visible ? (
-              <div
-                key={lbl.id}
-                className={`p3d-pin${lbl.context ? ' is-context' : ''}${lbl.done ? ' is-done' : ''}`}
-                style={{ left: lbl.x, top: lbl.y }}
-              >
-                <b>{lbl.text}</b>
-                {!lbl.context && <span>{lbl.sub}</span>}
-              </div>
-            ) : null
-          ))}
-        </div>
-      )}
+      <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || !!webglError} aria-hidden="true" />
 
       {hoverInfo && <Progress3DTooltip info={hoverInfo} />}
 
-      <header className="p3d-top-hud">
-        <div className="p3d-card p3d-title-card">
-          <span className={`p3d-badge${sceneData.hasCadLayout ? ' is-cad' : ''}`}>
-            {sceneData.hasCadLayout ? '실측 도면' : '자동 배치'}
-          </span>
-          <h2 className="p3d-title">{site.name}</h2>
-          <span className="p3d-kpi">완료 <strong className="is-accent">{kpi.done}/{kpi.total}층</strong></span>
-          <span className="p3d-kpi"><strong>{kpi.percent.toFixed(1)}%</strong></span>
-          <span className="p3d-kpi p3d-pc-only">최고 <strong>{kpi.topLabel}</strong></span>
-        </div>
+      <div className="p3d-top-stack">
+        <header className="p3d-top-hud">
+          <div className="p3d-card p3d-title-card">
+            <span className={`p3d-badge${sceneData.hasCadLayout ? ' is-cad' : ''}`}>
+              {sceneData.hasCadLayout ? '실측 도면' : '자동 배치'}
+            </span>
+            <h2 className="p3d-title">{site.name}</h2>
+            <span className="p3d-kpi">완료 <strong className="is-accent">{kpi.done}/{kpi.total}층</strong></span>
+            <span className="p3d-kpi"><strong>{kpi.percent.toFixed(1)}%</strong></span>
+            <span className="p3d-kpi p3d-pc-only">최고 <strong>{kpi.topLabel}</strong></span>
+          </div>
 
-        <div className="p3d-card p3d-pc-controls">
-          <Progress3DViewControls
-            mode={mode} theme={theme} sun={sun} xray={xray}
-            showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
-            showWire={showWire} showLabels={showLabels}
-            onMode={setMode} onTheme={setTheme} onSun={setSun}
-            onCamera={preset => controllerRef.current?.setCameraPreset(preset)}
-            onToggleXray={() => setXray(v => !v)}
-            onToggleContext={() => setShowContext(v => !v)}
-            onToggleWire={() => setShowWire(v => !v)}
-            onToggleLabels={() => setShowLabels(v => !v)}
-          />
-          <button type="button" className="p3d-btn is-accent" onClick={handleExportPng} disabled={!!webglError}>
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>PNG</span>
-          </button>
-          <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+          <div className="p3d-card p3d-pc-controls">
+            <Progress3DViewControls
+              mode={mode} theme={theme} sun={sun} xray={xray}
+              showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
+              showWire={showWire} showLabels={showLabels}
+              onMode={setMode} onTheme={setTheme} onSun={setSun}
+              onCamera={preset => controllerRef.current?.setCameraPreset(preset)}
+              onToggleXray={() => setXray(v => !v)}
+              onToggleContext={() => setShowContext(v => !v)}
+              onToggleWire={() => setShowWire(v => !v)}
+              onToggleLabels={() => setShowLabels(v => !v)}
+            />
+            <button type="button" className="p3d-btn is-accent" onClick={handleExportPng} disabled={!!webglError}>
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>PNG</span>
+            </button>
+            <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
 
-        <div className="p3d-card p3d-mob-actions">
-          <button
-            type="button"
-            className={`p3d-btn${drawerOpen ? ' is-on' : ''}`}
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen(o => !o)}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>보기 설정</span>
-          </button>
-          <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+          <div className="p3d-card p3d-mob-actions">
+            <button
+              type="button"
+              className={`p3d-btn${drawerOpen ? ' is-on' : ''}`}
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(o => !o)}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>보기 설정</span>
+            </button>
+            <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
 
-      {drawerOpen && (
-        <div className="p3d-mob-drawer" role="region" aria-label="3D 보기 설정">
-          <Progress3DViewControls
-            mode={mode} theme={theme} sun={sun} xray={xray}
-            showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
-            showWire={showWire} showLabels={showLabels}
-            onMode={setMode} onTheme={setTheme} onSun={setSun}
-            onCamera={preset => { controllerRef.current?.setCameraPreset(preset); setDrawerOpen(false); }}
-            onToggleXray={() => setXray(v => !v)}
-            onToggleContext={() => setShowContext(v => !v)}
-            onToggleWire={() => setShowWire(v => !v)}
-            onToggleLabels={() => setShowLabels(v => !v)}
-          />
-        </div>
-      )}
+        {drawerOpen && (
+          <div className="p3d-mob-drawer" role="region" aria-label="3D 보기 설정">
+            <Progress3DViewControls
+              mode={mode} theme={theme} sun={sun} xray={xray}
+              showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
+              showWire={showWire} showLabels={showLabels}
+              onMode={setMode} onTheme={setTheme} onSun={setSun}
+              onCamera={preset => { controllerRef.current?.setCameraPreset(preset); setDrawerOpen(false); }}
+              onToggleXray={() => setXray(v => !v)}
+              onToggleContext={() => setShowContext(v => !v)}
+              onToggleWire={() => setShowWire(v => !v)}
+              onToggleLabels={() => setShowLabels(v => !v)}
+            />
+          </div>
+        )}
+      </div>
 
       <footer className="p3d-bottom-hud">
         <button type="button" className="p3d-btn is-primary" onClick={togglePlay} disabled={timeline.length <= 1}>
@@ -381,13 +378,18 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             min={0}
             max={Math.max(0, timeline.length - 1)}
             value={Math.min(dateIdx, Math.max(0, timeline.length - 1))}
+            disabled={timeline.length <= 1}
             aria-label="3D 기준일"
             onChange={e => { setPlaying(false); setDateIdx(Number(e.target.value)); }}
           />
           <div className="p3d-slider-meta">
             <span>{timeline[0] ?? '-'}</span>
-            <span className="p3d-pc-only">{timeline[Math.floor(timeline.length / 2)] ?? '-'}</span>
-            <span>{timeline[timeline.length - 1] ?? '-'}</span>
+            {timeline.length >= 3 && (
+              <span className="p3d-pc-only">{timeline[Math.floor(timeline.length / 2)]}</span>
+            )}
+            {timeline.length >= 2 && (
+              <span>{timeline[timeline.length - 1]}</span>
+            )}
           </div>
         </div>
         <div className="p3d-legend p3d-pc-only">

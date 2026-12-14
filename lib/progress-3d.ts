@@ -60,6 +60,7 @@ export interface SimFloorRecord {
 export interface Resolved3DBuilding {
   building: ProgressBuilding;
   label: string;
+  pinLabel: string;
   cx: number;
   cy: number;
   polygon: Point2D[];
@@ -119,6 +120,14 @@ export function diffPourDays(actualDate: string, plannedDate: string): number | 
 export function extractDongNumber(name: string): number | null {
   const match = name.trim().match(/^(\d{3,4})\s*(?:동|$|\()/);
   return match ? Number(match[1]) : null;
+}
+
+/** 3D 핀·상단 요약용 짧은 동 라벨을 만든다(예: "101동(4type) 91세대" -> "101동"). */
+export function compact3DBuildingLabel(name: string): string {
+  const num = extractDongNumber(name);
+  if (num !== null) return `${num}동`;
+  const trimmed = buildingLabel(name).trim().replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+\d+세대(?=\s|$)/g, '').trim();
+  return trimmed || buildingLabel(name).trim();
 }
 
 /** 주차장 구간·공동구 등 수평 확장형 비아파트 구조물 여부를 판별한다. */
@@ -278,6 +287,7 @@ export function resolve3DScene(
       matched.push({
         building: b,
         label: buildingLabel(b.name),
+        pinLabel: compact3DBuildingLabel(b.name),
         cx: hit.shape.cx,
         cy: hit.shape.cy,
         polygon: hit.shape.polygon,
@@ -310,6 +320,7 @@ export function resolve3DScene(
     matched.push({
       building: b,
       label: buildingLabel(b.name),
+      pinLabel: compact3DBuildingLabel(b.name),
       cx,
       cy,
       polygon: horizontal ? rectPolygon(cx, cy, 16, 11) : rectPolygon(cx, cy, 18, 7.5),
@@ -393,11 +404,80 @@ export function compute3DKpi(
         done++;
         if (stage.order > topOrder) {
           topOrder = stage.order;
-          topLabel = `${item.label} ${stage.name}`;
+          topLabel = `${item.pinLabel} ${stage.name}`;
         }
       }
     }
   }
   const percent = total > 0 ? Math.round((done / total) * 1000) / 10 : 0;
   return { done, total, percent, topLabel };
+}
+
+/** public/site-3d/<siteId>.json 실측 CAD 배치도가 배포된 현장 ID 목록 */
+export const CAD_SITE_IDS: ReadonlySet<string> = new Set([
+  '049a3f6b-bdbc-477e-8908-fc58ecaa55cb',
+  '1e228e5d-a69d-43d1-8193-13bcdaca3f09',
+  '1e51ea86-5e2b-4c4c-976a-f4f36eae7468',
+  '2e8810f2-1f3e-490f-9812-86e8fa0a9962',
+  '4c3ae6a5-5d25-4abb-be04-cc7d53863242',
+  '50e878f3-6ed0-4a2a-9d71-bf084a4933b0',
+  '8b27a12b-baf8-48f8-8663-d8b00339b8b9',
+  '95b5a74c-0d18-447f-b4b8-f41791bf0cc1',
+  'db20c5cd-9781-4b50-84bb-ef6f3e5154c4',
+  'e2b64a54-5b36-4c88-aff8-9f9cae65dcab',
+]);
+
+/** 해당 현장에 실측 CAD 3D JSON이 배포되어 있는지 확인한다. */
+export function hasSite3DCadLayout(siteId: string): boolean {
+  return Boolean(siteId) && CAD_SITE_IDS.has(siteId);
+}
+
+const siteLayoutCache = new Map<string, Site3DLayout | null>();
+const siteLayoutInFlight = new Map<string, Promise<Site3DLayout | null>>();
+
+/** 메모리에 캐시된 현장 3D 배치도를 조회한다(미등록 현장은 즉시 null, 미조회 등록 현장은 undefined). */
+export function getCachedSite3DLayout(siteId: string): Site3DLayout | null | undefined {
+  if (!hasSite3DCadLayout(siteId)) return null;
+  return siteLayoutCache.has(siteId) ? siteLayoutCache.get(siteId) : undefined;
+}
+
+/** 현장 3D 배치도 JSON을 중복 요청 없이 로드하고 결과를 메모리 캐시에 보관한다. */
+export async function loadSite3DLayout(siteId: string): Promise<Site3DLayout | null> {
+  if (!hasSite3DCadLayout(siteId)) return null;
+  if (siteLayoutCache.has(siteId)) return siteLayoutCache.get(siteId) ?? null;
+  const pending = siteLayoutInFlight.get(siteId);
+  if (pending) return pending;
+
+  const task = (async (): Promise<Site3DLayout | null> => {
+    try {
+      const res = await fetch(`/site-3d/${encodeURIComponent(siteId)}.json`, { cache: 'force-cache' });
+      if (!res.ok) {
+        if (res.status === 404) siteLayoutCache.set(siteId, null);
+        return null;
+      }
+      const json: unknown = await res.json();
+      const layout = validateSite3DLayout(json);
+      siteLayoutCache.set(siteId, layout);
+      return layout;
+    } catch {
+      return null;
+    } finally {
+      siteLayoutInFlight.delete(siteId);
+    }
+  })();
+
+  siteLayoutInFlight.set(siteId, task);
+  return task;
+}
+
+/** 3D 보기 버튼 호버·포커스 시 현장 배치도 JSON을 미리 불러온다. */
+export function prefetchSite3DLayout(siteId: string): void {
+  if (!hasSite3DCadLayout(siteId) || siteLayoutCache.has(siteId) || siteLayoutInFlight.has(siteId)) return;
+  void loadSite3DLayout(siteId);
+}
+
+/** 단위 테스트용으로 현장 3D 배치도 메모리 캐시를 초기화한다. */
+export function clearSite3DLayoutCache(): void {
+  siteLayoutCache.clear();
+  siteLayoutInFlight.clear();
 }
