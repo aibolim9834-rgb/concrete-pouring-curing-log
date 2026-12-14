@@ -3,8 +3,10 @@
 import React, { useState } from 'react';
 import { PouringLog, Site } from '@/lib/types';
 import { shortAreaLabel } from '@/lib/kma-area';
+import { CURING_BANDS, evaluateCuringBand } from '@/lib/curing-guide';
 import { formatWind, windAlertLevel, WindAlertLevel } from '@/lib/kma-weather';
 import type { SiteWarnings } from '@/lib/kma-warning';
+import { sumLogVolumes } from '@/lib/remicon';
 import { TodayWeatherState, useTodayWeather, useWeatherWarnings, WeatherWarningsState } from '@/lib/use-site-weather';
 import { WeatherHourlyPanel } from './WeatherHourlyPanel';
 import {
@@ -60,32 +62,6 @@ function warningLine(data: SiteWarnings | null, error: string): React.ReactNode 
   </ul>;
 }
 
-interface CuringBand {
-  id: 'freeze' | 'cold' | 'watch' | 'normal';
-  range: string;
-  line1: string;
-  line2: string;
-  status: string;
-  dotClass: 'is-alert' | 'is-warn' | 'is-ok';
-}
-
-// 0°C 미만부터 10°C 이상까지 저온 -> 고온 순서로 정렬된 일평균 기온 보양 구간 (KCS 참고)
-const CURING_BANDS: CuringBand[] = [
-  { id: 'freeze', range: '0°C 미만', line1: '동결 주의', line2: '밀폐·급열', status: '동결 주의', dotClass: 'is-alert' },
-  { id: 'cold', range: '0~4°C', line1: '한중 보양', line2: '열풍기 가동', status: '한중 보양', dotClass: 'is-warn' },
-  { id: 'watch', range: '4~10°C', line1: '초기 보온', line2: '시트·보양막', status: '한중 관찰', dotClass: 'is-warn' },
-  { id: 'normal', range: '10°C 이상', line1: '일반 양생', line2: '살수·비닐', status: '일반 양생', dotClass: 'is-ok' },
-];
-
-function activeCuringBand(min: number | null | undefined, max: number | null | undefined, temp: number | null | undefined): { band: CuringBand | null; mean: number | null } {
-  const mean = min != null && max != null ? Math.round(((min + max) / 2) * 10) / 10 : temp ?? null;
-  if (mean === null) return { band: null, mean: null };
-  if (mean < 0) return { band: CURING_BANDS[0], mean };
-  if (mean < 4) return { band: CURING_BANDS[1], mean };
-  if (mean < 10) return { band: CURING_BANDS[2], mean };
-  return { band: CURING_BANDS[3], mean };
-}
-
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
   logs,
   memberLogs,
@@ -110,8 +86,8 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   const hasHourly = hourlyToday.length > 0 || hourlyTomorrow.length > 0;
   const firstAlert = alerts.data?.warnings[0];
   const totalCount = logs.length;
-  const totalVolume = logs.reduce((sum, log) => sum + Number(log.volume || 0), 0);
-  const { band: curingBand, mean: meanTemp } = activeCuringBand(weather?.min, weather?.max, weather?.temp);
+  const totalVolume = sumLogVolumes(logs);
+  const { band: curingBand, mean: meanTemp } = evaluateCuringBand(weather?.min, weather?.max, weather?.temp);
 
   // Member types breakdown (부위 칩 클릭 시 다른 부위도 계속 전환할 수 있도록 memberLogs 기준 우선)
   const memberSource = memberLogs ?? logs;

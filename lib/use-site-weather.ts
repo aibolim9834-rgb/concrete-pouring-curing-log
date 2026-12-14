@@ -38,6 +38,8 @@ interface CachedEntry<T> {
 
 const weatherMemCache = new Map<string, CachedEntry<TodayWeather>>();
 const warningMemCache = new Map<string, CachedEntry<SiteWarnings>>();
+// localStorage 원문 문자열이 바뀔 때만 JSON.parse를 수행해 렌더마다 반복 파싱을 없앤다.
+const storageRawCache = new Map<string, { raw: string; map: Record<string, CachedEntry<unknown>> }>();
 
 function todayLocalYmd(now = Date.now()): string {
   const d = new Date(now);
@@ -48,11 +50,20 @@ function readStorageMap<T>(storageKey: string): Record<string, CachedEntry<T>> {
   if (typeof window === 'undefined' || !window.localStorage) return {};
   try {
     const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return {};
+    if (!raw) {
+      storageRawCache.delete(storageKey);
+      return {};
+    }
+    const cached = storageRawCache.get(storageKey);
+    if (cached && cached.raw === raw) {
+      return cached.map as Record<string, CachedEntry<T>>;
+    }
     const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, CachedEntry<T>>)
+    const map = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, CachedEntry<unknown>>)
       : {};
+    storageRawCache.set(storageKey, { raw, map });
+    return map as Record<string, CachedEntry<T>>;
   } catch {
     return {};
   }
@@ -66,12 +77,14 @@ function writeStorageEntry<T>(
 ): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    const map = readStorageMap<T>(storageKey);
-    map[key] = entry;
-    const trimmed = Object.entries(map)
+    const nextMap: Record<string, CachedEntry<T>> = { ...readStorageMap<T>(storageKey), [key]: entry };
+    const trimmed = Object.entries(nextMap)
       .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
       .slice(0, maxEntries);
-    window.localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(trimmed)));
+    const trimmedMap = Object.fromEntries(trimmed);
+    const raw = JSON.stringify(trimmedMap);
+    window.localStorage.setItem(storageKey, raw);
+    storageRawCache.set(storageKey, { raw, map: trimmedMap as Record<string, CachedEntry<unknown>> });
   } catch {
     // 브라우저 저장 공간 제한·시크릿 모드에서는 메모리 캐시만 사용한다.
   }
@@ -216,6 +229,7 @@ export function useWeatherWarnings(code?: string): WeatherWarningsState {
 }
 
 const dayWeatherCache = new Map<string, CachedEntry<DayWeather>>();
+const dayWeatherInFlight = new Map<string, Promise<DayWeather>>();
 
 function isFreshDayWeather(entry: CachedEntry<DayWeather> | undefined, now: number): entry is CachedEntry<DayWeather> {
   if (!entry || !entry.value || typeof entry.at !== 'number') return false;
@@ -255,16 +269,24 @@ export async function fetchSiteDayWeather(
   const cacheKey = `${nx},${ny}:${date}`;
   const cached = readCachedDayWeather(cacheKey);
   if (cached) return cached;
-  try {
-    const response = await fetch(`/api/weather-day?nx=${nx}&ny=${ny}&date=${encodeURIComponent(date)}`);
-    const body = await response.json().catch(() => ({ error: '해당 날짜 날씨를 불러오지 못했습니다.' }));
-    if (!response.ok) throw new Error(body.error || '해당 날짜 날씨를 불러오지 못했습니다.');
-    const result = body as DayWeather;
-    writeCachedDayWeather(cacheKey, result);
-    return result;
-  } catch (e) {
-    throw new Error(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '해당 날짜 날씨를 불러오지 못했습니다. 연결을 확인해주세요.');
-  }
+  const inflight = dayWeatherInFlight.get(cacheKey);
+  if (inflight) return inflight;
+  const request = (async (): Promise<DayWeather> => {
+    try {
+      const response = await fetch(`/api/weather-day?nx=${nx}&ny=${ny}&date=${encodeURIComponent(date)}`);
+      const body = await response.json().catch(() => ({ error: '해당 날짜 날씨를 불러오지 못했습니다.' }));
+      if (!response.ok) throw new Error(body.error || '해당 날짜 날씨를 불러오지 못했습니다.');
+      const result = body as DayWeather;
+      writeCachedDayWeather(cacheKey, result);
+      return result;
+    } catch (e) {
+      throw new Error(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '해당 날짜 날씨를 불러오지 못했습니다. 연결을 확인해주세요.');
+    }
+  })();
+  dayWeatherInFlight.set(cacheKey, request);
+  return request.finally(() => {
+    if (dayWeatherInFlight.get(cacheKey) === request) dayWeatherInFlight.delete(cacheKey);
+  });
 }
 
 export interface SelectedDateWeatherState {

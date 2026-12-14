@@ -1,7 +1,26 @@
 // One ready-mix truck carries 6 m³; a part load still counts as a truck, so 7 m³ is 2대.
 const REMICON_TRUCK_M3 = 6;
 const HIGH_VOLUME_WARN_M3 = 1000;
-export const remiconTrucks = (volume: number) => volume > 0 ? Math.ceil(volume / REMICON_TRUCK_M3) : 0;
+export const remiconTrucks = (volume: number): number => (volume > 0 ? Math.ceil(volume / REMICON_TRUCK_M3) : 0);
+
+// 부동소수점 누적 오차를 막기 위해 물량을 소수 셋째 자리까지 정규화한다.
+export const roundVolume = (value: number): number => Math.round(value * 1000) / 1000;
+
+// 타설물량 값을 양수 숫자로 파싱하고, 빈값·비정상 문자열·0 이하는 0으로 반환한다.
+export function parsePositiveVolume(value: number | string | null | undefined): number {
+  if (value === null || value === undefined || value === '') return 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+// 타설일지 배열의 유효 물량을 부동소수점 오차 없이 합산한다.
+export function sumLogVolumes(logs: ReadonlyArray<{ volume?: number | string | null }>): number {
+  let total = 0;
+  for (const log of logs) {
+    total = roundVolume(total + parsePositiveVolume(log.volume));
+  }
+  return total;
+}
 
 export interface VolumeTruckPreview {
   trucks: number;

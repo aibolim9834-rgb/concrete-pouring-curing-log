@@ -661,7 +661,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 ref={searchInputRef}
                 type="text"
                 aria-label="일지 검색"
-                placeholder="동·층·레미콘사 검색"
+                placeholder="동·층·레미콘사·강도 검색"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {

@@ -190,5 +190,48 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert.equal(mod.readQueue(storage).length, 0);
   });
 
+  await check('POST /api/db/events sanitizes oversized fields and drops unrecoverable rows without failing valid ones', async () => {
+    const queries = [];
+    const routeMod = load('app/api/db/events/route.ts', {
+      '@/lib/neon': {
+        getNeonSql: () => ({ query: async (text, values) => { queries.push({ text, values }); return []; } }),
+        noStoreJson: (body, status = 200) => ({ status, body }),
+        dbErrorResponse: (err, msg) => ({ status: 500, body: { error: { message: msg, detail: String(err) } } }),
+      },
+    }, { Buffer, Date, Math, JSON, Set, Array, Number });
+
+    const longTrail = Array.from({ length: 15 }, (_, i) => ({ a: `작업_${i}_${'가'.repeat(30)}`, t: '12:00:00' }));
+    const res = await routeMod.POST({
+      json: async () => ({
+        rows: [
+          { happened_at: '2026-12-14T01:00:00.000Z', device: 'd-valid0001', page: '일지', action: '일지 추가', outcome: 'ok', duration_ms: 120 },
+          { happened_at: 'invalid-date', device: 'd-valid0001', page: '', action: '사진 올리기', outcome: 'error', detail: 'z'.repeat(1800), duration_ms: 9999999, trail: longTrail },
+          { device: 'short', page: '일지', action: '일지 추가', outcome: 'ok' },
+          { device: 'd-valid0001', page: '일지', action: '일지 수정', outcome: 'fatal' },
+        ],
+      }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(plain(res.body), { data: { inserted: 2, dropped: 2 }, error: null });
+    assert.equal(queries.length, 1);
+    const values = queries[0].values;
+    assert.equal(values.length, 30); // 2 rows * 15 columns
+    // Row 2 sanitization checks: invalid timestamp -> null, blank page -> '앱', detail <= 1000, duration <= 600000, trail <= 1800 bytes
+    assert.equal(values[15], null);
+    assert.equal(values[18], '앱');
+    assert.equal(values[24].length, 1000);
+    assert.equal(values[25], 600000);
+    assert(Buffer.byteLength(values[29], 'utf8') <= 1800);
+    assert(JSON.parse(values[29]).length <= 10);
+
+    // Batch with only invalid rows succeeds without touching the database.
+    const emptyRes = await routeMod.POST({
+      json: async () => ({ rows: [{ device: 'bad', action: '', outcome: 'bad' }] }),
+    });
+    assert.equal(emptyRes.status, 200);
+    assert.deepEqual(plain(emptyRes.body), { data: { inserted: 0, dropped: 1 }, error: null });
+    assert.equal(queries.length, 1);
+  });
+
   console.log(`${count} event log checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

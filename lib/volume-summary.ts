@@ -1,5 +1,5 @@
 import type { PouringLog } from './types';
-import { normalizeRemicon, remiconTrucks } from './remicon';
+import { normalizeRemicon, parsePositiveVolume, remiconTrucks, roundVolume } from './remicon';
 import { normalizeStrength } from './strength';
 import { validDate } from './pouring-progress';
 
@@ -42,14 +42,6 @@ interface Bucket {
 
 const MISSING = '미입력';
 
-const round3 = (n: number): number => Math.round(n * 1000) / 1000;
-
-const parseVolume = (value: PouringLog['volume']): number => {
-  if (value === null || value === undefined || value === '') return 0;
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-};
-
 export function companyGroupLabel(raw?: string | null): string {
   const cleaned = normalizeRemicon(raw).trim();
   return cleaned || MISSING;
@@ -91,17 +83,17 @@ function addBucket(
   const cur = map.get(key);
   if (cur) {
     cur.count += 1;
-    cur.volume = round3(cur.volume + vol);
+    cur.volume = roundVolume(cur.volume + vol);
     cur.trucks += trucks;
     return;
   }
-  map.set(key, { key, label, count: 1, volume: round3(vol), trucks, ...extra });
+  map.set(key, { key, label, count: 1, volume: roundVolume(vol), trucks, ...extra });
 }
 
 function toRows(buckets: Bucket[], totalVolume: number): VolumeSummaryRow[] {
   return buckets.map(b => ({
     ...b,
-    volume: round3(b.volume),
+    volume: roundVolume(b.volume),
     ratio: totalVolume > 0 ? Math.round((b.volume / totalVolume) * 1000) / 10 : 0,
   }));
 }
@@ -148,9 +140,9 @@ export function summarizeLogVolumes(logs: PouringLog[]): VolumeSummary {
   let totalTrucks = 0;
 
   for (const log of logs) {
-    const vol = parseVolume(log.volume);
+    const vol = parsePositiveVolume(log.volume);
     const trucks = remiconTrucks(vol);
-    totalVolume = round3(totalVolume + vol);
+    totalVolume = roundVolume(totalVolume + vol);
     totalTrucks += trucks;
 
     const ym = monthGroupKey(log.date);

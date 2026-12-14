@@ -244,6 +244,13 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 0, maxTemp: 12, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'cold');
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 1, maxTemp: 7, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'cold');
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 1, maxTemp: 8, weather: '맑음', todayWeather: baseToday, warnings: null }), null);
+    // 상단 4단계 보양 구간도 일평균 4.0°C 이하를 한중 보양으로 KCS 기준과 동일하게 판정한다.
+    assert.equal(curing.evaluateCuringBand(-1, 0, null).band?.id, 'freeze');
+    assert.equal(curing.evaluateCuringBand(0, 0, null).band?.id, 'cold');
+    assert.equal(curing.evaluateCuringBand(1, 7, null).band?.id, 'cold');
+    assert.equal(curing.evaluateCuringBand(1, 8, null).band?.id, 'watch');
+    assert.equal(curing.evaluateCuringBand(6, 14, null).band?.id, 'normal');
+    assert.equal(curing.evaluateCuringBand(null, null, 4).band?.id, 'cold');
 
     // 서중 경계값 (최고 > 30°C 또는 추정 평균 > 25°C)
     assert.equal(curing.evaluateCuringGuide({ date: '2026-12-02', minTemp: 18, maxTemp: 30.1, weather: '맑음', todayWeather: baseToday, warnings: null })?.kind, 'hot');
@@ -560,6 +567,55 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
     same(hookMod.readCachedDayWeather('60,125:2026-12-01', t0 + 10 * 24 * 60 * 60 * 1000), pastDay);
     same(hookMod.readCachedDayWeather('60,125:2026-12-08', t0 + 30 * 60 * 1000), fcstDay);
     assert.equal(hookMod.readCachedDayWeather('60,125:2026-12-08', t0 + 61 * 60 * 1000), null);
+  });
+  await check('day weather cache avoids redundant JSON.parse on unchanged storage and coalesces concurrent fetches', async () => {
+    const store = new Map();
+    let parseCount = 0;
+    const trackedJson = {
+      stringify: JSON.stringify,
+      parse(text) { parseCount++; return JSON.parse(text); },
+    };
+    let fetchCalls = 0;
+    let shouldFail = true;
+    const hookMod = load('lib/use-site-weather.ts', {
+      react: { useState: v => [typeof v === 'function' ? v() : v, () => {}], useEffect() {} },
+      './kma-asos': asos,
+    }, {
+      window: { localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); } } },
+      JSON: trackedJson,
+      encodeURIComponent,
+      Promise,
+      fetch: async () => {
+        fetchCalls++;
+        await new Promise(r => setImmediate(r));
+        if (shouldFail) return { ok: false, status: 502, json: async () => ({ error: '일시 오류' }) };
+        return { ok: true, status: 200, json: async () => ({ date: '2026-12-01', min: -1, max: 6, condition: '맑음', source: 'asos', station: '서울' }) };
+      },
+    });
+    const t0 = new Date(2026, 11, 7, 9, 0, 0).getTime();
+    store.set('cp_weather_cache_v1', JSON.stringify({ '60,125': { value: { date: '2026-12-07', temp: 4, observedAt: '09:00', min: 1, max: 7, pop: 0, rain: null, popTomorrow: 0, rainTomorrow: null, condition: '맑음' }, at: t0 } }));
+    // Cache miss keys with unchanged raw storage should parse only once.
+    assert.equal(hookMod.readCachedWeather('99,99', t0), null);
+    assert.equal(hookMod.readCachedWeather('99,99', t0), null);
+    assert.equal(parseCount, 1);
+    // External storage mutation invalidates raw cache immediately.
+    store.set('cp_weather_cache_v1', JSON.stringify({ '99,99': { value: { date: '2026-12-07', temp: 2, observedAt: '09:00', min: 0, max: 5, pop: 0, rain: null, popTomorrow: 0, rainTomorrow: null, condition: '맑음' }, at: t0 } }));
+    assert.equal(hookMod.readCachedWeather('99,99', t0)?.value.temp, 2);
+    assert.equal(parseCount, 2);
+    // Concurrent fetchSiteDayWeather shares one in-flight call, and failure cleans up for retry.
+    await assert.rejects(Promise.all([
+      hookMod.fetchSiteDayWeather(60, 125, '2026-12-01', null),
+      hookMod.fetchSiteDayWeather(60, 125, '2026-12-01', null),
+    ]), /일시 오류/);
+    assert.equal(fetchCalls, 1);
+    shouldFail = false;
+    const [a, b] = await Promise.all([
+      hookMod.fetchSiteDayWeather(60, 125, '2026-12-01', null),
+      hookMod.fetchSiteDayWeather(60, 125, '2026-12-01', null),
+    ]);
+    assert.equal(fetchCalls, 2);
+    assert.equal(a.station, '서울');
+    assert.equal(b.station, '서울');
   });
   console.log(`${count} weather checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

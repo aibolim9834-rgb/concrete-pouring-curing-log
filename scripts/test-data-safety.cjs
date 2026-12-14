@@ -513,5 +513,15 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(maxInFlight,3);
   assert.equal(Object.keys(res.data).length,120);
  });
+ await check('shared volume helpers round decimal sums cleanly and ignore blank, negative or invalid inputs',()=>{
+  const rem=load('lib/remicon.ts');
+  assert.equal(rem.roundVolume(0.1+0.2),0.3);
+  assert.equal(rem.parsePositiveVolume('12.3'),12.3);
+  assert.equal(rem.parsePositiveVolume(''),0);
+  assert.equal(rem.parsePositiveVolume(null),0);
+  assert.equal(rem.parsePositiveVolume(-5),0);
+  assert.equal(rem.parsePositiveVolume('NaN'),0);
+  assert.equal(rem.sumLogVolumes([{volume:12.3},{volume:'4.1'},{volume:0.2},{volume:''},{volume:null},{volume:-3},{volume:'bad'}]),16.6);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -22,13 +22,26 @@ const SIDO_ZONE: Record<string, string> = {
 };
 const GWANGJU_GU = new Set(['동구', '서구', '남구', '북구', '광산구']);
 
-function tree(zones: WarningZone[]) {
+interface ZoneTree {
+  byCode: Map<string, WarningZone>;
+  below: (code: string) => string[];
+  above: (code: string) => string[];
+}
+
+const zoneTreeCache = new WeakMap<WarningZone[], ZoneTree>();
+
+// 정적 특보구역 배열당 트리를 1회만 생성해 매 요청·줄별 반복 순회를 방지한다.
+function tree(zones: WarningZone[]): ZoneTree {
+  const cached = zoneTreeCache.get(zones);
+  if (cached) return cached;
   const byCode = new Map(zones.map(z => [z[0], z]));
   const children = new Map<string, string[]>();
   for (const z of zones) if (z[3]) children.set(z[3], [...(children.get(z[3]) ?? []), z[0]]);
   const below = (code: string): string[] => (children.get(code) ?? []).flatMap(c => [c, ...below(c)]);
   const above = (code: string): string[] => { const up = byCode.get(code)?.[3]; return up && up !== code ? [up, ...above(up)] : []; };
-  return { byCode, below, above };
+  const built: ZoneTree = { byCode, below, above };
+  zoneTreeCache.set(zones, built);
+  return built;
 }
 
 // The 특보구역 a site's 기상 위치 falls in: its 시·군 zone when the table has one (용인 → 용인, with 용인동북부·서북부·남부 below it),
@@ -97,8 +110,8 @@ function lines(text: string) {
 }
 
 const label = (codes: string[], zones: WarningZone[]) => {
-  const byCode = new Map(zones.map(z => [z[0], z[1]]));
-  return Array.from(new Set(codes.map(c => byCode.get(c)!).filter(Boolean)));
+  const { byCode } = tree(zones);
+  return Array.from(new Set(codes.map(c => byCode.get(c)?.[1] ?? '').filter(Boolean)));
 };
 
 // Kinds left off the site screen (2026-11-05 사용자 결정): they do not change the day's 타설 or 양생.

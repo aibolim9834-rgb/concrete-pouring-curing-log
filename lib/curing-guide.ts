@@ -17,6 +17,49 @@ export interface CuringGuide {
   chips: CuringSuggestion[];
 }
 
+export interface CuringBand {
+  id: 'freeze' | 'cold' | 'watch' | 'normal';
+  range: string;
+  line1: string;
+  line2: string;
+  status: string;
+  dotClass: 'is-alert' | 'is-warn' | 'is-ok';
+}
+
+// 0°C 미만부터 10°C 이상까지 저온 -> 고온 순서로 정렬된 일평균 기온 보양 구간 (KCS 14 20 40 기준 4°C 이하 한중 포함)
+export const CURING_BANDS: readonly CuringBand[] = [
+  { id: 'freeze', range: '0°C 미만', line1: '동결 주의', line2: '밀폐·급열', status: '동결 주의', dotClass: 'is-alert' },
+  { id: 'cold', range: '0~4°C', line1: '한중 보양', line2: '열풍기 가동', status: '한중 보양', dotClass: 'is-warn' },
+  { id: 'watch', range: '4~10°C', line1: '초기 보온', line2: '시트·보양막', status: '한중 관찰', dotClass: 'is-warn' },
+  { id: 'normal', range: '10°C 이상', line1: '일반 양생', line2: '살수·비닐', status: '일반 양생', dotClass: 'is-ok' },
+];
+
+// 최저·최고기온의 추정 일평균(소수 첫째 자리)을 계산하고, 둘 중 하나가 없으면 보조 기온을 사용한다.
+export function estimateDailyMeanTemp(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  fallbackTemp?: number | null | undefined,
+): number | null {
+  if (min != null && Number.isFinite(min) && max != null && Number.isFinite(max)) {
+    return Math.round(((min + max) / 2) * 10) / 10;
+  }
+  return fallbackTemp != null && Number.isFinite(fallbackTemp) ? fallbackTemp : null;
+}
+
+// 추정 일평균 기온으로 요약 카드 4단계 보양 구간을 판정한다 (일평균 <= 4°C는 한중 보양으로 KCS 기준과 통일).
+export function evaluateCuringBand(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  temp?: number | null | undefined,
+): { band: CuringBand | null; mean: number | null } {
+  const mean = estimateDailyMeanTemp(min, max, temp);
+  if (mean === null) return { band: null, mean: null };
+  if (mean < 0) return { band: CURING_BANDS[0], mean };
+  if (mean <= 4) return { band: CURING_BANDS[1], mean };
+  if (mean < 10) return { band: CURING_BANDS[2], mean };
+  return { band: CURING_BANDS[3], mean };
+}
+
 export interface CuringGuideInput {
   date: string;
   minTemp: number | null;
@@ -109,7 +152,7 @@ export function evaluateCuringGuide(input: CuringGuideInput): CuringGuide | null
 
   const min = input.minTemp !== null && Number.isFinite(input.minTemp) ? input.minTemp : fallbackMin;
   const max = input.maxTemp !== null && Number.isFinite(input.maxTemp) ? input.maxTemp : fallbackMax;
-  const avg = min !== null && max !== null ? Math.round(((min + max) / 2) * 10) / 10 : null;
+  const avg = estimateDailyMeanTemp(min, max);
   const weather = input.weather.trim() || fallbackCond;
 
   if ((min !== null && min <= 0) || (avg !== null && avg <= 4)) {

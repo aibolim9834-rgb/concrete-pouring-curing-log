@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Site, PouringLog, PouringLogInput } from '@/lib/types';
@@ -307,11 +307,17 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   };
 
   // Logs filtered by selected site
-  const siteLogs = sortLogs(selectedSiteId ? logs.filter((log) => log.site_id === selectedSiteId) : [], logSort);
+  const siteLogs = useMemo(
+    () => sortLogs(selectedSiteId ? logs.filter((log) => log.site_id === selectedSiteId) : [], logSort),
+    [logs, selectedSiteId, logSort],
+  );
 
-  const viewedLogs = filterLogs(siteLogs, filters);
+  const viewedLogs = useMemo(() => filterLogs(siteLogs, filters), [siteLogs, filters]);
   // 타설 부위 현황 카드는 부위 필터만 제외한 기준으로 집계해, 특정 부위를 눌러도 다른 부위 칩으로 바로 전환할 수 있게 한다.
-  const memberBaseLogs = filters.member ? filterLogs(siteLogs, { ...filters, member: '' }) : viewedLogs;
+  const memberBaseLogs = useMemo(
+    () => (filters.member ? filterLogs(siteLogs, { ...filters, member: '' }) : viewedLogs),
+    [siteLogs, filters, viewedLogs],
+  );
   // 인쇄 and 엑셀 always take what the table shows.
   const outputDescription = `조회 결과 · ${filters.from || '처음'} ~ ${filters.to || '마지막'}`;
 

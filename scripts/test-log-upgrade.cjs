@@ -37,7 +37,7 @@ function appHarness(result, local = false, overrides = {}) {
   pageLeaving=false;
   const states = [], refs = []; let cursor=0, refCursor=0, effects=[], csv='';const navigation=[],alerts=[];
   states[0]=[site];states[1]=site.id;states[2]=[log];states[5]=!local;states[6]=false;states[7]='';states[8]=true;
-  const react = {useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect){effects.push(effect);},useRef(value){const i=refCursor++;return refs[i] ||= {current:value};}};
+  const react = {useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect){effects.push(effect);},useMemo(fn){return fn();},useRef(value){const i=refCursor++;return refs[i] ||= {current:value};}};
   const jsx=(type,props)=>({type,props});
   const supabase={from(){const q={update(){return q;},insert(){return q;},delete(){return q;},eq(){return q;},select(){return q;},abortSignal(){return q;},single:async()=>result,maybeSingle:async()=>result,then:(resolve,reject)=>Promise.resolve(result).then(resolve,reject)};return q;}};
   const dynamicStub = loader => {
@@ -2231,7 +2231,7 @@ function uiHarness(file, name, props, extra = {}) {
     const tree=rec.render();
     assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 동·구역')[0]?.props.placeholder,'동·구역');
     assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='새 일지 층')[0]?.props.placeholder,'층');
-    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='일지 검색')[0]?.props.placeholder,'동·층·레미콘사 검색');
+    assert.equal(all(tree,n=>n.type==='input'&&n.props?.['aria-label']==='일지 검색')[0]?.props.placeholder,'동·층·레미콘사·강도 검색');
   });
   await check('SiteModal collapses 신규 현장 등록 when sites exist and opens automatically when empty',()=>{
     const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
@@ -2759,6 +2759,28 @@ function uiHarness(file, name, props, extra = {}) {
     bucket.effects[5]();
     assert.equal(usageCalls,1);
     assert.equal(pendingCalls,1);
+  });
+  await check('filterLogs matches strength and SummaryCards unifies 4.0°C curing band and decimal volume totals',()=>{
+    const logs=[
+      {...log,id:'s-1',strength:'30-180',volume:12.3},
+      {...log,id:'s-2',strength:'24MPa',volume:4.1},
+      {...log,id:'s-3',strength:'27-180',volume:0.2},
+      {...log,id:'s-4',strength:'',volume:''},
+    ];
+    same(data.filterLogs(logs,{...data.emptyLogFilters(),search:'30-180'}).map(l=>l.id),['s-1']);
+    same(data.filterLogs(logs,{...data.emptyLogFilters(),search:'24mpa'}).map(l=>l.id),['s-2']);
+    const h=uiHarness('components/SummaryCards.tsx','SummaryCards',{
+      logs,
+      site:{...site,weather_area:{code:'1159063000',label:'서울특별시 동작구 노량진동',nx:59,ny:125}},
+      todayWeather:{grid:'59,125',weather:{date:'2026-12-14',temp:3,observedAt:'09:00',min:1,max:7,pop:10,rain:null,popTomorrow:10,rainTomorrow:null,condition:'맑음'},at:1,error:''},
+      weatherWarnings:{code:'1159063000',data:{issuedAt:'09:00',warnings:[],previews:[]},error:''},
+    });
+    const textOf=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(textOf).join(''):textOf(n.props?.children);
+    const renderedText=textOf(h.render());
+    assert(renderedText.includes('16.6 m³'));
+    assert(!renderedText.includes('16.59999'));
+    assert(renderedText.includes('0~4°C현재'));
+    assert(!renderedText.includes('4~10°C현재'));
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -137,7 +137,7 @@ export function sortLogs(logs: PouringLog[], sort: LogSort): PouringLog[] {
 }
 export function filterLogs(logs: PouringLog[], f: LogFilters) {
   const q = f.search.trim().toLocaleLowerCase();
-  return logs.filter(log => (!f.from || log.date >= f.from) && (!f.to || log.date <= f.to) && (!f.building || log.building === f.building) && (!f.floor || log.floor === f.floor) && (!f.member || log.member_type === f.member) && (f.weather === 'ALL' || log.weather === f.weather) && [log.date, log.building, log.floor, log.member_type, log.remicon_company, log.curing_watering, log.curing_protection, log.remarks || ''].some(v => v.toLocaleLowerCase().includes(q)));
+  return logs.filter(log => (!f.from || log.date >= f.from) && (!f.to || log.date <= f.to) && (!f.building || log.building === f.building) && (!f.floor || log.floor === f.floor) && (!f.member || log.member_type === f.member) && (f.weather === 'ALL' || log.weather === f.weather) && [log.date, log.building, log.floor, log.member_type, log.remicon_company, log.strength || '', log.curing_watering, log.curing_protection, log.remarks || ''].some(v => v.toLocaleLowerCase().includes(q)));
 }
 export interface LogFieldSuggestions {
   building: string[];

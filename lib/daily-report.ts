@@ -1,5 +1,5 @@
 import type { PouringLog } from './types';
-import { remiconTrucks } from './remicon';
+import { remiconTrucks, roundVolume } from './remicon';
 
 // 일일 보고 문구: one day's 타설일지 of a site as a short message for 카톡·문자. Nothing here changes a log.
 // Items follow the 일지 table's columns; the third value is whether a site with no saved choice starts with it checked.
@@ -53,11 +53,11 @@ export function buildReport(siteName: string, logs: PouringLog[], date: string, 
     if (!o.volume) return '';
     const v = r.volume === null || r.volume === undefined || String(r.volume).trim() === '' ? NaN : Number(r.volume);
     if (!Number.isFinite(v)) { missing++; return '물량 미입력'; }
-    total += v; trucks += remiconTrucks(v);
+    total = roundVolume(total + v); trucks += remiconTrucks(v);
     return `${amount(v)}m³${o.trucks ? `(${remiconTrucks(v)}대)` : ''}`;
   };
   const place = (r: PouringLog) => [o.building && r.building, o.floor && r.floor, o.member && r.member_type].filter(Boolean).join(' ');
-  const totalText = () => `${amount(Math.round(total * 100) / 100)}m³${o.trucks ? `(${trucks}대)` : ''}${missing ? ` · 물량 미입력 ${missing}건` : ''}`;
+  const totalText = () => `${amount(roundVolume(total))}m³${o.trucks ? `(${trucks}대)` : ''}${missing ? ` · 물량 미입력 ${missing}건` : ''}`;
 
   if (options.format === 'A') {
     // With the title line the date sits in it once; without it each line starts with the date.
