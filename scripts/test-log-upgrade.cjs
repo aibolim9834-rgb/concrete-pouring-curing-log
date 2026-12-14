@@ -554,6 +554,21 @@ function uiHarness(file, name, props, extra = {}) {
     const hundredPaths=photoZip.uniqueZipTreePaths(hundredItems,'structured');
     assert.equal(hundredPaths[0],'알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_001.jpg');
     assert.equal(hundredPaths[99],'알폼핀 체결/2026-11-25/101동 30F/261125_101동_30F_100.jpg');
+    assert.equal(photoZip.PHOTO_SHARE_MAX_FILES,10);
+    assert.deepEqual(
+      photoZip.buildPhotoShareFilenames([
+        {vaultTitle:'알폼핀 체결',date:'2026-11-25',building:'101동',floor:'5F',name:'KakaoTalk_1.JPG'},
+        {vaultTitle:'알폼핀 체결',date:'2026-11-25',building:'101동',floor:'5F',name:'KakaoTalk_2.png'},
+      ],'structured'),
+      ['261125_101동_5F_01.jpg','261125_101동_5F_02.png'],
+    );
+    assert.deepEqual(
+      photoZip.buildPhotoShareFilenames([
+        {vaultTitle:'알폼핀 체결',date:'2026-11-25',building:'101동',floor:'5F',name:'IMG_01.jpg'},
+        {vaultTitle:'철근 배근',date:'2026-11-25',building:'101동',floor:'5F',name:'IMG_01.jpg'},
+      ],'original'),
+      ['IMG_01.jpg','IMG_01 (2).jpg'],
+    );
     assert.equal(
       photoZip.buildPhotoZipFilename('대구 범어 자이 S&D','알폼핀 체결',[
         {date:'2026-12-08',building:'101동'},
@@ -917,6 +932,87 @@ function uiHarness(file, name, props, extra = {}) {
       'UP_05.jpg@2026-12-14/104동/33F',
     ]);
     assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-run')).length,0);
+  });
+  await check('SitePhotos mobile Web Share caps bulk share at 10 photos, follows naming preference, and recovers from iOS NotAllowedError',async()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    class FakeFile{constructor(parts,name,opts={}){this.parts=parts;this.name=name;this.type=opts.type||'';this.lastModified=opts.lastModified||0;}}
+    const sharedPayloads=[];
+    let shareMode='not_allowed',blobCalls=0;
+    const flush=()=>new Promise(r=>setImmediate(r));
+    const navigatorStub={
+      canShare:data=>Boolean(data?.files)&&data.files.length>0&&data.files.length<=10,
+      share:async data=>{
+        if(shareMode==='not_allowed'){shareMode='ok';const e=new Error('gesture expired');e.name='NotAllowedError';throw e;}
+        if(shareMode==='abort'){const e=new Error('user cancelled');e.name='AbortError';throw e;}
+        sharedPayloads.push(data);
+      },
+    };
+    const localStorageStub={getItem:k=>k==='cp_photo_zip_naming_v1'?'structured':null,setItem(){}};
+    const loadPhotos=(coarse)=>load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts',{},{Blob}),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+        photoBlob:async p=>{blobCalls++;return new Blob([`img-${p.name}`],{type:'image/jpeg'});},
+      },
+    },{
+      Blob,File:FakeFile,navigator:navigatorStub,
+      window:{localStorage:localStorageStub,matchMedia:()=>({matches:coarse})},
+    });
+    const photos=Array.from({length:11},(_,i)=>({id:`p${i+1}`,siteId:site.id,date:'2026-11-25',building:'101동',floor:'5F',name:`KakaoTalk_${i+1}.JPG`,createdAt:1700000000000+i*1000}));
+    // 1) PC (non-coarse) hides share buttons completely.
+    const pcApi=loadPhotos(false);
+    bucket={states:[photos,true],refs:[]};
+    const renderPc=()=>{cursor=0;refCursor=0;return pcApi.SitePhotos({site,onWorkPending(){}});};
+    let tree=renderPc();
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.25 101동 사진 보기')[0].props.onClick();
+    tree=renderPc();
+    all(tree,n=>n.type==='input'&&n.props?.type==='checkbox')[0].props.onChange({target:{checked:true}});
+    tree=renderPc();
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-share-btn')).length,0);
+    // 2) Mobile (coarse) shows share for 1-10 selected photos and hides it at 11+.
+    const mobApi=loadPhotos(true);
+    bucket={states:[photos,true],refs:[]};
+    const renderMob=()=>{cursor=0;refCursor=0;return mobApi.SitePhotos({site,onWorkPending(){}});};
+    tree=renderMob();
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.25 101동 사진 보기')[0].props.onClick();
+    tree=renderMob();
+    for(let i=0;i<3;i++){all(tree,n=>n.type==='input'&&n.props?.type==='checkbox')[i].props.onChange({target:{checked:true}});tree=renderMob();}
+    let shareBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-share-btn'))[0];
+    assert(shareBtn);assert.equal(shareBtn.props.children,'공유');
+    // First click hits NotAllowedError -> button becomes '공유 열기', second click shares cached files without refetching.
+    shareBtn.props.onClick();
+    await flush();
+    tree=renderMob();
+    assert.equal(blobCalls,3);
+    shareBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-share-btn'))[0];
+    assert.equal(shareBtn.props.children,'공유 열기');
+    shareBtn.props.onClick();
+    await flush();
+    tree=renderMob();
+    assert.equal(blobCalls,3);
+    assert.equal(sharedPayloads.length,1);
+    assert.deepEqual([...sharedPayloads[0].files.map(f=>f.name)],['261125_101동_5F_01.jpg','261125_101동_5F_02.jpg','261125_101동_5F_03.jpg']);
+    // Selecting all 11 photos hides the bulk share button (10-photo cap).
+    all(tree,n=>n.type==='button'&&n.props?.children==='모두 선택')[0].props.onClick();
+    tree=renderMob();
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-share-btn')).length,0);
+    // AbortError cancels quietly without error message.
+    shareMode='abort';
+    all(tree,n=>n.type==='button'&&n.props?.children==='모두 선택')[0].props.onClick();
+    tree=renderMob();
+    all(tree,n=>n.type==='input'&&n.props?.type==='checkbox')[0].props.onChange({target:{checked:true}});
+    tree=renderMob();
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-share-btn'))[0].props.onClick();
+    await flush();
+    assert.equal(bucket.states[2],'');
   });
   await check('corrupt JSON blocks reads without rewriting source',()=>{for(const key of ['cp_sites','cp_logs']){storage.entries.clear();storage.setItem(key,'{broken');assert.throws(()=>data.readLocalData(storage));assert.equal(storage.getItem(key),'{broken');}});
   await check('invalid arrays and fields are rejected',()=>{storage.entries.clear();storage.setItem('cp_sites','{}');assert.throws(()=>data.readLocalData(storage));assert.throws(()=>data.validateLogs([{...log,building:null}]));});

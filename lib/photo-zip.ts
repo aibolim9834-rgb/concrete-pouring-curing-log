@@ -1,6 +1,7 @@
 // 5장 이상 현장 사진 일괄 내려받기용 무압축(Stored) UTF-8 ZIP 생성기.
 // JPEG·PNG 원본은 이미 압축된 포맷이므로 무압축으로 묶으면 화질 손실 없이 빠르게 생성된다.
 export const PHOTO_ZIP_THRESHOLD = 5;
+export const PHOTO_SHARE_MAX_FILES = 10;
 
 export interface PhotoZipEntry {
   name: string;
@@ -186,6 +187,15 @@ export function uniqueZipTreePaths(
     used.add(candidate.toLowerCase());
     return `${dir}/${candidate}`;
   });
+}
+
+// 모바일 Web Share 파일 공유용 파일명 목록을 생성한다(ZIP 파일명 설정 연동 + 중복 충돌 방지).
+export function buildPhotoShareFilenames(
+  items: ReadonlyArray<PhotoZipTreeInput>,
+  naming: PhotoZipNamingMode = 'original',
+): string[] {
+  const treePaths = uniqueZipTreePaths(items, naming);
+  return uniqueZipEntryNames(treePaths.map(path => path.split('/').pop() || ''));
 }
 
 // ZIP 내려받기 팝업에서 실제 폴더 계층과 폴더 수를 미리보기로 보여 주기 위한 트리 라인 목록을 만든다.

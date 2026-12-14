@@ -41,9 +41,11 @@ import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log
 import { extractClipboardImages } from '@/lib/clipboard-images';
 import { findDuplicatePhotos, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import {
+  buildPhotoShareFilenames,
   buildPhotoZipFilename,
   buildPhotoZipTreePreview,
   buildStoredZipBlob,
+  PHOTO_SHARE_MAX_FILES,
   PhotoZipEntry,
   PhotoZipNamingMode,
   PhotoZipTreeInput,
@@ -154,6 +156,90 @@ interface FailedUploadBatch {
   files: File[];
   errors: string[];
   meta: PhotoUploadMeta;
+}
+
+interface ReadyPhotoShare {
+  key: string;
+  files: File[];
+  title: string;
+  text: string;
+}
+
+function detectPhotoShareSupport(): boolean {
+  try {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+    if (typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: coarse)').matches) return false;
+    if (typeof File === 'undefined') return false;
+    const probe = new File([new Uint8Array(1)], 'probe.jpg', { type: 'image/jpeg' });
+    return navigator.canShare({ files: [probe] });
+  } catch {
+    return false;
+  }
+}
+
+async function invokeWebShare(
+  files: File[],
+  title: string,
+  text: string,
+): Promise<'shared' | 'cancelled' | 'needs_gesture' | 'unsupported'> {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+    return 'unsupported';
+  }
+  const withText: ShareData = { files, title, text };
+  const filesOnly: ShareData = { files };
+  const payload = navigator.canShare(withText) ? withText : navigator.canShare(filesOnly) ? filesOnly : null;
+  if (!payload) return 'unsupported';
+  try {
+    await navigator.share(payload);
+    return 'shared';
+  } catch (err) {
+    const errName = err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
+    if (errName === 'AbortError') return 'cancelled';
+    if (errName === 'NotAllowedError') return 'needs_gesture';
+    throw err;
+  }
+}
+
+async function prepareShareFiles(
+  targets: SitePhoto[],
+  naming: PhotoZipNamingMode,
+  onProgress: (done: number, total: number) => void,
+): Promise<{ files: File[]; failed: string[] }> {
+  const ordered = sortPhotosForZip(targets);
+  if (typeof prefetchPhotoOriginals === 'function') {
+    await prefetchPhotoOriginals(ordered);
+  }
+  const names = buildPhotoShareFilenames(ordered.map(toZipTreeInput), naming);
+  const results: (File | null)[] = new Array(ordered.length).fill(null);
+  const failedNames: (string | null)[] = new Array(ordered.length).fill(null);
+  let nextIndex = 0;
+  let finished = 0;
+  onProgress(0, ordered.length);
+  const workerCount = Math.min(PHOTO_ZIP_CONCURRENCY, ordered.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < ordered.length) {
+        const idx = nextIndex++;
+        const photo = ordered[idx];
+        try {
+          const blob = await photoBlob(photo, true);
+          results[idx] = new File([blob], names[idx], {
+            type: blob.type || 'image/jpeg',
+            lastModified: photo.createdAt,
+          });
+        } catch {
+          failedNames[idx] = photo.name;
+        }
+        finished++;
+        onProgress(finished, ordered.length);
+      }
+    }),
+  );
+  return {
+    files: results.filter((f): f is File => f !== null),
+    failed: failedNames.filter((n): n is string => n !== null),
+  };
 }
 
 function readPhotoZipNaming(): PhotoZipNamingMode {
@@ -470,6 +556,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const [zipNaming, setZipNaming] = useState<PhotoZipNamingMode>(readPhotoZipNaming);
   const [failedUploads, setFailedUploads] = useState<FailedUploadBatch | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [canSharePhotos] = useState<boolean>(detectPhotoShareSupport);
+  const [readyShare, setReadyShare] = useState<ReadyPhotoShare | null>(null);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -493,6 +581,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     alive.current = true;
     setFailedUploads(null);
     setUploadProgress(null);
+    setReadyShare(null);
     const cached = typeof readCachedPhotoList === 'function' ? readCachedPhotoList(site.id) : null;
     if (cached) {
       setPhotos(cached);
@@ -677,6 +766,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setUploadError(null);
     setPendingDuplicate(null);
     setFailedUploads(null);
+    setReadyShare(null);
     setMessage('');
     try {
       const url = new URL(window.location.href);
@@ -1008,6 +1098,58 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
   }
 
+  async function flushReadyShare(prepared: ReadyPhotoShare): Promise<void> {
+    setReadyShare(null);
+    try {
+      const outcome = await invokeWebShare(prepared.files, prepared.title, prepared.text);
+      if (!alive.current) return;
+      if (outcome === 'shared') setMessage(`${prepared.files.length}장을 공유했습니다.`);
+      else if (outcome === 'unsupported') setMessage('이 기기에서는 선택한 용량·장수를 한 번에 공유할 수 없습니다. ZIP 내려받기를 이용해주세요.');
+    } catch {
+      if (alive.current) setMessage('공유 창을 열지 못했습니다. 내려받기를 이용해주세요.');
+    }
+  }
+
+  async function sharePhotos(targets: SitePhoto[], scopeKey: string): Promise<void> {
+    if (!targets.length || targets.length > PHOTO_SHARE_MAX_FILES || lock.current) return;
+    if (readyShare && readyShare.key === scopeKey) {
+      await flushReadyShare(readyShare);
+      return;
+    }
+    lock.current = true;
+    setDownloading(true);
+    try {
+      const { files, failed } = await prepareShareFiles(targets, zipNaming, (done, total) => {
+        if (alive.current) setMessage(`${Math.min(done, total)} / ${total}장 공유 준비 중`);
+      });
+      if (!files.length) {
+        if (alive.current) setMessage(`공유할 사진을 불러오지 못했습니다: ${failed.join(', ')}`);
+        return;
+      }
+      const first = targets[0];
+      const title = `${site.name} · ${activeVault.title}`;
+      const text = `${site.name} · ${activeVault.title} · ${shortDate(first.date, '.')} · ${photoLocation(first)}${files.length > 1 ? ` (${files.length}장)` : ''}`;
+      const outcome = await invokeWebShare(files, title, text);
+      if (!alive.current) return;
+      if (outcome === 'shared') {
+        setReadyShare(null);
+        setMessage(failed.length ? `${files.length}장을 공유했습니다 · 불러오지 못한 사진: ${failed.join(', ')}` : `${files.length}장을 공유했습니다.`);
+      } else if (outcome === 'needs_gesture') {
+        setReadyShare({ key: scopeKey, files, title, text });
+        setMessage('공유 준비 완료 · 공유 열기 버튼을 한 번 더 눌러주세요.');
+      } else if (outcome === 'unsupported') {
+        setMessage('이 기기에서는 선택한 용량·장수를 한 번에 공유할 수 없습니다. ZIP 내려받기를 이용해주세요.');
+      } else {
+        setMessage('');
+      }
+    } catch {
+      if (alive.current) setMessage('공유 창을 열지 못했습니다. 내려받기를 이용해주세요.');
+    } finally {
+      lock.current = false;
+      if (alive.current) setDownloading(false);
+    }
+  }
+
   function selectZipNaming(mode: PhotoZipNamingMode): void {
     setZipNaming(mode);
     writePhotoZipNaming(mode);
@@ -1100,6 +1242,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         ? `${activeVaultCount}개 사진함`
         : '';
 
+  const bulkShareKey = `bulk:${selectedPhotos.map(p => p.id).join(',')}:${zipNaming}`;
+  const viewerShareKey = view ? `viewer:${view.id}:${zipNaming}` : '';
+  const canBulkShare = canSharePhotos && selectedPhotos.length > 0 && selectedPhotos.length <= PHOTO_SHARE_MAX_FILES;
   const storageInfo = usage ? storageUsageLabel(usage.bytes) : null;
 
   return (
@@ -1493,6 +1638,16 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                       >
                         모두 선택
                       </button>
+                      {canBulkShare && (
+                        <button
+                          type="button"
+                          className="ui-button photo-share-btn"
+                          disabled={photoBusy || blocked}
+                          onClick={() => void sharePhotos(selectedPhotos, bulkShareKey)}
+                        >
+                          {readyShare?.key === bulkShareKey ? '공유 열기' : '공유'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ui-button"
@@ -1675,8 +1830,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
               />
             </div>
             <div className="photo-viewer-footer">
-              <span>{viewIndex + 1} / {dayPhotos.length}</span>
-              <div>
+              <div className="photo-viewer-meta">
+                <span>{viewIndex + 1} / {dayPhotos.length}</span>
+                {readyShare?.key === viewerShareKey && <span className="photo-share-ready">공유 준비됨</span>}
+              </div>
+              <div className="photo-viewer-actions">
                 <button
                   className="ui-button"
                   disabled={viewIndex === 0}
@@ -1694,6 +1852,16 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 <button className="ui-button" onClick={() => setZoom(v => !v)}>
                   {zoom ? '맞춤 보기' : '확대'}
                 </button>
+                {canSharePhotos && (
+                  <button
+                    type="button"
+                    className="ui-button photo-share-btn"
+                    disabled={photoBusy}
+                    onClick={() => void sharePhotos([view], viewerShareKey)}
+                  >
+                    {readyShare?.key === viewerShareKey ? '공유 열기' : downloading ? '준비 중…' : '공유'}
+                  </button>
+                )}
                 <button className="ui-button" onClick={() => void download()}>내려받기</button>
               </div>
             </div>
