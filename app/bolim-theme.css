@@ -59,7 +59,7 @@
   .concrete-app .ui-button.ui-primary:hover:not(:disabled) { background:var(--b-action-hover); }
   .concrete-app .ui-button.ui-danger, .concrete-app .progress-page .ui-button.ui-danger { color:var(--b-danger); }
   .concrete-app .log-card-shell { overflow:clip; }
-  .concrete-app .record-log-wrap { max-inline-size:100%; }
+  .concrete-app .record-log-wrap { max-inline-size:100%; contain:layout style; }
   .concrete-app .record-row-actions { gap:6px; }
   .concrete-app .record-row-actions button { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); }
   .concrete-app .record-log-table { table-layout:fixed; inline-size:100%; min-inline-size:1180px; }
@@ -262,6 +262,9 @@
   .concrete-app .log-sort-phone { display:revert; inline-size:100%; min-block-size:38px; padding:4px 8px; border:1px solid var(--b-line); border-radius:5px; background:var(--b-surface); color:var(--b-ink); }
   .concrete-app .log-card-list { display:block; list-style:none; margin:12px 0 0; padding:0; border-top:1px solid var(--b-line); }
   .concrete-app .log-card-list > li { content-visibility:auto; contain-intrinsic-size:auto 78px; }
+  @supports not (content-visibility: auto) {
+    .concrete-app .log-card-list > li { contain:layout style paint; }
+  }
   .concrete-app .log-card-list > li + li { border-top:1px solid var(--b-line); }
   .concrete-app .log-card { display:grid; gap:4px; inline-size:100%; padding:12px 16px; border:0; border-radius:0; background:var(--b-surface); color:var(--b-ink); text-align:start; white-space:normal; font-weight:400; }
   .concrete-app .log-card-list > li:nth-child(even) .log-card { background:#F7F8F7; }

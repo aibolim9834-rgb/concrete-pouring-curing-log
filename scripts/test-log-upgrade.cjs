@@ -1207,7 +1207,8 @@ function uiHarness(file, name, props, extra = {}) {
     const table=uiHarness('components/RecordTable.tsx','RecordTable',{logs:rows,site,filters:data.emptyLogFilters(),sort:data.defaultLogSort,onSortChange(){},onFiltersChange(){}}).render();
     const cells=all(find(table,'tbody'),'tr').slice(1).map(row=>all(row,'td')[7].props.children);
     assert.equal(cells[0],'-');
-    same(cells[1].props.children.map(c=>typeof c==='string'?c:c.type),['Cloud','흐림']);
+    same(cells[1].props.children.map(c=>typeof c==='string'?c:c.type),['svg','흐림']);
+    assert.equal(cells[1].props.children[0].props.children.props.href,'#log-icon-cloud');
   });
   // 타설일지 사진 was removed on 2026-11-06: the table has no photo column and deleting a log never touches the photo store.
   await check('the 타설일지 table has no photo column and each row ends with 관리',()=>{
@@ -1501,6 +1502,70 @@ function uiHarness(file, name, props, extra = {}) {
     btn3.props.onPointerMove({pointerId:4,clientX:205});
     assert(JSON.stringify(h.render()).includes('놓으면 순서 저장 · Esc 취소'));
     btn3.props.onPointerCancel({pointerId:4});
+  });
+  await check('ProgressFloatingHeader skips column layout reads during vertical scroll unless visibility flips or table resizes',()=>{
+    let cursor=0,refCursor=0,effects=[];const states=[],refs=[],winListeners=new Map(),resizeCallbacks=[];
+    const react={
+      Fragment:'Fragment',
+      useState(init){const i=cursor++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
+      useEffect(fn){effects.push(fn);},
+      useRef(v){return refs[refCursor++] ||= {current:v};},
+    };
+    react.default=react;
+    const jsx=(type,props)=>({type,props});
+    class FakeResizeObserver{constructor(cb){this.cb=cb;resizeCallbacks.push(cb);}observe(){}disconnect(){}}
+    const {ProgressFloatingHeader}=load('components/ProgressBuildingNav.tsx',{react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'}},{
+      ResizeObserver:FakeResizeObserver,
+      requestAnimationFrame:fn=>{fn();return 0;},
+      cancelAnimationFrame(){},
+      document:{documentElement:{style:{setProperty(){}}}},
+      window:{
+        addEventListener(type,fn){winListeners.set(type,fn);},
+        removeEventListener(type,fn){if(winListeners.get(type)===fn)winListeners.delete(type);},
+      },
+    });
+    let headBottom=200,colWidth=60,widthReads=0;
+    const makeLeaf=()=>({get offsetWidth(){widthReads++;return colWidth;}});
+    const leaves=[makeLeaf(),makeLeaf(),makeLeaf(),makeLeaf()];
+    const groups=[{offsetHeight:36}];
+    const head={
+      isConnected:true,
+      getBoundingClientRect:()=>({bottom:headBottom}),
+      querySelectorAll:sel=>sel.includes('first-child')?groups:leaves,
+    };
+    const table={offsetWidth:240};
+    const wrap={
+      clientWidth:400,
+      scrollLeft:0,
+      getBoundingClientRect:()=>({left:20}),
+      querySelector:sel=>sel==='thead'?head:sel==='table'?table:null,
+      addEventListener(){},
+      removeEventListener(){},
+    };
+    const anchor={getBoundingClientRect:()=>({top:100,left:20})};
+    const render=()=>{cursor=0;refCursor=0;effects=[];return ProgressFloatingHeader({wrapRef:{current:wrap},buildings:[{id:'b1',label:'101동',summary:'1/5단계 완료'}]});};
+    let tree=render();
+    tree.props.ref.current=anchor;
+    effects.forEach(fn=>fn());
+    assert.equal(widthReads,4,'initial mount reads leaf widths once');
+    assert(!JSON.stringify(render()).includes('progress-float-header'));
+    const onScroll=winListeners.get('scroll');
+    assert.equal(typeof onScroll,'function');
+    for(const y of [180,150,120,105]){headBottom=y;onScroll();}
+    assert.equal(widthReads,4,'vertical scroll before threshold does not re-read column widths');
+    headBottom=80;onScroll();
+    assert.equal(widthReads,8,'crossing into sticky visibility refreshes geometry once');
+    tree=render();
+    assert(JSON.stringify(tree).includes('progress-float-header'));
+    assert(JSON.stringify(tree).includes('60px 60px 60px 60px'));
+    for(const y of [40,0,-60,-140,-220]){headBottom=y;onScroll();}
+    assert.equal(widthReads,8,'vertical scroll while floating header is shown skips column width reads');
+    headBottom=150;onScroll();
+    assert.equal(widthReads,8,'hiding floating header does not re-read column widths');
+    assert(!JSON.stringify(render()).includes('progress-float-header'));
+    headBottom=70;colWidth=72;resizeCallbacks[0]();
+    assert.equal(widthReads,12,'ResizeObserver refreshes column widths');
+    assert(JSON.stringify(render()).includes('72px 72px 72px 72px'));
   });
   await check('a mouse wheel notch glides when reduced motion is set, and touchpads, edges and normal settings are left alone',()=>{
     const run=(reduce)=>{
@@ -2782,6 +2847,25 @@ function uiHarness(file, name, props, extra = {}) {
     assert(!renderedText.includes('16.59999'));
     assert(renderedText.includes('0~4°C현재'));
     assert(!renderedText.includes('4~10°C현재'));
+  });
+  await check('RecordTable reuses SVG symbol icons and progressively mounts large desktop row lists',()=>{
+    const all=(n,type)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,type)):[...(n.type===type?[n]:[]),...all(n.props?.children,type)];
+    const manyLogs=Array.from({length:120},(_,i)=>({...log,id:`row-${i+1}`,date:`2026-10-${String((i%28)+1).padStart(2,'0')}`,building:`${101+(i%5)}동`,floor:`${(i%20)+1}F`,weather:['맑음','흐림','비','눈'][i%4]}));
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{logs:manyLogs,site,filters:data.emptyLogFilters(),sort:data.defaultLogSort});
+    let tree=h.render();
+    // Frame 1 mounts initial 40 rows while keeping full count in toolbar and 1 shared SVG sprite.
+    assert.equal(all(tree,'symbol').length,7,'7 shared row icon symbols defined once');
+    const firstRows=all(tree,'tr').filter(r=>String(r.props?.className||'').includes('record-display-row'));
+    assert.equal(firstRows.length,40,'initial desktop pass mounts first 40 rows');
+    assert.equal(all(firstRows,'use').length,40*4,'each display row uses lightweight <use> references');
+    assert(JSON.stringify(tree).includes('120'));
+    // Running animation-frame effects expands mounted rows to all 120 logs.
+    for(let step=0;step<4;step++){
+      h.effects.forEach(fn=>fn());
+      tree=h.render();
+    }
+    const finalRows=all(tree,'tr').filter(r=>String(r.props?.className||'').includes('record-display-row'));
+    assert.equal(finalRows.length,120,'all 120 rows mount across animation frames');
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

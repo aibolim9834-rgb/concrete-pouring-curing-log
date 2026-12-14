@@ -306,32 +306,88 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, layoutKey = 
   </>;
 }
 
+interface FloatingLayout {
+  show: boolean;
+  left: number;
+  width: number;
+  columns: number[];
+  groupHeight: number;
+}
+
+/** 플로팅 헤더의 레이아웃 스냅샷을 직렬화 없이 필드 단위로 비교합니다. */
+function sameFloatingLayout(a: FloatingLayout | null, b: FloatingLayout): boolean {
+  if (!a) return false;
+  if (a.show !== b.show || a.left !== b.left || a.width !== b.width || a.groupHeight !== b.groupHeight) return false;
+  if (a.columns.length !== b.columns.length) return false;
+  for (let i = 0; i < a.columns.length; i++) {
+    if (a.columns[i] !== b.columns[i]) return false;
+  }
+  return true;
+}
+
 // A copy of the building header that sticks under the toolbar once the real header has scrolled away.
 // It scrolls sideways with the table (wheel or drag), without a scrollbar of its own: the toolbar block has one.
-export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[]; layoutKey?: string }) {
-  const [layout, setLayout] = useState<{ show: boolean; left: number; width: number; columns: number[]; groupHeight: number } | null>(null);
+export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: { wrapRef: React.RefObject<HTMLDivElement | null>; buildings: NavBuilding[]; layoutKey?: string }): React.ReactElement {
+  const [layout, setLayout] = useState<FloatingLayout | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null), stripRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLTableSectionElement | null>(null), showRef = useRef<boolean>(false);
   const orderKey = buildings.map(b => b.id).join(',');
-  const measure = useFrame(() => {
+
+  // 열 폭·위치 등 전체 레이아웃 측정은 리사이즈·동 구조 변경·플로팅 헤더 최초 표시 시점에만 실행한다.
+  const readGeometry = (): void => {
     const wrap = wrapRef.current, anchor = anchorRef.current, { head, groups, leaves } = tableHeader(wrap);
     if (!wrap || !anchor || !head || !groups.length) return;
-    const top = anchor.getBoundingClientRect().top, show = head.getBoundingClientRect().bottom < top + 1;
+    headRef.current = head;
+    const anchorRect = anchor.getBoundingClientRect();
+    const show = head.getBoundingClientRect().bottom < anchorRect.top + 1;
     const table = wrap.querySelector('table');
     // 동 수가 적어 표가 래퍼보다 좁을 때 오른쪽 빈 공간까지 그림자 막대가 뻗지 않도록 표 실제 폭으로 제한한다.
     const width = table ? Math.min(wrap.clientWidth, table.offsetWidth) : wrap.clientWidth;
-    const next = { show, left: wrap.getBoundingClientRect().left - anchor.getBoundingClientRect().left, width,
-      columns: leaves.map(cell => cell.offsetWidth), groupHeight: groups[0]?.offsetHeight ?? 0 };
-    setLayout(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+    const next: FloatingLayout = {
+      show,
+      left: wrap.getBoundingClientRect().left - anchorRect.left,
+      width,
+      columns: leaves.map(cell => cell.offsetWidth),
+      groupHeight: groups[0]?.offsetHeight ?? 0,
+    };
+    showRef.current = show;
+    setLayout(prev => sameFloatingLayout(prev, next) ? prev : next);
+  };
+
+  const measureGeometry = useFrame(readGeometry);
+
+  // 세로 스크롤 중에는 표시 임계값(show)만 가볍게 확인하고, 상태가 바뀔 때만 레이아웃을 갱신한다.
+  const checkScroll = useFrame(() => {
+    const wrap = wrapRef.current, anchor = anchorRef.current;
+    if (!wrap || !anchor) return;
+    const cachedHead = headRef.current;
+    const head = cachedHead && cachedHead.isConnected ? cachedHead : (headRef.current = wrap.querySelector('thead'));
+    if (!head) return;
+    const show = head.getBoundingClientRect().bottom < anchor.getBoundingClientRect().top + 1;
+    if (show === showRef.current) return;
+    if (show) {
+      readGeometry();
+      return;
+    }
+    showRef.current = false;
+    setLayout(prev => (prev && prev.show ? { ...prev, show: false } : prev));
   });
+
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    const observer = new ResizeObserver(measure);
+    headRef.current = null;
+    const observer = new ResizeObserver(measureGeometry);
     observer.observe(wrap); const table = wrap.querySelector('table'); if (table) observer.observe(table);
-    window.addEventListener('scroll', measure, { passive: true }); window.addEventListener('resize', measure);
-    measure();
-    return () => { observer.disconnect(); window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-  }, [wrapRef, orderKey, layoutKey, measure]);
+    window.addEventListener('scroll', checkScroll, { passive: true });
+    window.addEventListener('resize', measureGeometry);
+    measureGeometry();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', checkScroll);
+      window.removeEventListener('resize', measureGeometry);
+    };
+  }, [wrapRef, orderKey, layoutKey, measureGeometry, checkScroll]);
   // Cells reached with the arrow keys scroll clear of this row too.
   useEffect(() => {
     const root = document.documentElement.style;

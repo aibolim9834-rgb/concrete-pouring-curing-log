@@ -23,31 +23,104 @@ import { fetchSiteDayWeather, useSelectedDateWeather } from '@/lib/use-site-weat
 import { LogWeatherHelperBar } from './WeatherCuringHelper';
 import { 
   Search, 
-  Edit3, 
-  Trash2, 
-  Sun, 
-  Cloud, 
-  CloudRain, 
-  Snowflake,
   Plus,
   Check,
   X,
   ClipboardCopy,
-  Copy,
   ArrowUp,
   BarChart3
 } from 'lucide-react';
 
+const INITIAL_DESKTOP_ROWS = 40;
+const BATCH_DESKTOP_ROWS = 50;
+
+type RowIconId =
+  | 'log-icon-sun'
+  | 'log-icon-cloud'
+  | 'log-icon-rain'
+  | 'log-icon-snow'
+  | 'log-icon-copy'
+  | 'log-icon-edit'
+  | 'log-icon-trash';
+
+/** 타설일지 행에서 반복되는 Lucide 아이콘 7종의 원본 SVG 심볼을 표당 1회만 정의합니다. */
+const LOG_ROW_ICON_SPRITE: React.ReactElement = (
+  <svg aria-hidden="true" width={0} height={0} className="sr-only">
+    <defs>
+      <symbol id="log-icon-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2" />
+        <path d="M12 20v2" />
+        <path d="m4.93 4.93 1.41 1.41" />
+        <path d="m17.66 17.66 1.41 1.41" />
+        <path d="M2 12h2" />
+        <path d="M20 12h2" />
+        <path d="m6.34 17.66-1.41 1.41" />
+        <path d="m19.07 4.93-1.41 1.41" />
+      </symbol>
+      <symbol id="log-icon-cloud" viewBox="0 0 24 24">
+        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+      </symbol>
+      <symbol id="log-icon-rain" viewBox="0 0 24 24">
+        <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+        <path d="M16 14v6" />
+        <path d="M8 14v6" />
+        <path d="M12 16v6" />
+      </symbol>
+      <symbol id="log-icon-snow" viewBox="0 0 24 24">
+        <line x1="2" x2="22" y1="12" y2="12" />
+        <line x1="12" x2="12" y1="2" y2="22" />
+        <path d="m20 16-4-4 4-4" />
+        <path d="m4 8 4 4-4 4" />
+        <path d="m16 4-4 4-4-4" />
+        <path d="m8 20 4-4 4 4" />
+      </symbol>
+      <symbol id="log-icon-copy" viewBox="0 0 24 24">
+        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+      </symbol>
+      <symbol id="log-icon-edit" viewBox="0 0 24 24">
+        <path d="M12 20h9" />
+        <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
+      </symbol>
+      <symbol id="log-icon-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18" />
+        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        <line x1="10" x2="10" y1="11" y2="17" />
+        <line x1="14" x2="14" y1="11" y2="17" />
+      </symbol>
+    </defs>
+  </svg>
+);
+
+function renderRowIcon(id: RowIconId, className: string): React.ReactElement {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <use href={`#${id}`} />
+    </svg>
+  );
+}
+
 function renderWeatherIcon(weather: string): React.ReactElement | null {
   switch (weather) {
     case '맑음':
-      return <Sun className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
+      return renderRowIcon('log-icon-sun', 'w-3.5 h-3.5 text-slate-400 inline mr-1');
     case '흐림':
-      return <Cloud className="w-3.5 h-3.5 text-slate-400 inline mr-1" />;
+      return renderRowIcon('log-icon-cloud', 'w-3.5 h-3.5 text-slate-400 inline mr-1');
     case '비':
-      return <CloudRain className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
+      return renderRowIcon('log-icon-rain', 'w-3.5 h-3.5 text-blue-400 inline mr-1');
     case '눈':
-      return <Snowflake className="w-3.5 h-3.5 text-blue-400 inline mr-1" />;
+      return renderRowIcon('log-icon-snow', 'w-3.5 h-3.5 text-blue-400 inline mr-1');
     default:
       return null;
   }
@@ -191,7 +264,10 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   // PC 온도·물량 입력 중 '-', '12.0' 같은 중간 문자열을 보존하기 위한 문자열 드래프트(기존 훅 인덱스 호환을 위해 맨 뒤에 배치)
   const [newNumDraft, setNewNumDraft] = useState<NumericFieldDraft>({});
   const [editNumDraft, setEditNumDraft] = useState<NumericFieldDraft>({});
+  // 대용량 현장 전환·필터 직후 첫 페인트 지연을 줄이기 위해 초기 40행만 즉시 마운트하고 나머지는 다음 프레임에 이어 붙인다.
+  const [progressiveRows, setProgressiveRows] = useState<{ key: string; count: number }>({ key: '', count: INITIAL_DESKTOP_ROWS });
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const rowNodeCacheRef = useRef<Map<string, { log: PouringLog; index: number; readOnly: boolean; node: React.ReactElement }>>(new Map());
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -434,11 +510,47 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     };
   }, [logs]);
 
-  const displayRowNodes = useMemo(
-    () => filteredLogs.map((log, index) => {
+  const rowListKey = `${site?.id || ''}|${filters.from}|${filters.to}|${filters.building}|${filters.floor}|${filters.member}|${filters.search}|${sort.key}:${sort.direction}`;
+  const visibleDesktopCount =
+    typeof window === 'undefined' || !showDesktopTable || filteredLogs.length <= INITIAL_DESKTOP_ROWS || Boolean(editingRowId)
+      ? filteredLogs.length
+      : progressiveRows.key === rowListKey
+        ? Math.min(filteredLogs.length, progressiveRows.count)
+        : Math.min(filteredLogs.length, INITIAL_DESKTOP_ROWS);
+
+  useEffect(() => {
+    if (!showDesktopTable) return;
+    if (visibleDesktopCount >= filteredLogs.length) {
+      if (progressiveRows.key !== rowListKey) {
+        setProgressiveRows({ key: rowListKey, count: INITIAL_DESKTOP_ROWS });
+      }
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      setProgressiveRows({
+        key: rowListKey,
+        count: Math.min(filteredLogs.length, visibleDesktopCount + BATCH_DESKTOP_ROWS),
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showDesktopTable, rowListKey, progressiveRows.key, filteredLogs.length, visibleDesktopCount]);
+
+  const visibleDesktopLogs = useMemo(
+    () => (visibleDesktopCount < filteredLogs.length ? filteredLogs.slice(0, visibleDesktopCount) : filteredLogs),
+    [filteredLogs, visibleDesktopCount],
+  );
+
+  const displayRowNodes = useMemo(() => {
+    const cache = rowNodeCacheRef.current;
+    if (cache.size > 600) cache.clear();
+    return visibleDesktopLogs.map((log, index) => {
+      const cached = cache.get(log.id);
+      if (cached && cached.log === log && cached.index === index && cached.readOnly === readOnly) {
+        return cached.node;
+      }
       const isColdTemp = log.min_temp !== null && log.min_temp <= 0;
       const isHotTemp = log.max_temp !== null && log.max_temp > 30;
-      return (
+      const node = (
         <tr
           key={log.id}
           onClick={(event) => {
@@ -453,7 +565,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             if (!cell || cell.cellIndex === 0 || cell.cellIndex >= 13) return;
             a.startInlineEdit(log, cell.cellIndex);
           }}
-          className={`record-display-row transition group ${
+          className={`record-display-row group ${
             index % 2 === 0 ? 'bg-slate-900/40' : 'bg-slate-900'
           }`}
         >
@@ -515,9 +627,9 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 data-log-copy={log.id}
                 disabled={readOnly}
                 title="이 행 복사 (+1층)" aria-label={`${log.date} ${log.building} ${log.floor} 일지 복사 (+1층)`}
-                className="record-copy-button p-1.5 text-slate-400 hover:text-emerald-400 rounded transition"
+                className="record-copy-button p-1.5 text-slate-400 hover:text-emerald-400 rounded"
               >
-                <Copy className="w-3.5 h-3.5" />
+                {renderRowIcon('log-icon-copy', 'w-3.5 h-3.5')}
               </button>
               <button
                 onClick={() => {
@@ -527,25 +639,26 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                 data-log-edit={log.id}
                 disabled={readOnly}
                 title="수정" aria-label={`${log.date} ${log.building} ${log.floor} 일지 수정`}
-                className="p-1.5 text-slate-400 hover:text-amber-400 rounded transition"
+                className="p-1.5 text-slate-400 hover:text-amber-400 rounded"
               >
-                <Edit3 className="w-3.5 h-3.5" />
+                {renderRowIcon('log-icon-edit', 'w-3.5 h-3.5')}
               </button>
               <button
                 onClick={() => rowActionsRef.current.onDeleteLog(log.id)}
                 disabled={readOnly}
                 title="삭제" aria-label={`${log.date} ${log.building} ${log.floor} 일지 삭제`}
-                className="p-1.5 text-slate-400 hover:text-red-400 rounded transition"
+                className="p-1.5 text-slate-400 hover:text-red-400 rounded"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                {renderRowIcon('log-icon-trash', 'w-3.5 h-3.5')}
               </button>
             </div>
           </td>
         </tr>
       );
-    }),
-    [filteredLogs, readOnly],
-  );
+      cache.set(log.id, { log, index, readOnly, node });
+      return node;
+    });
+  }, [visibleDesktopLogs, readOnly]);
 
   const datalistNodes = useMemo(() => {
     if (readOnly) return null;
@@ -577,6 +690,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-lg log-card-shell">
       
+      {showDesktopTable && LOG_ROW_ICON_SPRITE}
       {error && <p className="progress-error" role="alert">{error}</p>}
       <fieldset disabled={tableDisabled}>
       {/* 상단 툴바 + 조회 조건 통합 영역 (PC 1줄 통합, 모바일은 조회 조건 접기/펼치기 유지) */}
@@ -1034,7 +1148,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
             </tr>}
 
             {/* Existing Rows */}
-            {filteredLogs.map((log, index) => {
+            {visibleDesktopLogs.map((log, index) => {
               const isEditing = editingRowId === log.id;
 
               if (isEditing && editingRowData) {
