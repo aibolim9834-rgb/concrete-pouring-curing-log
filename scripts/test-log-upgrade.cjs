@@ -1014,6 +1014,74 @@ function uiHarness(file, name, props, extra = {}) {
     await flush();
     assert.equal(bucket.states[2],'');
   });
+  await check('SitePhotos viewer supports 1x-4x zoom clamping, focal zoom, pinch zoom, mouse drag pan, and keeps 1x swipe navigation',()=>{
+    let bucket={states:[],refs:[]},cursor=0,refCursor=0;
+    const react={useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},useRef(value){return bucket.refs[refCursor++] ||= {current:value};},useEffect(){}};
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const all=(node,fn)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,fn)):[...(fn(node)?[node]:[]),...all(node.props?.children,fn)];
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],photoBlob:async()=>new Blob(['x'])},
+    },{Blob});
+    // Pure math checks
+    assert.equal(api.VIEWER_MIN_ZOOM,1);
+    assert.equal(api.VIEWER_MAX_ZOOM,4);
+    assert.equal(JSON.stringify(api.clampViewerZoom(0.5,120,-80,800,600)),JSON.stringify({scale:1,x:0,y:0}));
+    assert.equal(JSON.stringify(api.clampViewerZoom(6,9999,-9999,800,600)),JSON.stringify({scale:4,x:1200,y:-900}));
+    const focal=api.zoomViewerAtPoint({scale:1,x:0,y:0},2,600,400,{left:0,top:0,width:800,height:600});
+    assert.equal(focal.scale,2);
+    assert.equal(focal.x,-200);
+    assert.equal(focal.y,-100);
+    // Component viewer interaction checks
+    const photos=[
+      {id:'v1',siteId:site.id,date:'2026-11-25',building:'101동',floor:'5F',name:'A.jpg',createdAt:1000},
+      {id:'v2',siteId:site.id,date:'2026-11-25',building:'101동',floor:'5F',name:'B.jpg',createdAt:2000},
+    ];
+    bucket={states:[photos,true],refs:[]};
+    const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=render();
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.25 101동 사진 보기')[0].props.onClick();
+    tree=render();
+    all(tree,n=>n.type===api.PhotoImage&&typeof n.props?.onOpen==='function')[0].props.onOpen();
+    tree=render();
+    // Zoom in via '+' button -> 150%
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='확대')[0].props.onClick();
+    tree=render();
+    const pctBtn=()=>all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='배율 100% 맞춤')[0];
+    assert.equal(JSON.stringify(pctBtn().props.children),JSON.stringify([150,'%']));
+    // Pinch zoom (2x distance) -> 300%
+    const rectStub={left:0,top:0,width:400,height:400};
+    let well=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-well'))[0];
+    well.props.onTouchStart({touches:[{clientX:150,clientY:200},{clientX:250,clientY:200}]});
+    tree=render();
+    well=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-well'))[0];
+    well.props.onTouchMove({touches:[{clientX:100,clientY:200},{clientX:300,clientY:200}],currentTarget:{getBoundingClientRect:()=>rectStub}});
+    tree=render();
+    assert.equal(JSON.stringify(pctBtn().props.children),JSON.stringify([300,'%']));
+    // Mouse drag pan while zoomed shifts transform translate3d
+    well=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-well'))[0];
+    well.props.onPointerDown({pointerType:'mouse',button:0,pointerId:1,clientX:200,clientY:200,preventDefault(){},currentTarget:{setPointerCapture(){}}});
+    well.props.onPointerMove({pointerId:1,clientX:260,clientY:170,currentTarget:{getBoundingClientRect:()=>rectStub}});
+    well.props.onPointerUp({pointerId:1});
+    tree=render();
+    const stage=all(tree,n=>n.type==='div'&&n.props?.className==='photo-well-stage')[0];
+    assert.equal(stage.props.style.transform,'translate3d(60px, -30px, 0) scale(3)');
+    // Reset to 100% and swipe left -> advances to v2
+    pctBtn().props.onClick();
+    tree=render();
+    assert.equal(JSON.stringify(pctBtn().props.children),JSON.stringify([100,'%']));
+    well=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-well'))[0];
+    well.props.onTouchStart({touches:[{clientX:300,clientY:200}]});
+    well.props.onTouchEnd({touches:[],changedTouches:[{clientX:120,clientY:205}]});
+    tree=render();
+    const heading=all(tree,n=>n.type==='h2'&&n.props?.id==='photo-viewer-title')[0];
+    assert.equal(heading.props.children,'B.jpg');
+  });
   await check('corrupt JSON blocks reads without rewriting source',()=>{for(const key of ['cp_sites','cp_logs']){storage.entries.clear();storage.setItem(key,'{broken');assert.throws(()=>data.readLocalData(storage));assert.equal(storage.getItem(key),'{broken');}});
   await check('invalid arrays and fields are rejected',()=>{storage.entries.clear();storage.setItem('cp_sites','{}');assert.throws(()=>data.readLocalData(storage));assert.throws(()=>data.validateLogs([{...log,building:null}]));});
   await check('defaults contain no unconfirmed temperature volume weather or curing claims',()=>{const input=data.newLog(site.id);same([input.min_temp,input.max_temp,input.volume,input.weather,input.curing_watering,input.curing_protection],[null,null,'','','','']);});

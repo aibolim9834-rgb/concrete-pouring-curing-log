@@ -165,6 +165,54 @@ interface ReadyPhotoShare {
   text: string;
 }
 
+export interface ViewerZoomState {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export const VIEWER_MIN_ZOOM = 1;
+export const VIEWER_MAX_ZOOM = 4;
+
+export function clampViewerZoom(
+  scale: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): ViewerZoomState {
+  const nextScale = Math.min(VIEWER_MAX_ZOOM, Math.max(VIEWER_MIN_ZOOM, Math.round(scale * 100) / 100));
+  if (nextScale <= 1.01) return { scale: 1, x: 0, y: 0 };
+  const maxX = Math.max(0, ((nextScale - 1) * width) / 2);
+  const maxY = Math.max(0, ((nextScale - 1) * height) / 2);
+  return {
+    scale: nextScale,
+    x: Math.round(Math.min(maxX, Math.max(-maxX, x)) * 10) / 10,
+    y: Math.round(Math.min(maxY, Math.max(-maxY, y)) * 10) / 10,
+  };
+}
+
+export function zoomViewerAtPoint(
+  prev: ViewerZoomState,
+  nextScale: number,
+  focalX: number,
+  focalY: number,
+  rect: { left: number; top: number; width: number; height: number },
+): ViewerZoomState {
+  const clampedScale = Math.min(VIEWER_MAX_ZOOM, Math.max(VIEWER_MIN_ZOOM, Math.round(nextScale * 100) / 100));
+  if (clampedScale <= 1.01) return { scale: 1, x: 0, y: 0 };
+  const cx = focalX - (rect.left + rect.width / 2);
+  const cy = focalY - (rect.top + rect.height / 2);
+  const ratio = clampedScale / Math.max(1, prev.scale);
+  return clampViewerZoom(
+    clampedScale,
+    cx - (cx - prev.x) * ratio,
+    cy - (cy - prev.y) * ratio,
+    rect.width,
+    rect.height,
+  );
+}
+
 function detectPhotoShareSupport(): boolean {
   try {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
@@ -384,6 +432,7 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
       <img
         src={url}
         alt={photo.name}
+        draggable={false}
         loading={original ? 'eager' : 'lazy'}
         decoding="async"
         className={onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined}
@@ -558,6 +607,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [canSharePhotos] = useState<boolean>(detectPhotoShareSupport);
   const [readyShare, setReadyShare] = useState<ReadyPhotoShare | null>(null);
+  const [viewerZoom, setViewerZoom] = useState<ViewerZoomState>({ scale: 1, x: 0, y: 0 });
+  const [viewerDragging, setViewerDragging] = useState(false);
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -566,6 +617,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const cameraInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const zipDialog = useRef<HTMLDialogElement>(null);
+  const wellRef = useRef<HTMLDivElement>(null);
   const zipOutsideDown = useRef(false);
   const outsideDown = useRef(false);
   const fieldRefs = {
@@ -576,6 +628,12 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const pasteAttachRef = useRef<(files: File[]) => void>(() => {});
   const pasteBlockedRef = useRef(false);
   const viewerTouchStart = useRef<{ x: number; y: number } | null>(null);
+  const viewerZoomRef = useRef<ViewerZoomState>(viewerZoom);
+  viewerZoomRef.current = viewerZoom;
+  const viewerDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const viewerPinchRef = useRef<{ dist: number; scale: number; x: number; y: number; midX: number; midY: number } | null>(null);
+  const viewerTouchPanRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const viewerTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -695,6 +753,24 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, []);
+
+  // 기존 테스트의 effect 인덱스([4],[5],마지막) 호환을 위해 뷰어 마우스 휠 리스너는 onWorkPending 바로 앞에 둔다.
+  useEffect(() => {
+    const well = wellRef.current;
+    if (!viewId || !well) return;
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault();
+      const rect = well.getBoundingClientRect();
+      const delta = e.deltaY < 0 ? 0.35 : -0.35;
+      setViewerZoom(prev => {
+        const next = zoomViewerAtPoint(prev, prev.scale + delta, e.clientX, e.clientY, rect);
+        setZoom(next.scale > 1.01);
+        return next;
+      });
+    };
+    well.addEventListener('wheel', onWheel, { passive: false });
+    return () => well.removeEventListener('wheel', onWheel);
+  }, [viewId]);
 
   useEffect(() => {
     onWorkPending?.(photoBusy);
@@ -1045,10 +1121,44 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setFilter('');
   }
 
+  const isViewerZoomed = viewerZoom.scale > 1.01;
+
+  function applyViewerZoom(next: ViewerZoomState): void {
+    setViewerZoom(next);
+    setZoom(next.scale > 1.01);
+  }
+
+  function resetViewerZoom(): void {
+    viewerDragRef.current = null;
+    viewerPinchRef.current = null;
+    viewerTouchPanRef.current = null;
+    setViewerDragging(false);
+    applyViewerZoom({ scale: 1, x: 0, y: 0 });
+  }
+
+  function stepViewerZoom(delta: number): void {
+    const rect = wellRef.current?.getBoundingClientRect() ?? { left: 0, top: 0, width: 800, height: 600 };
+    const prev = viewerZoomRef.current;
+    applyViewerZoom(clampViewerZoom(prev.scale + delta, prev.x, prev.y, rect.width, rect.height));
+  }
+
+  function toggleViewerZoomAt(clientX?: number, clientY?: number, targetScale = 2): void {
+    if (viewerZoomRef.current.scale > 1.01) {
+      resetViewerZoom();
+      return;
+    }
+    const rect = wellRef.current?.getBoundingClientRect();
+    if (rect && typeof clientX === 'number' && typeof clientY === 'number') {
+      applyViewerZoom(zoomViewerAtPoint(viewerZoomRef.current, targetScale, clientX, clientY, rect));
+      return;
+    }
+    applyViewerZoom({ scale: targetScale, x: 0, y: 0 });
+  }
+
   function stepViewer(delta: -1 | 1): void {
     const target = dayPhotos[viewIndex + delta];
     if (!target) return;
-    setZoom(false);
+    resetViewerZoom();
     setViewId(target.id);
   }
 
@@ -1062,28 +1172,137 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     } else if (e.key === 'ArrowRight' && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) {
       e.preventDefault();
       stepViewer(1);
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      stepViewerZoom(0.5);
+    } else if (e.key === '-') {
+      e.preventDefault();
+      stepViewerZoom(-0.5);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      resetViewerZoom();
+    }
+  }
+
+  function handleViewerPointerDown(e: React.PointerEvent<HTMLDivElement>): void {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || viewerZoomRef.current.scale <= 1.01) return;
+    e.preventDefault();
+    viewerDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: viewerZoomRef.current.x,
+      originY: viewerZoomRef.current.y,
+    };
+    setViewerDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+
+  function handleViewerPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
+    const drag = viewerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cur = viewerZoomRef.current;
+    applyViewerZoom(
+      clampViewerZoom(cur.scale, drag.originX + (e.clientX - drag.startX), drag.originY + (e.clientY - drag.startY), rect.width, rect.height),
+    );
+  }
+
+  function handleViewerPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
+    if (viewerDragRef.current?.pointerId === e.pointerId) {
+      viewerDragRef.current = null;
+      setViewerDragging(false);
     }
   }
 
   function handleViewerTouchStart(e: React.TouchEvent<HTMLDivElement>): void {
-    if (zoom || e.touches.length !== 1) {
+    if (e.touches.length === 2) {
       viewerTouchStart.current = null;
+      viewerTouchPanRef.current = null;
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const cur = viewerZoomRef.current;
+      viewerPinchRef.current = {
+        dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) || 1,
+        scale: cur.scale,
+        x: cur.x,
+        y: cur.y,
+        midX: (a.clientX + b.clientX) / 2,
+        midY: (a.clientY + b.clientY) / 2,
+      };
+      setViewerDragging(true);
       return;
     }
+    viewerPinchRef.current = null;
+    if (e.touches.length !== 1) return;
     const touch = e.touches[0];
-    viewerTouchStart.current = { x: touch.clientX, y: touch.clientY };
+    if (viewerZoomRef.current.scale > 1.01) {
+      viewerTouchStart.current = null;
+      viewerTouchPanRef.current = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        originX: viewerZoomRef.current.x,
+        originY: viewerZoomRef.current.y,
+      };
+      setViewerDragging(true);
+    } else {
+      viewerTouchPanRef.current = null;
+      viewerTouchStart.current = { x: touch.clientX, y: touch.clientY };
+    }
+  }
+
+  function handleViewerTouchMove(e: React.TouchEvent<HTMLDivElement>): void {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (e.touches.length === 2 && viewerPinchRef.current) {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const pinch = viewerPinchRef.current;
+      const nextDist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) || 1;
+      const midX = (a.clientX + b.clientX) / 2;
+      const midY = (a.clientY + b.clientY) / 2;
+      const base: ViewerZoomState = { scale: pinch.scale, x: pinch.x, y: pinch.y };
+      const zoomed = zoomViewerAtPoint(base, pinch.scale * (nextDist / pinch.dist), pinch.midX, pinch.midY, rect);
+      applyViewerZoom(clampViewerZoom(zoomed.scale, zoomed.x + (midX - pinch.midX), zoomed.y + (midY - pinch.midY), rect.width, rect.height));
+      return;
+    }
+    if (e.touches.length === 1 && viewerTouchPanRef.current) {
+      const touch = e.touches[0];
+      const pan = viewerTouchPanRef.current;
+      applyViewerZoom(
+        clampViewerZoom(viewerZoomRef.current.scale, pan.originX + (touch.clientX - pan.startX), pan.originY + (touch.clientY - pan.startY), rect.width, rect.height),
+      );
+    }
   }
 
   function handleViewerTouchEnd(e: React.TouchEvent<HTMLDivElement>): void {
+    const touchCount = e.touches?.length ?? 0;
+    if (touchCount < 2) viewerPinchRef.current = null;
+    if (touchCount === 0) {
+      viewerTouchPanRef.current = null;
+      setViewerDragging(false);
+    }
     const start = viewerTouchStart.current;
     viewerTouchStart.current = null;
-    if (!start || zoom || !e.changedTouches.length) return;
+    if (!e.changedTouches?.length || touchCount > 0) return;
     const touch = e.changedTouches[0];
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
-    if (dx < 0 && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) stepViewer(1);
-    else if (dx > 0 && viewIndex > 0) stepViewer(-1);
+    if (start && viewerZoomRef.current.scale <= 1.01) {
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        viewerTapRef.current = null;
+        if (dx < 0 && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) stepViewer(1);
+        else if (dx > 0 && viewIndex > 0) stepViewer(-1);
+        return;
+      }
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+        const now = Date.now();
+        const prevTap = viewerTapRef.current;
+        if (prevTap && now - prevTap.time < 300 && Math.hypot(touch.clientX - prevTap.x, touch.clientY - prevTap.y) < 32) {
+          viewerTapRef.current = null;
+          toggleViewerZoomAt(touch.clientX, touch.clientY, 2.5);
+        } else {
+          viewerTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
+        }
+      }
+    }
   }
 
   function outside(e: React.PointerEvent<HTMLDialogElement> | React.MouseEvent<HTMLDialogElement>): boolean {
@@ -1735,7 +1954,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                         <PhotoImage
                           photo={p}
                           onOpen={() => {
-                            setZoom(false);
+                            resetViewerZoom();
                             setViewId(p.id);
                           }}
                         />
@@ -1788,7 +2007,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         onKeyDown={handleViewerKeyDown}
         onClose={() => {
           setViewId('');
-          setZoom(false);
+          resetViewerZoom();
         }}
         onPointerDown={e => {
           outsideDown.current = e.button === 0 && e.target === e.currentTarget && outside(e);
@@ -1817,22 +2036,67 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
               <button className="ui-button" autoFocus onClick={() => dialog.current?.close()}>닫기</button>
             </div>
             <div
-              className={`photo-well ${zoom ? 'is-zoom' : ''}`}
+              ref={wellRef}
+              className={`photo-well${isViewerZoomed ? ' is-zoom' : ''}${viewerDragging ? ' is-dragging' : ''}`}
+              onPointerDown={handleViewerPointerDown}
+              onPointerMove={handleViewerPointerMove}
+              onPointerUp={handleViewerPointerUp}
+              onPointerCancel={handleViewerPointerUp}
+              onDoubleClick={e => toggleViewerZoomAt(e.clientX, e.clientY, 2.5)}
               onTouchStart={handleViewerTouchStart}
+              onTouchMove={handleViewerTouchMove}
               onTouchEnd={handleViewerTouchEnd}
             >
-              <PhotoImage
-                key={view.id}
-                photo={view}
-                original
-                zoom={zoom}
-                onToggleZoom={() => setZoom(v => !v)}
-              />
+              <div
+                className="photo-well-stage"
+                style={{ transform: `translate3d(${viewerZoom.x}px, ${viewerZoom.y}px, 0) scale(${viewerZoom.scale})` }}
+              >
+                <PhotoImage
+                  key={view.id}
+                  photo={view}
+                  original
+                  zoom={zoom}
+                  onToggleZoom={() => toggleViewerZoomAt(undefined, undefined, 2)}
+                />
+              </div>
+              {isViewerZoomed && (
+                <span className="photo-zoom-badge" aria-live="polite">
+                  {Math.round(viewerZoom.scale * 100)}%
+                </span>
+              )}
             </div>
             <div className="photo-viewer-footer">
               <div className="photo-viewer-meta">
                 <span>{viewIndex + 1} / {dayPhotos.length}</span>
                 {readyShare?.key === viewerShareKey && <span className="photo-share-ready">공유 준비됨</span>}
+                <div className="photo-zoom-controls" role="group" aria-label="사진 배율 조절">
+                  <button
+                    type="button"
+                    className="ui-button photo-zoom-btn"
+                    aria-label="축소"
+                    disabled={viewerZoom.scale <= VIEWER_MIN_ZOOM}
+                    onClick={() => stepViewerZoom(-0.5)}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button photo-zoom-btn photo-zoom-pct"
+                    aria-label="배율 100% 맞춤"
+                    onClick={resetViewerZoom}
+                  >
+                    {Math.round(viewerZoom.scale * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button photo-zoom-btn"
+                    aria-label="확대"
+                    disabled={viewerZoom.scale >= VIEWER_MAX_ZOOM}
+                    onClick={() => stepViewerZoom(0.5)}
+                  >
+                    +
+                  </button>
+                </div>
               </div>
               <div className="photo-viewer-actions">
                 <button
@@ -1849,8 +2113,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 >
                   다음
                 </button>
-                <button className="ui-button" onClick={() => setZoom(v => !v)}>
-                  {zoom ? '맞춤 보기' : '확대'}
+                <button className="ui-button" onClick={() => toggleViewerZoomAt(undefined, undefined, 2)}>
+                  {isViewerZoomed ? '맞춤 보기' : '확대'}
                 </button>
                 {canSharePhotos && (
                   <button
