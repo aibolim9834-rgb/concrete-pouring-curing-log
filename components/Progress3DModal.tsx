@@ -184,16 +184,13 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     return () => { alive = false; };
   }, [site.id]);
 
-  // Esc 닫기 및 배경 스크롤 잠금
+  // Esc 닫기 (배경 스크롤 차단은 .p3d-overlay의 overscroll-behavior로 처리해 body 전체 레이아웃 재계산을 피한다)
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);

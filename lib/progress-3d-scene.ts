@@ -456,11 +456,15 @@ export function mountProgress3DScene(
   },
 ): Progress3DController {
   const isCompact = container.clientWidth <= 760;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  // exportPng가 캡처 직전 같은 틱에서 renderer.render를 호출하므로 preserveDrawingBuffer 복사를 끈다.
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCompact ? 1.5 : 2));
   renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // 태양·건물 상태가 바뀔 때(update)만 그림자 맵을 갱신해 카메라 회전 중 중복 그림자 패스를 제거한다.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -798,6 +802,7 @@ export function mountProgress3DScene(
       anchor.sub = bTop ? `${bTop.name} · ${pct}%` : '미착수';
     }
 
+    renderer.shadowMap.needsUpdate = true;
     scheduleRender();
     return { usedMonths: Array.from(usedMonths.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-6) };
   };
