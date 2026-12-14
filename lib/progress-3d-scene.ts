@@ -63,26 +63,38 @@ export interface Progress3DController {
   dispose: () => void;
 }
 
+interface FloorBatch {
+  pouredInst: THREE.InstancedMesh;
+  glassInst: THREE.InstancedMesh;
+  pouredSlots: (FloorMeshEntry | null)[];
+  glassSlots: (FloorMeshEntry | null)[];
+  wireLines: THREE.LineSegments;
+  wirePosAttr: THREE.BufferAttribute;
+  wireTemplate: Float32Array;
+  entries: FloorMeshEntry[];
+}
+
 interface FloorMeshEntry {
   item: Resolved3DBuilding;
   stage: ProgressStage;
-  mesh: THREE.Mesh;
-  slab: THREE.Mesh | null;
-  edge: THREE.LineSegments;
-  baseMat: THREE.MeshStandardMaterial;
+  batch: FloorBatch;
+  y: number;
+  bodyH: number;
+  slabY: number | null;
+  pouredSlot: number;
+  baseColor: THREE.Color;
   isBasement: boolean;
   poured: boolean;
+  isTopPoured: boolean;
+  showGlass: boolean;
+  showEdge: boolean;
   rec: SimFloorRecord | null;
 }
 
-interface FloorMaterialPool {
-  pouredDark: THREE.MeshStandardMaterial;
-  pouredLight: THREE.MeshStandardMaterial;
-  recent: THREE.MeshStandardMaterial;
-  basementDark: THREE.MeshStandardMaterial;
-  basementLight: THREE.MeshStandardMaterial;
-  hover: THREE.MeshStandardMaterial;
-  getMonthMat: (hex: string, dark: boolean) => THREE.MeshStandardMaterial;
+interface SceneDisposables {
+  geometries: THREE.BufferGeometry[];
+  materials: THREE.Material[];
+  instancedMeshes: THREE.InstancedMesh[];
 }
 
 interface DomPinEntry {
@@ -105,7 +117,24 @@ interface BuildingAnchor {
   y: number;
   z: number;
   floors: FloorMeshEntry[];
+  batches: FloorBatch[];
 }
+
+const COLOR_POURED_DARK = new THREE.Color(0xD6D9E0);
+const COLOR_POURED_LIGHT = new THREE.Color(0xEFECE4);
+const COLOR_RECENT = new THREE.Color(0xEA580C);
+const COLOR_BASEMENT_DARK = new THREE.Color(0x5B7A9E);
+const COLOR_BASEMENT_LIGHT = new THREE.Color(0x8BA3BE);
+const COLOR_SLAB_DARK = new THREE.Color(0x94A3B8);
+const COLOR_SLAB_LIGHT = new THREE.Color(0xD2CEC4);
+const COLOR_ACTIVE_CAP = new THREE.Color(0xF97316);
+const COLOR_HOVER_ACCENT = new THREE.Color(0xFB923C);
+
+const tmpMatrix = new THREE.Matrix4();
+const tmpPos = new THREE.Vector3();
+const tmpScale = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+const tmpColor = new THREE.Color();
 
 function makeShape(pts: readonly Point2D[], scale = 1, center?: Point2D): THREE.Shape {
   const shape = new THREE.Shape();
@@ -129,42 +158,149 @@ function ceramicTint(hex: string, dark: boolean): THREE.Color {
   return c;
 }
 
-/** 상태·월별 공유 머티리얼 풀을 생성해 층별 중복 머티리얼 할당을 제거한다. */
-function createFloorMaterialPool(
-  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
-): FloorMaterialPool {
-  const track = (m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
-    disposables.materials.push(m);
-    return m;
+/** 월별 타설 색상을 캐시해 타임라인 재생·갱신 중 Color 객체 반복 생성을 막는다. */
+function createMonthColorCache(): (hex: string, dark: boolean) => THREE.Color {
+  const cache = new Map<string, THREE.Color>();
+  return (hex: string, dark: boolean): THREE.Color => {
+    const norm = hex || '#B6E6FF';
+    const key = `${dark ? 'd' : 'l'}:${norm}`;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const next = ceramicTint(norm, dark);
+    cache.set(key, next);
+    return next;
   };
-  const monthCache = new Map<string, THREE.MeshStandardMaterial>();
-  return {
-    pouredDark: track(new THREE.MeshStandardMaterial({ color: 0xD6D9E0, roughness: 0.78, metalness: 0.04 })),
-    pouredLight: track(new THREE.MeshStandardMaterial({ color: 0xEFECE4, roughness: 0.78, metalness: 0.04 })),
-    recent: track(new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.72, metalness: 0.05 })),
-    basementDark: track(new THREE.MeshStandardMaterial({ color: 0x5B7A9E, roughness: 0.68, metalness: 0.05 })),
-    basementLight: track(new THREE.MeshStandardMaterial({ color: 0x8BA3BE, roughness: 0.72, metalness: 0.04 })),
-    hover: track(new THREE.MeshStandardMaterial({
-      color: 0xEA580C,
-      roughness: 0.72,
-      metalness: 0.05,
-      emissive: 0xEA580C,
-      emissiveIntensity: 0.35,
-    })),
-    getMonthMat(hex: string, dark: boolean): THREE.MeshStandardMaterial {
-      const norm = hex || '#B6E6FF';
-      const key = `${dark ? 'd' : 'l'}:${norm}`;
-      const cached = monthCache.get(key);
-      if (cached) return cached;
-      const mat = track(new THREE.MeshStandardMaterial({
-        color: ceramicTint(norm, dark),
-        roughness: 0.78,
-        metalness: 0.04,
-      }));
-      monthCache.set(key, mat);
-      return mat;
-    },
-  };
+}
+
+/** 동별 단위 높이 지오메트리를 공유하는 InstancedMesh(타설/미타설 유리)와 병합 와이어프레임을 생성한다. */
+function createFloorBatch(
+  shape: THREE.Shape,
+  floorCapacity: number,
+  shared: {
+    pouredMat: THREE.MeshStandardMaterial;
+    glassMat: THREE.MeshStandardMaterial;
+    wireEdgeMat: THREE.LineBasicMaterial;
+  },
+  parent: THREE.Group,
+  disposables: SceneDisposables,
+): FloorBatch {
+  const cap = Math.max(1, floorCapacity);
+  const unitGeo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+  unitGeo.rotateX(-Math.PI / 2);
+  disposables.geometries.push(unitGeo);
+
+  // 각 층 본체 + 슬래브 띠를 한 InstancedMesh에 담아 동당 1 드로우콜로 합친다.
+  const pouredInst = new THREE.InstancedMesh(unitGeo, shared.pouredMat, cap * 2);
+  pouredInst.castShadow = true;
+  pouredInst.receiveShadow = true;
+  pouredInst.frustumCulled = false;
+  pouredInst.setColorAt(0, COLOR_POURED_DARK);
+  pouredInst.count = 0;
+
+  const glassInst = new THREE.InstancedMesh(unitGeo, shared.glassMat, cap);
+  glassInst.castShadow = false;
+  glassInst.receiveShadow = false;
+  glassInst.frustumCulled = false;
+  glassInst.count = 0;
+
+  const pouredSlots: (FloorMeshEntry | null)[] = new Array<FloorMeshEntry | null>(cap * 2).fill(null);
+  const glassSlots: (FloorMeshEntry | null)[] = new Array<FloorMeshEntry | null>(cap).fill(null);
+  pouredInst.userData = { slotEntries: pouredSlots };
+  glassInst.userData = { slotEntries: glassSlots };
+  disposables.instancedMeshes.push(pouredInst, glassInst);
+
+  const tplEdgeGeo = new THREE.EdgesGeometry(unitGeo, 24);
+  const tplAttr = tplEdgeGeo.getAttribute('position');
+  const wireTemplate = new Float32Array(tplAttr.array.length);
+  wireTemplate.set(tplAttr.array as ArrayLike<number>);
+  tplEdgeGeo.dispose();
+
+  const wireBuffer = new Float32Array(cap * wireTemplate.length);
+  const wirePosAttr = new THREE.BufferAttribute(wireBuffer, 3);
+  wirePosAttr.setUsage(THREE.DynamicDrawUsage);
+  const wireGeo = new THREE.BufferGeometry();
+  wireGeo.setAttribute('position', wirePosAttr);
+  wireGeo.setDrawRange(0, 0);
+  disposables.geometries.push(wireGeo);
+
+  const wireLines = new THREE.LineSegments(wireGeo, shared.wireEdgeMat);
+  wireLines.frustumCulled = false;
+  wireLines.visible = false;
+
+  parent.add(pouredInst, glassInst, wireLines);
+  return { pouredInst, glassInst, pouredSlots, glassSlots, wireLines, wirePosAttr, wireTemplate, entries: [] };
+}
+
+/** 배치 내 모든 층의 표시 상태·색상·슬래브·와이어프레임을 GPU 인스턴스 버퍼에 일괄 패킹한다. */
+function syncFloorBatch(
+  batch: FloorBatch,
+  dark: boolean,
+  hoveredEntry: FloorMeshEntry | null,
+): void {
+  const slabColor = dark ? COLOR_SLAB_DARK : COLOR_SLAB_LIGHT;
+  let pouredCount = 0;
+  let glassCount = 0;
+  let wireOffset = 0;
+  const tpl = batch.wireTemplate;
+  const wireArr = batch.wirePosAttr.array as Float32Array;
+
+  for (const entry of batch.entries) {
+    entry.pouredSlot = -1;
+    if (entry.poured) {
+      const slot = pouredCount++;
+      entry.pouredSlot = slot;
+      batch.pouredSlots[slot] = entry;
+      tmpPos.set(0, entry.y, 0);
+      tmpScale.set(1, entry.bodyH, 1);
+      tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+      batch.pouredInst.setMatrixAt(slot, tmpMatrix);
+      if (hoveredEntry === entry) {
+        tmpColor.copy(entry.baseColor).lerp(COLOR_HOVER_ACCENT, 0.55);
+        batch.pouredInst.setColorAt(slot, tmpColor);
+      } else {
+        batch.pouredInst.setColorAt(slot, entry.baseColor);
+      }
+      if (entry.slabY !== null) {
+        const sSlot = pouredCount++;
+        batch.pouredSlots[sSlot] = entry;
+        tmpPos.set(0, entry.slabY, 0);
+        tmpScale.set(1, SLAB_BAND_H, 1);
+        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+        batch.pouredInst.setMatrixAt(sSlot, tmpMatrix);
+        batch.pouredInst.setColorAt(sSlot, entry.isTopPoured ? COLOR_ACTIVE_CAP : slabColor);
+      }
+    } else if (entry.showGlass) {
+      const gSlot = glassCount++;
+      batch.glassSlots[gSlot] = entry;
+      tmpPos.set(0, entry.y, 0);
+      tmpScale.set(1, entry.bodyH, 1);
+      tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+      batch.glassInst.setMatrixAt(gSlot, tmpMatrix);
+    }
+
+    if (entry.showEdge && tpl.length > 0) {
+      for (let k = 0; k < tpl.length; k += 3) {
+        wireArr[wireOffset++] = tpl[k];
+        wireArr[wireOffset++] = entry.y + tpl[k + 1] * entry.bodyH;
+        wireArr[wireOffset++] = tpl[k + 2];
+      }
+    }
+  }
+
+  batch.pouredInst.count = pouredCount;
+  batch.pouredInst.visible = pouredCount > 0;
+  batch.pouredInst.instanceMatrix.needsUpdate = true;
+  if (batch.pouredInst.instanceColor) batch.pouredInst.instanceColor.needsUpdate = true;
+  if (pouredCount > 0) batch.pouredInst.computeBoundingSphere();
+
+  batch.glassInst.count = glassCount;
+  batch.glassInst.visible = glassCount > 0;
+  batch.glassInst.instanceMatrix.needsUpdate = true;
+  if (glassCount > 0) batch.glassInst.computeBoundingSphere();
+
+  batch.wireLines.geometry.setDrawRange(0, wireOffset / 3);
+  batch.wirePosAttr.needsUpdate = true;
+  batch.wireLines.visible = wireOffset > 0;
 }
 
 /** 3D 동 라벨 핀 DOM 노드를 한 번만 생성해 프레임마다 React 리렌더 없이 위치만 갱신한다. */
@@ -319,17 +455,16 @@ function createBuildingMeshes(
   scene: THREE.Scene,
   data: Resolved3DScene,
   shared: {
+    pouredMat: THREE.MeshStandardMaterial;
     glassMat: THREE.MeshStandardMaterial;
     wireEdgeMat: THREE.LineBasicMaterial;
-    slabBandMat: THREE.MeshStandardMaterial;
     contextMat: THREE.MeshStandardMaterial;
     contextEdgeMat: THREE.LineBasicMaterial;
-    pool: FloorMaterialPool;
   },
-  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
+  disposables: SceneDisposables,
 ): {
   contextGroup: THREE.Group;
-  interactMeshes: THREE.Mesh[];
+  interactMeshes: THREE.InstancedMesh[];
   anchors: BuildingAnchor[];
   maxHeight: number;
 } {
@@ -340,7 +475,7 @@ function createBuildingMeshes(
   scene.add(contextGroup, activeGroup);
 
   const anchors: BuildingAnchor[] = [];
-  const interactMeshes: THREE.Mesh[] = [];
+  const interactMeshes: THREE.InstancedMesh[] = [];
   let maxHeight = 24;
 
   for (const cb of data.contextBuildings) {
@@ -354,49 +489,56 @@ function createBuildingMeshes(
     const edge = new THREE.LineSegments(trackGeo(new THREE.EdgesGeometry(geo, 22)), shared.contextEdgeMat);
     edge.rotation.x = -Math.PI / 2;
     contextGroup.add(edge);
-    anchors.push({ id: `ctx-${cb.dong}`, text: cb.dong, sub: '', done: false, context: true, x: cb.cx, y: totalH + 3.5, z: -cb.cy, floors: [] });
+    anchors.push({ id: `ctx-${cb.dong}`, text: cb.dong, sub: '', done: false, context: true, x: cb.cx, y: totalH + 3.5, z: -cb.cy, floors: [], batches: [] });
   }
 
   for (const item of data.buildings) {
     const sorted = [...item.building.stages].sort((a, c) => a.order - c.order);
     const below = sorted.filter(s => s.order < 0);
     const above = sorted.filter(s => s.order >= 0);
+    const phStages = above.filter(s => s.order >= 1000 || /^PH|옥탑/i.test(s.name));
+    const mainCount = below.length + (above.length - phStages.length);
 
     const mainShape = makeShape(item.polygon);
-    const phShape = item.penthousePolygon
-      ? makeShape(item.penthousePolygon)
-      : makeShape(item.polygon, 0.56, [item.cx, item.cy]);
+    const mainBatch = createFloorBatch(mainShape, mainCount, shared, activeGroup, disposables);
+    const batches: FloorBatch[] = [mainBatch];
+    interactMeshes.push(mainBatch.pouredInst, mainBatch.glassInst);
+
+    let phBatch: FloorBatch | null = null;
+    if (phStages.length > 0) {
+      const phShape = item.penthousePolygon
+        ? makeShape(item.penthousePolygon)
+        : makeShape(item.polygon, 0.56, [item.cx, item.cy]);
+      phBatch = createFloorBatch(phShape, phStages.length, shared, activeGroup, disposables);
+      batches.push(phBatch);
+      interactMeshes.push(phBatch.pouredInst, phBatch.glassInst);
+    }
 
     const floorH = item.isHorizontalZone ? HORIZ_FLOOR_H : STD_FLOOR_H;
     const firstH = item.isHorizontalZone ? HORIZ_FLOOR_H : FIRST_FLOOR_H;
-    const geoStd = trackGeo(new THREE.ExtrudeGeometry(mainShape, { depth: floorH - SLAB_BAND_H, bevelEnabled: false }));
-    const geoFirst = trackGeo(new THREE.ExtrudeGeometry(mainShape, { depth: firstH - SLAB_BAND_H, bevelEnabled: false }));
-    const geoBase = trackGeo(new THREE.ExtrudeGeometry(mainShape, { depth: BASEMENT_H - 0.16, bevelEnabled: false }));
-    const geoSlab = trackGeo(new THREE.ExtrudeGeometry(mainShape, { depth: SLAB_BAND_H, bevelEnabled: false }));
-    const geoPh = trackGeo(new THREE.ExtrudeGeometry(phShape, { depth: floorH - SLAB_BAND_H, bevelEnabled: false }));
-    const geoPhSlab = trackGeo(new THREE.ExtrudeGeometry(phShape, { depth: SLAB_BAND_H, bevelEnabled: false }));
-
-    const edgeStd = trackGeo(new THREE.EdgesGeometry(geoStd, 24));
-    const edgeFirst = trackGeo(new THREE.EdgesGeometry(geoFirst, 24));
-    const edgeBase = trackGeo(new THREE.EdgesGeometry(geoBase, 24));
-    const edgePh = trackGeo(new THREE.EdgesGeometry(geoPh, 24));
-
     const bFloors: FloorMeshEntry[] = [];
+
     let yBelow = 0;
     for (let i = below.length - 1; i >= 0; i--) {
       const stage = below[i];
       yBelow -= BASEMENT_H;
-      const mesh = new THREE.Mesh(geoBase, shared.pool.basementDark);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = yBelow;
-      mesh.receiveShadow = true;
-      const edge = new THREE.LineSegments(edgeBase, shared.wireEdgeMat);
-      edge.rotation.x = -Math.PI / 2;
-      edge.position.y = yBelow;
-      activeGroup.add(mesh, edge);
-      const entry: FloorMeshEntry = { item, stage, mesh, slab: null, edge, baseMat: shared.pool.basementDark, isBasement: true, poured: false, rec: null };
-      mesh.userData = { entry };
-      interactMeshes.push(mesh);
+      const entry: FloorMeshEntry = {
+        item,
+        stage,
+        batch: mainBatch,
+        y: yBelow,
+        bodyH: BASEMENT_H - 0.16,
+        slabY: null,
+        pouredSlot: -1,
+        baseColor: COLOR_BASEMENT_DARK.clone(),
+        isBasement: true,
+        poured: false,
+        isTopPoured: false,
+        showGlass: false,
+        showEdge: false,
+        rec: null,
+      };
+      mainBatch.entries.push(entry);
       bFloors.push(entry);
     }
 
@@ -406,24 +548,24 @@ function createBuildingMeshes(
       const isPh = stage.order >= 1000 || /^PH|옥탑/i.test(stage.name);
       const isFirst = i === 0 && !isPh;
       const h = isFirst ? firstH : floorH;
-      const mesh = new THREE.Mesh(isPh ? geoPh : isFirst ? geoFirst : geoStd, shared.pool.pouredDark);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = yCur;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      const slab = new THREE.Mesh(isPh ? geoPhSlab : geoSlab, shared.slabBandMat);
-      slab.rotation.x = -Math.PI / 2;
-      slab.position.y = yCur + h - SLAB_BAND_H;
-      // 바로 아래 층 메쉬가 이미 그림자를 드리우므로 슬래브 띠의 중복 그림자 패스를 생략한다.
-      slab.castShadow = false;
-      slab.receiveShadow = true;
-      const edge = new THREE.LineSegments(isPh ? edgePh : isFirst ? edgeFirst : edgeStd, shared.wireEdgeMat);
-      edge.rotation.x = -Math.PI / 2;
-      edge.position.y = yCur;
-      activeGroup.add(mesh, slab, edge);
-      const entry: FloorMeshEntry = { item, stage, mesh, slab, edge, baseMat: shared.pool.pouredDark, isBasement: false, poured: false, rec: null };
-      mesh.userData = { entry };
-      interactMeshes.push(mesh);
+      const batch = isPh && phBatch ? phBatch : mainBatch;
+      const entry: FloorMeshEntry = {
+        item,
+        stage,
+        batch,
+        y: yCur,
+        bodyH: h - SLAB_BAND_H,
+        slabY: yCur + h - SLAB_BAND_H,
+        pouredSlot: -1,
+        baseColor: COLOR_POURED_DARK.clone(),
+        isBasement: false,
+        poured: false,
+        isTopPoured: false,
+        showGlass: false,
+        showEdge: false,
+        rec: null,
+      };
+      batch.entries.push(entry);
       bFloors.push(entry);
       yCur += h;
     }
@@ -439,6 +581,7 @@ function createBuildingMeshes(
       y: Math.max(8, yCur) + 4,
       z: -item.cy,
       floors: bFloors,
+      batches,
     });
   }
 
@@ -500,18 +643,18 @@ export function mountProgress3DScene(
   rimLight.position.set(-180, 110, -140);
   scene.add(hemiLight, sunLight, rimLight);
 
-  const disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] } = { geometries: [], materials: [] };
-  const pool = createFloorMaterialPool(disposables);
+  const disposables: SceneDisposables = { geometries: [], materials: [], instancedMeshes: [] };
+  const getMonthColor = createMonthColorCache();
+  // InstancedMesh의 per-instance 색상과 곱해지므로 기본 색상을 흰색(0xFFFFFF)으로 둔다.
+  const pouredMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.78, metalness: 0.04 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.32, metalness: 0.05, transparent: true, opacity: 0.13, depthWrite: false });
   const wireEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.34 });
-  const slabBandMat = new THREE.MeshStandardMaterial({ color: 0x94A3B8, roughness: 0.72, metalness: 0.05 });
-  const activeCapMat = new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.45, metalness: 0.08, emissive: 0xEA580C, emissiveIntensity: 0.18 });
   const contextMat = new THREE.MeshStandardMaterial({ color: 0x2B3447, roughness: 0.85, transparent: true, opacity: 0.56 });
   const contextEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 });
-  disposables.materials.push(glassMat, wireEdgeMat, slabBandMat, activeCapMat, contextMat, contextEdgeMat);
+  disposables.materials.push(pouredMat, glassMat, wireEdgeMat, contextMat, contextEdgeMat);
 
   const env = createEnvironment(scene, data, disposables);
-  const built = createBuildingMeshes(scene, data, { glassMat, wireEdgeMat, slabBandMat, contextMat, contextEdgeMat, pool }, disposables);
+  const built = createBuildingMeshes(scene, data, { pouredMat, glassMat, wireEdgeMat, contextMat, contextEdgeMat }, disposables);
   const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
 
   // 고층(35~40층)·좁은 대지·세로(모바일 390px) 뷰포트에서도 상단/측면 잘림 없이 단지 전체가 들어오도록 거리와 시점 높이를 산출한다.
@@ -685,7 +828,6 @@ export function mountProgress3DScene(
     env.parkMat.color.setHex(dark ? 0x1E352B : 0xDCE5D5);
     env.amenityMat.color.setHex(dark ? 0x2C3547 : 0xEAE7DF);
     contextMat.color.setHex(dark ? 0x2B3447 : 0xECEAE4);
-    slabBandMat.color.setHex(dark ? 0x94A3B8 : 0xD2CEC4);
     wireEdgeMat.color.setHex(dark ? 0x64748B : 0x94A3B8);
     hemiLight.groundColor.setHex(dark ? 0x334155 : 0xD9D4C7);
 
@@ -753,49 +895,36 @@ export function mountProgress3DScene(
         const isTopPoured = poured && Boolean(bTop && entry.stage.id === bTop.id);
         const pouredDays = poured ? parseYmdDays(rec.date) : null;
         const isRecent = poured && pouredDays !== null && basisDays - pouredDays >= 0 && basisDays - pouredDays <= 21;
-        entry.poured = poured;
+        const showBasement = entry.isBasement ? next.xray : true;
+        entry.poured = poured && showBasement;
+        entry.isTopPoured = isTopPoured && showBasement;
         entry.rec = rec;
 
-        const showBasement = entry.isBasement ? next.xray : true;
-        if (poured && showBasement) {
-          let nextMat: THREE.MeshStandardMaterial;
+        if (entry.poured) {
           if (next.theme === 'month') {
             const hex = rec.color || '#B6E6FF';
-            nextMat = pool.getMonthMat(hex, dark);
+            entry.baseColor.copy(getMonthColor(hex, dark));
             const ym = rec.date.slice(0, 7);
             if (!usedMonths.has(ym)) usedMonths.set(ym, hex);
           } else if (isRecent) {
-            nextMat = pool.recent;
+            entry.baseColor.copy(COLOR_RECENT);
           } else if (dark) {
-            nextMat = entry.isBasement ? pool.basementDark : pool.pouredDark;
+            entry.baseColor.copy(entry.isBasement ? COLOR_BASEMENT_DARK : COLOR_POURED_DARK);
           } else {
-            nextMat = entry.isBasement ? pool.basementLight : pool.pouredLight;
+            entry.baseColor.copy(entry.isBasement ? COLOR_BASEMENT_LIGHT : COLOR_POURED_LIGHT);
           }
-          entry.baseMat = nextMat;
-          entry.mesh.visible = true;
-          entry.mesh.castShadow = !entry.isBasement;
-          entry.edge.visible = entry.isBasement && next.xray;
-          if (hoveredEntry === entry) {
-            pool.hover.color.copy(nextMat.color);
-            entry.mesh.material = pool.hover;
-          } else {
-            entry.mesh.material = nextMat;
-          }
-          if (entry.slab) {
-            entry.slab.visible = true;
-            entry.slab.material = isTopPoured ? activeCapMat : slabBandMat;
-          }
+          entry.showGlass = false;
+          entry.showEdge = entry.isBasement && next.xray;
         } else if (!poured && showBasement && next.showWire) {
-          entry.mesh.visible = true;
-          entry.mesh.material = glassMat;
-          entry.mesh.castShadow = false;
-          entry.edge.visible = true;
-          if (entry.slab) entry.slab.visible = false;
+          entry.showGlass = true;
+          entry.showEdge = true;
         } else {
-          entry.mesh.visible = false;
-          entry.edge.visible = false;
-          if (entry.slab) entry.slab.visible = false;
+          entry.showGlass = false;
+          entry.showEdge = false;
         }
+      }
+      for (const batch of anchor.batches) {
+        syncFloorBatch(batch, dark, hoveredEntry);
       }
       const pct = anchor.floors.length ? Math.round((bDone / anchor.floors.length) * 100) : 0;
       anchor.done = pct >= 100;
@@ -805,6 +934,19 @@ export function mountProgress3DScene(
     renderer.shadowMap.needsUpdate = true;
     scheduleRender();
     return { usedMonths: Array.from(usedMonths.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-6) };
+  };
+
+  const setEntryHover = (entry: FloorMeshEntry | null, active: boolean): void => {
+    if (!entry || !entry.poured || entry.pouredSlot < 0) return;
+    if (active) {
+      tmpColor.copy(entry.baseColor).lerp(COLOR_HOVER_ACCENT, 0.55);
+      entry.batch.pouredInst.setColorAt(entry.pouredSlot, tmpColor);
+    } else {
+      entry.batch.pouredInst.setColorAt(entry.pouredSlot, entry.baseColor);
+    }
+    if (entry.batch.pouredInst.instanceColor) {
+      entry.batch.pouredInst.instanceColor.needsUpdate = true;
+    }
   };
 
   const raycaster = new THREE.Raycaster();
@@ -819,18 +961,16 @@ export function mountProgress3DScene(
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(built.interactMeshes, false).filter(h => h.object.visible);
-    const nextEntry = hits.length ? ((hits[0].object.userData as { entry?: FloorMeshEntry }).entry ?? null) : null;
+    const activeTargets = built.interactMeshes.filter(m => m.visible && m.count > 0);
+    const hits = raycaster.intersectObjects(activeTargets, false);
+    const hit = hits[0];
+    const slotEntries = hit ? (hit.object.userData as { slotEntries?: (FloorMeshEntry | null)[] }).slotEntries : undefined;
+    const nextEntry = hit && hit.instanceId !== undefined && slotEntries ? (slotEntries[hit.instanceId] ?? null) : null;
 
     if (nextEntry !== hoveredEntry) {
-      if (hoveredEntry?.poured) {
-        hoveredEntry.mesh.material = hoveredEntry.baseMat;
-      }
+      setEntryHover(hoveredEntry, false);
       hoveredEntry = nextEntry;
-      if (hoveredEntry?.poured) {
-        pool.hover.color.copy(hoveredEntry.baseMat.color);
-        hoveredEntry.mesh.material = pool.hover;
-      }
+      setEntryHover(hoveredEntry, true);
       scheduleRender();
     }
     if (nextEntry) {
@@ -855,7 +995,7 @@ export function mountProgress3DScene(
   };
   const onPointerLeave = (): void => {
     if (hoveredEntry?.poured) {
-      hoveredEntry.mesh.material = hoveredEntry.baseMat;
+      setEntryHover(hoveredEntry, false);
       scheduleRender();
     }
     hoveredEntry = null;
@@ -923,6 +1063,7 @@ export function mountProgress3DScene(
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
     controls.dispose();
     callbacks.labelsContainer?.replaceChildren();
+    for (const inst of disposables.instancedMeshes) inst.dispose();
     for (const g of disposables.geometries) g.dispose();
     for (const m of disposables.materials) m.dispose();
     renderer.dispose();
