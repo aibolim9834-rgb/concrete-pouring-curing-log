@@ -1297,9 +1297,14 @@
   .concrete-app .curing-band-dot.is-muted { background:#A1A1AA; }
   .concrete-app .summary-volume-accent { color:var(--b-accent); font-weight:700; }
 
-  /* 타설일지 빠른 기간 선택 드롭다운(전체·오늘·이번 주·이번 달·지난 달) */
+  /* 타설일지 빠른 기간 선택 드롭다운(전체 기간·오늘·이번 주·이번 달·지난 달) */
   .concrete-app .log-period-preset-select {
-    inline-size:74px;
+    inline-size:90px;
+  }
+  .concrete-app .log-quick-add-row .is-quick-invalid {
+    border-color:var(--b-danger)!important;
+    background:var(--b-danger-soft)!important;
+    box-shadow:0 0 0 2px rgb(167 38 47 / .18);
   }
   .concrete-app .log-period-preset-select.is-active {
     border-color:var(--b-action)!important; background:var(--b-surface)!important; color:var(--b-ink)!important; font-weight:700;
@@ -1328,17 +1333,17 @@
   }
 }
 @media screen and (min-width:1440px) {
-  /* 일반 PC(1440px): 동(구역) 폭을 유지하면서 최저·최고온도(70px) 여백을 층·보양에서 확보한다. */
-  .concrete-app .record-log-table colgroup col:nth-child(4) { width:70px; }
-  .concrete-app .record-log-table colgroup col:nth-child(5) { width:88px; }
+  /* 일반 PC(1440px, 안 A): 여백이 여유로운 열 폭을 줄여 동(구역) 142px을 확보한다. */
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:60px; }
+  .concrete-app .record-log-table colgroup col:nth-child(5) { width:82px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
   .concrete-app .record-log-table colgroup col:nth-child(7) { width:70px; }
-  .concrete-app .record-log-table colgroup col:nth-child(8) { width:74px; }
-  .concrete-app .record-log-table colgroup col:nth-child(9) { width:118px; }
-  .concrete-app .record-log-table colgroup col:nth-child(10) { width:80px; }
-  .concrete-app .record-log-table colgroup col:nth-child(11) { width:110px; }
-  .concrete-app .record-log-table colgroup col:nth-child(12) { width:92px; }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:138px; }
+  .concrete-app .record-log-table colgroup col:nth-child(8) { width:72px; }
+  .concrete-app .record-log-table colgroup col:nth-child(9) { width:92px; }
+  .concrete-app .record-log-table colgroup col:nth-child(10) { width:68px; }
+  .concrete-app .record-log-table colgroup col:nth-child(11) { width:102px; }
+  .concrete-app .record-log-table colgroup col:nth-child(12) { width:82px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:116px; }
   .concrete-app .record-log-table colgroup col:nth-child(14) { width:106px; }
   .concrete-app .record-log-table .record-row-actions { gap: 5px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 10px; }
@@ -1346,16 +1351,16 @@
 }
 @media screen and (min-width:1600px) {
   /* 와이드 모니터(1600px+): 동(구역) 가변 폭을 유지하면서 최저·최고온도(72px) 여백을 층·보양에서 확보한다. */
-  .concrete-app .record-log-table colgroup col:nth-child(4) { width:96px; }
+  .concrete-app .record-log-table colgroup col:nth-child(4) { width:74px; }
   .concrete-app .record-log-table colgroup col:nth-child(5) { width:90px; }
   .concrete-app .record-log-table colgroup col:nth-child(6),
   .concrete-app .record-log-table colgroup col:nth-child(7) { width:72px; }
   .concrete-app .record-log-table colgroup col:nth-child(8) { width:76px; }
-  .concrete-app .record-log-table colgroup col:nth-child(9) { width:144px; }
+  .concrete-app .record-log-table colgroup col:nth-child(9) { width:116px; }
   .concrete-app .record-log-table colgroup col:nth-child(10) { width:86px; }
   .concrete-app .record-log-table colgroup col:nth-child(11) { width:116px; }
   .concrete-app .record-log-table colgroup col:nth-child(12) { width:98px; }
-  .concrete-app .record-log-table colgroup col:nth-child(13) { width:202px; }
+  .concrete-app .record-log-table colgroup col:nth-child(13) { width:160px; }
   .concrete-app .record-log-table colgroup col:nth-child(14) { width:114px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child { margin-inline-start: 12px; }
   .concrete-app .record-log-table .record-display-row .record-row-actions > button:last-child::before { left: -10px; }

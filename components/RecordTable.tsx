@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { emptyLogFilters, newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
+import { emptyLogFilters, findLogInputIssue, LogValidationField, newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
@@ -268,6 +268,24 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   const [progressiveRows, setProgressiveRows] = useState<{ key: string; count: number }>({ key: '', count: INITIAL_DESKTOP_ROWS });
   const searchInputRef = useRef<HTMLInputElement>(null);
   const rowNodeCacheRef = useRef<Map<string, { log: PouringLog; index: number; readOnly: boolean; node: React.ReactElement }>>(new Map());
+  // 기존 테스트의 훅 인덱스 호환을 위해 빠른 입력 검증 상태·참조는 맨 뒤에 배치한다.
+  const [quickInvalidFields, setQuickInvalidFields] = useState<LogValidationField[]>([]);
+  const newMemberRef = useRef<HTMLSelectElement>(null);
+  const newMinTempRef = useRef<HTMLInputElement>(null);
+  const newMaxTempRef = useRef<HTMLInputElement>(null);
+
+  const clearQuickInvalid = (...fields: LogValidationField[]): void => {
+    setQuickInvalidFields(prev => (prev.length && fields.some(f => prev.includes(f)) ? prev.filter(f => !fields.includes(f)) : prev));
+  };
+  const focusQuickField = (field: LogValidationField | null): HTMLElement | null => {
+    if (field === 'building') return newBuildingRef.current;
+    if (field === 'floor') return newFloorRef.current;
+    if (field === 'member_type') return newMemberRef.current;
+    if (field === 'min_temp') return newMinTempRef.current;
+    if (field === 'max_temp') return newMaxTempRef.current;
+    if (field === 'volume') return newVolumeRef.current;
+    return null;
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -341,6 +359,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     if (readOnly || tableDisabled) return;
     const next = nextFloorLabel(source.floor);
     setError('');
+    setQuickInvalidFields([]);
     setNewRowData(current => ({
       ...current,
       building: source.building,
@@ -390,10 +409,11 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     e?.preventDefault();
     if (lock.current) return;
     const from = document.activeElement as HTMLElement | null;
-    lock.current = true; setPending(true); setError('');
+    lock.current = true; setPending(true); setError(''); setQuickInvalidFields([]);
+    let submitted: PouringLogInput | null = null;
     try {
       if (!onQuickAddLog) throw new Error('등록 경로를 확인해주세요.');
-      const submitted = resolveNumericDraft({ ...newRowData, site_id: site?.id || '' }, newNumDraft);
+      submitted = resolveNumericDraft({ ...newRowData, site_id: site?.id || '' }, newNumDraft);
       await onQuickAddLog(submitted);
       // 같은 날 연속 입력 편의를 위해 일자·기온·기상은 유지하고, 다른 날짜로 바꾸면 자동으로 비워지도록 기록한다.
       autoFilledWeatherRef.current =
@@ -408,11 +428,28 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         weather: submitted.weather,
       });
       setNewNumDraft({});
+      setQuickInvalidFields([]);
       // The next log usually starts from its place, so the cursor waits in 동(구역).
       focusNext.current = () => newBuildingRef.current;
     } catch (e) {
-      setError(e instanceof Error ? e.message : '저장에 실패했습니다. 입력은 유지됩니다.');
-      focusNext.current = () => from?.isConnected ? from : newBuildingRef.current;
+      const msg = e instanceof Error ? e.message : '저장에 실패했습니다. 입력은 유지됩니다.';
+      setError(msg);
+      const issue = submitted ? findLogInputIssue(submitted) : null;
+      if (issue) {
+        setQuickInvalidFields(issue.fields);
+        focusNext.current = () => focusQuickField(issue.focusField) ?? (from?.isConnected ? from : newBuildingRef.current);
+      } else if (!submitted && msg.includes('최저온도')) {
+        setQuickInvalidFields(['min_temp']);
+        focusNext.current = () => newMinTempRef.current ?? newBuildingRef.current;
+      } else if (!submitted && msg.includes('최고온도')) {
+        setQuickInvalidFields(['max_temp']);
+        focusNext.current = () => newMaxTempRef.current ?? newBuildingRef.current;
+      } else if (!submitted && msg.includes('타설물량')) {
+        setQuickInvalidFields(['volume']);
+        focusNext.current = () => newVolumeRef.current ?? newBuildingRef.current;
+      } else {
+        focusNext.current = () => from?.isConnected ? from : newBuildingRef.current;
+      }
     }
     finally { lock.current = false; setPending(false); }
   };
@@ -734,7 +771,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     onFiltersChange({ ...filters, from: range.from, to: range.to });
                   }}
                 >
-                  <option value="">전체</option>
+                  <option value="">전체 기간</option>
                   {PERIOD_PRESETS.map(({ key, label }) => (
                     <option key={key} value={key}>{label}</option>
                   ))}
@@ -960,10 +997,14 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   type="text"
                   list="log-suggest-building"
                   aria-label="새 일지 동·구역"
+                  aria-invalid={quickInvalidFields.includes('building') || undefined}
                   placeholder="동·구역"
                   value={newRowData.building}
-                  onChange={(e) => setNewRowData({ ...newRowData, building: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                  onChange={(e) => {
+                    clearQuickInvalid('building');
+                    setNewRowData({ ...newRowData, building: e.target.value });
+                  }}
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('building') ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
@@ -973,20 +1014,29 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   ref={newFloorRef}
                   type="text"
                   aria-label="새 일지 층"
+                  aria-invalid={quickInvalidFields.includes('floor') || undefined}
                   placeholder="층"
                   value={newRowData.floor}
-                  onChange={(e) => setNewRowData({ ...newRowData, floor: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                  onChange={(e) => {
+                    clearQuickInvalid('floor');
+                    setNewRowData({ ...newRowData, floor: e.target.value });
+                  }}
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('floor') ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
               {/* 부위 */}
               <td className="p-1.5 border-r border-slate-800">
                 <select
+                  ref={newMemberRef}
                   aria-label="새 일지 구조부위"
+                  aria-invalid={quickInvalidFields.includes('member_type') || undefined}
                   value={newRowData.member_type}
-                  onChange={(e) => setNewRowData({ ...newRowData, member_type: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-slate-200 focus:ring-1 focus:ring-amber-500"
+                  onChange={(e) => {
+                    clearQuickInvalid('member_type');
+                    setNewRowData({ ...newRowData, member_type: e.target.value });
+                  }}
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-slate-200 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('member_type') ? ' is-quick-invalid' : ''}`}
                 >
                   {(MEMBER_TYPE_OPTIONS.includes(newRowData.member_type) || !newRowData.member_type
                     ? MEMBER_TYPE_OPTIONS
@@ -998,36 +1048,42 @@ export const RecordTable: React.FC<RecordTableProps> = ({
               {/* 최저온도 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
+                  ref={newMinTempRef}
                   type="text"
                   inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최저온도"
+                  aria-invalid={quickInvalidFields.includes('min_temp') || undefined}
                   value={newNumDraft.min_temp ?? (newRowData.min_temp ?? '')}
                   onChange={(e) => {
+                    clearQuickInvalid('min_temp', 'max_temp');
                     const raw = e.target.value;
                     setNewNumDraft(d => ({ ...d, min_temp: raw }));
                     const n = raw.trim() === '' ? null : Number(raw);
                     setNewRowData(c => ({ ...c, min_temp: n !== null && Number.isFinite(n) ? n : null }));
                   }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('min_temp') ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
               {/* 최고온도 */}
               <td className="p-1.5 border-r border-slate-800">
                 <input
+                  ref={newMaxTempRef}
                   type="text"
                   inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최고온도"
+                  aria-invalid={quickInvalidFields.includes('max_temp') || undefined}
                   value={newNumDraft.max_temp ?? (newRowData.max_temp ?? '')}
                   onChange={(e) => {
+                    clearQuickInvalid('min_temp', 'max_temp');
                     const raw = e.target.value;
                     setNewNumDraft(d => ({ ...d, max_temp: raw }));
                     const n = raw.trim() === '' ? null : Number(raw);
                     setNewRowData(c => ({ ...c, max_temp: n !== null && Number.isFinite(n) ? n : null }));
                   }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('max_temp') ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
@@ -1088,15 +1144,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         inputMode="decimal"
                         placeholder="물량"
                         aria-label="새 일지 타설물량"
+                        aria-invalid={quickInvalidFields.includes('volume') || undefined}
                         value={newNumDraft.volume ?? (newRowData.volume ?? '')}
                         onChange={(e) => {
+                          clearQuickInvalid('volume');
                           const raw = e.target.value;
                           setNewNumDraft(d => ({ ...d, volume: raw }));
                           const trimmed = raw.trim();
                           const n = trimmed === '' ? '' : Number(trimmed);
                           setNewRowData(c => ({ ...c, volume: n === '' || (typeof n === 'number' && Number.isFinite(n)) ? n : '' }));
                         }}
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500"
+                        className={`w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-center text-slate-200 placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('volume') ? ' is-quick-invalid' : ''}`}
                       />
                       {preview && (
                         <span

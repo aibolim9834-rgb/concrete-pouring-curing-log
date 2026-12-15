@@ -37,11 +37,62 @@ export function validateLogs(value: unknown): asserts value is PouringLog[] {
     ids.add(log.id);
   }
 }
-export function validateLogInput(input: PouringLogInput) {
+export type LogValidationField = 'site_id' | 'building' | 'floor' | 'member_type' | 'min_temp' | 'max_temp' | 'volume';
+
+export interface LogValidationIssue {
+  fields: LogValidationField[];
+  focusField: LogValidationField | null;
+  message: string;
+}
+
+const REQUIRED_LOG_FIELDS: readonly [Exclude<LogValidationField, 'site_id' | 'min_temp' | 'max_temp' | 'volume'>, string][] = [
+  ['building', '동(구역)'],
+  ['floor', '층'],
+  ['member_type', '부위'],
+];
+
+/** 타설일지 입력의 누락 항목과 온도·물량 오류를 항목 단위로 진단한다. */
+export function findLogInputIssue(input: PouringLogInput): LogValidationIssue | null {
+  if (!input.site_id) {
+    return { fields: ['site_id'], focusField: null, message: '현장을 먼저 선택해주세요.' };
+  }
+  const missing: ('building' | 'floor' | 'member_type')[] = [];
+  const labels: string[] = [];
+  for (const [key, label] of REQUIRED_LOG_FIELDS) {
+    if (!input[key].trim()) {
+      missing.push(key);
+      labels.push(label);
+    }
+  }
+  if (missing.length > 0) {
+    const particle = missing[missing.length - 1] === 'member_type' ? '를' : '을';
+    return {
+      fields: missing,
+      focusField: missing[0],
+      message: `${labels.join('·')}${particle} 입력해주세요.`,
+    };
+  }
+  if (input.min_temp !== null && input.max_temp !== null && input.min_temp > input.max_temp) {
+    return {
+      fields: ['min_temp', 'max_temp'],
+      focusField: 'min_temp',
+      message: '최저온도는 최고온도보다 높을 수 없습니다.',
+    };
+  }
+  if (input.volume != null && input.volume !== '' && Number(input.volume) < 0) {
+    return {
+      fields: ['volume'],
+      focusField: 'volume',
+      message: '타설물량은 0 이상으로 입력해주세요.',
+    };
+  }
+  return null;
+}
+
+export function validateLogInput(input: PouringLogInput): void {
   validateLogs([{ ...input, id: 'validation' }]);
-  if (!input.site_id || !input.building.trim() || !input.floor.trim() || !input.member_type.trim()) throw new Error('현장·동(구역)·층·구조부위를 입력해주세요.');
-  if (input.min_temp !== null && input.max_temp !== null && input.min_temp > input.max_temp) throw new Error('최저온도는 최고온도보다 높을 수 없습니다.');
-  if (input.volume != null && input.volume !== '' && Number(input.volume) < 0) throw new Error('타설물량은 0 이상으로 입력해주세요.');
+  const issue = findLogInputIssue(input);
+  if (issue) throw new Error(issue.message);
 }
 export function readLocalData(storage: Storage) {
   let sites, logs;
