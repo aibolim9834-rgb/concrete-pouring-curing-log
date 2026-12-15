@@ -198,6 +198,51 @@ function applySmoothCursorZoom(
   return true;
 }
 
+/** 여러 정적 메쉬 지오메트리의 position·normal을 단일 BufferGeometry로 병합하고 임시 지오메트리를 해제한다. */
+function mergeStaticMeshes(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const prepared: THREE.BufferGeometry[] = [];
+  let totalVerts = 0;
+  for (const raw of geos) {
+    const g = raw.index ? raw.toNonIndexed() : raw;
+    if (g !== raw) raw.dispose();
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    totalVerts += g.getAttribute('position').count;
+    prepared.push(g);
+  }
+  const pos = new Float32Array(totalVerts * 3);
+  const nrm = new Float32Array(totalVerts * 3);
+  let off = 0;
+  for (const g of prepared) {
+    const pArr = g.getAttribute('position').array as ArrayLike<number>;
+    const nArr = g.getAttribute('normal').array as ArrayLike<number>;
+    pos.set(pArr, off);
+    nrm.set(nArr, off);
+    off += pArr.length;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  return merged;
+}
+
+/** 여러 EdgesGeometry 선분 지오메트리를 단일 BufferGeometry로 병합하고 임시 지오메트리를 해제한다. */
+function mergeLineGeometries(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalFloats = 0;
+  for (const g of geos) totalFloats += g.getAttribute('position').array.length;
+  const pos = new Float32Array(totalFloats);
+  let off = 0;
+  for (const g of geos) {
+    const arr = g.getAttribute('position').array as ArrayLike<number>;
+    pos.set(arr, off);
+    off += arr.length;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return merged;
+}
+
 function makeShape(pts: readonly Point2D[], scale = 1, center?: Point2D): THREE.Shape {
   const shape = new THREE.Shape();
   const cx = center ? center[0] : 0;
@@ -509,15 +554,19 @@ function createEnvironment(
   grid.position.set(data.centerX, -0.28, data.centerZ);
   group.add(grid);
 
-  const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92, transparent: true, opacity: 1 }));
-  for (const r of data.roads) {
-    const rm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(r.width, 0.14, r.depth)), roadMat);
-    rm.position.set(r.cx, -0.22, r.cz);
-    rm.receiveShadow = true;
-    group.add(rm);
+  const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92 }));
+  if (data.roads.length > 0) {
+    const roadGeos = data.roads.map(r => {
+      const rg = new THREE.BoxGeometry(r.width, 0.14, r.depth);
+      rg.translate(r.cx, -0.22, r.cz);
+      return rg;
+    });
+    const roadMesh = new THREE.Mesh(trackGeo(mergeStaticMeshes(roadGeos)), roadMat);
+    roadMesh.receiveShadow = true;
+    group.add(roadMesh);
   }
 
-  const siteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.88, transparent: true, opacity: 1 }));
+  const siteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.88 }));
   const siteGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.siteBoundary), { depth: 0.36, bevelEnabled: false }));
   const siteMesh = new THREE.Mesh(siteGeo, siteMat);
   siteMesh.rotation.x = -Math.PI / 2;
@@ -573,19 +622,23 @@ function createEnvironment(
     group.add(dLine);
   }
 
-  const amenityMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2C3547, roughness: 0.84, transparent: true, opacity: 1 }));
+  const amenityMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2C3547, roughness: 0.84 }));
   const amenityEdgeMat = trackMat(new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 }));
-  for (const am of data.amenities) {
-    const h = am.height ?? (am.area > 600 ? 5.6 : 4.0);
-    const aGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(am.polygon), { depth: h, bevelEnabled: false }));
-    const aMesh = new THREE.Mesh(aGeo, amenityMat);
-    aMesh.rotation.x = -Math.PI / 2;
-    aMesh.castShadow = true;
-    aMesh.receiveShadow = true;
-    group.add(aMesh);
-    const edges = new THREE.LineSegments(trackGeo(new THREE.EdgesGeometry(aGeo, 25)), amenityEdgeMat);
-    edges.rotation.x = -Math.PI / 2;
-    group.add(edges);
+  if (data.amenities.length > 0) {
+    const solidGeos: THREE.BufferGeometry[] = [];
+    const edgeGeos: THREE.BufferGeometry[] = [];
+    for (const am of data.amenities) {
+      const h = am.height ?? (am.area > 600 ? 5.6 : 4.0);
+      const aGeo = new THREE.ExtrudeGeometry(makeShape(am.polygon), { depth: h, bevelEnabled: false });
+      aGeo.rotateX(-Math.PI / 2);
+      solidGeos.push(aGeo);
+      edgeGeos.push(new THREE.EdgesGeometry(aGeo, 25));
+    }
+    const mergedMesh = new THREE.Mesh(trackGeo(mergeStaticMeshes(solidGeos)), amenityMat);
+    mergedMesh.castShadow = true;
+    mergedMesh.receiveShadow = true;
+    group.add(mergedMesh);
+    group.add(new THREE.LineSegments(trackGeo(mergeLineGeometries(edgeGeos)), amenityEdgeMat));
   }
 
   return { board, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
@@ -669,18 +722,22 @@ function createBuildingMeshes(
   const interactMeshes: THREE.InstancedMesh[] = [];
   let maxHeight = 24;
 
-  for (const cb of data.contextBuildings) {
-    const totalH = FIRST_FLOOR_H + ((cb.contextFloors ?? 25) - 1) * STD_FLOOR_H;
-    const geo = trackGeo(new THREE.ExtrudeGeometry(makeShape(cb.polygon), { depth: totalH, bevelEnabled: false }));
-    const mesh = new THREE.Mesh(geo, shared.contextMat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    contextGroup.add(mesh);
-    const edge = new THREE.LineSegments(trackGeo(new THREE.EdgesGeometry(geo, 22)), shared.contextEdgeMat);
-    edge.rotation.x = -Math.PI / 2;
-    contextGroup.add(edge);
-    anchors.push({ id: `ctx-${cb.dong}`, text: cb.dong, sub: '', done: false, context: true, x: cb.cx, y: totalH + 3.5, z: -cb.cy, floors: [], batches: [] });
+  if (data.contextBuildings.length > 0) {
+    const ctxSolidGeos: THREE.BufferGeometry[] = [];
+    const ctxEdgeGeos: THREE.BufferGeometry[] = [];
+    for (const cb of data.contextBuildings) {
+      const totalH = FIRST_FLOOR_H + ((cb.contextFloors ?? 25) - 1) * STD_FLOOR_H;
+      const geo = new THREE.ExtrudeGeometry(makeShape(cb.polygon), { depth: totalH, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      ctxSolidGeos.push(geo);
+      ctxEdgeGeos.push(new THREE.EdgesGeometry(geo, 22));
+      anchors.push({ id: `ctx-${cb.dong}`, text: cb.dong, sub: '', done: false, context: true, x: cb.cx, y: totalH + 3.5, z: -cb.cy, floors: [], batches: [] });
+    }
+    const ctxMesh = new THREE.Mesh(trackGeo(mergeStaticMeshes(ctxSolidGeos)), shared.contextMat);
+    ctxMesh.castShadow = true;
+    ctxMesh.receiveShadow = true;
+    contextGroup.add(ctxMesh);
+    contextGroup.add(new THREE.LineSegments(trackGeo(mergeLineGeometries(ctxEdgeGeos)), shared.contextEdgeMat));
   }
 
   for (const item of data.buildings) {
@@ -756,6 +813,7 @@ export function mountProgress3DScene(
   callbacks: {
     onHover?: (info: Progress3DHoverInfo | null) => void;
     onLabels?: (labels: Progress3DLabelItem[]) => void;
+    onManualCamera?: () => void;
     labelsContainer?: HTMLElement | null;
     tooltipElement?: HTMLElement | null;
     compassElement?: HTMLElement | null;
@@ -791,6 +849,7 @@ export function mountProgress3DScene(
 
   const hemiLight = new THREE.HemisphereLight(0xFFFDF8, 0x334155, 0.72);
   const sunLight = new THREE.DirectionalLight(0xFFF9EE, 1.0);
+  sunLight.target.position.set(data.centerX, 0, data.centerZ);
   sunLight.castShadow = true;
   const shadowRes = isCompact ? 1024 : 2048;
   sunLight.shadow.mapSize.set(shadowRes, shadowRes);
@@ -805,7 +864,7 @@ export function mountProgress3DScene(
   sunLight.shadow.normalBias = 0.04;
   const rimLight = new THREE.DirectionalLight(0x93C5FD, 0.34);
   rimLight.position.set(-180, 110, -140);
-  scene.add(hemiLight, sunLight, rimLight);
+  scene.add(hemiLight, sunLight, sunLight.target, rimLight);
 
   const disposables: SceneDisposables = { geometries: [], materials: [], instancedMeshes: [] };
   const getMonthColor = createMonthColorCache();
@@ -1068,6 +1127,15 @@ export function mountProgress3DScene(
     scheduleRender();
   };
 
+  const setOpaqueXray = (mat: THREE.MeshStandardMaterial, xray: boolean, xrayOpacity: number): void => {
+    if (mat.transparent !== xray) {
+      mat.transparent = xray;
+      mat.needsUpdate = true;
+    }
+    mat.opacity = xray ? xrayOpacity : 1;
+    mat.depthWrite = !xray;
+  };
+
   const applyThemeAndSun = (view: Progress3DViewState): void => {
     const dark = view.theme === 'dark';
     const bg = dark ? 0x11151D : 0xF0EEE7;
@@ -1097,14 +1165,11 @@ export function mountProgress3DScene(
     }
 
     env.board.visible = !view.xray;
-    env.roadMat.opacity = view.xray ? 0.16 : 1;
-    env.roadMat.depthWrite = !view.xray;
-    env.siteMat.opacity = view.xray ? 0.14 : 1;
-    env.siteMat.depthWrite = !view.xray;
+    setOpaqueXray(env.roadMat, view.xray, 0.16);
+    setOpaqueXray(env.siteMat, view.xray, 0.14);
     env.parkMat.opacity = view.xray ? 0.12 : 0.85;
     env.parkMat.depthWrite = !view.xray;
-    env.amenityMat.opacity = view.xray ? 0.22 : 1;
-    env.amenityMat.depthWrite = !view.xray;
+    setOpaqueXray(env.amenityMat, view.xray, 0.22);
     if (env.basementGroup) env.basementGroup.visible = view.xray;
     if (env.basementMat) env.basementMat.color.setHex(dark ? 0x38BDF8 : 0x475569);
     if (env.basementEdgeMat) env.basementEdgeMat.color.setHex(dark ? 0x7DD3FC : 0x334155);
@@ -1327,6 +1392,7 @@ export function mountProgress3DScene(
     pointerDown = true;
     wheelZoomRemaining = 0;
     camAnim = null;
+    callbacks.onManualCamera?.();
     clearHoverUi();
     scheduleRender();
   };
@@ -1347,6 +1413,7 @@ export function mountProgress3DScene(
       wheelZoomNdcY = -((e.clientY - rectTop) / rectH) * 2 + 1;
     }
     camAnim = null;
+    callbacks.onManualCamera?.();
     wheelZoomRemaining = Math.max(-1.4, Math.min(1.4, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX));
     scheduleRender();
   };

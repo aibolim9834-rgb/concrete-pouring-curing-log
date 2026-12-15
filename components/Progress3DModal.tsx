@@ -10,12 +10,14 @@ import {
   compute3DKpi,
   getCachedSite3DLayout,
   hasOnlyBasementPours,
+  loadProgress3DPrefs,
   loadSite3DLayout,
   Progress3DMode,
   Progress3DSun,
   Progress3DTheme,
   resolve3DScene,
   resolve3DShortcutAction,
+  saveProgress3DPrefs,
   Site3DLayout,
 } from '@/lib/progress-3d';
 import {
@@ -51,6 +53,7 @@ interface ViewControlsProps {
   mode: Progress3DMode;
   theme: Progress3DTheme;
   sun: Progress3DSun;
+  activeCamera: CameraPreset | null;
   xray: boolean;
   showContext: boolean;
   hasContext: boolean;
@@ -85,7 +88,15 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
       </div>
       <div className="p3d-preset-row" role="group" aria-label="카메라 시점">
         {CAMERA_PRESETS.map(p => (
-          <button key={p.key} type="button" className="p3d-btn" onClick={() => props.onCamera(p.key)}>{p.label}</button>
+          <button
+            key={p.key}
+            type="button"
+            className={`p3d-btn${props.activeCamera === p.key ? ' is-on' : ''}`}
+            aria-pressed={props.activeCamera === p.key}
+            onClick={() => props.onCamera(p.key)}
+          >
+            {p.label}
+          </button>
         ))}
       </div>
       <div className="p3d-toggle-row" role="group" aria-label="표시 옵션">
@@ -111,19 +122,27 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
   const [layoutLoaded, setLayoutLoaded] = useState<boolean>(() => cachedInitial !== undefined);
   const [webglError, setWebglError] = useState('');
+  const [initialPrefs] = useState(() => loadProgress3DPrefs(typeof window !== 'undefined' ? window.localStorage : null));
   const [mode, setMode] = useState<Progress3DMode>('actual');
-  // 사용자 요청에 따라 다크 스튜디오를 기본 테마로 시작한다.
-  const [theme, setTheme] = useState<Progress3DTheme>('dark');
-  const [sun, setSun] = useState<Progress3DSun>('noon');
+  // 저장된 설정이 없을 때는 다크 스튜디오를 기본 테마로 시작한다.
+  const [theme, setTheme] = useState<Progress3DTheme>(initialPrefs.theme);
+  const [sun, setSun] = useState<Progress3DSun>(initialPrefs.sun);
+  const [activeCamera, setActiveCamera] = useState<CameraPreset | null>('hero');
   // 지상 타설 없이 지하(버림·기초·B1F~)만 완료된 초기 현장은 열자마자 타설 상태가 보이도록 지하 투시를 기본 활성화한다.
   const [xray, setXray] = useState<boolean>(() => hasOnlyBasementPours(buildings, initialBasis));
-  const [showContext, setShowContext] = useState(true);
-  const [showWire, setShowWire] = useState(true);
-  const [showLabels, setShowLabels] = useState(true);
+  const [showContext, setShowContext] = useState(initialPrefs.showContext);
+  const [showWire, setShowWire] = useState(initialPrefs.showWire);
+  const [showLabels, setShowLabels] = useState(initialPrefs.showLabels);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
   const [usedMonths, setUsedMonths] = useState<[string, string][]>([]);
+
+  // 사용자가 고른 테마·태양·표시 옵션을 브라우저 저장소에 기억한다.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    saveProgress3DPrefs(window.localStorage, { theme, sun, showContext, showWire, showLabels });
+  }, [theme, sun, showContext, showWire, showLabels]);
 
   // 현장 실측 3D JSON을 메모리 캐시 우선으로 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
   useEffect(() => {
@@ -187,6 +206,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         return;
       }
       if (action === 'alignNorth') {
+        setActiveCamera(null);
         controllerRef.current?.alignNorth();
         return;
       }
@@ -247,7 +267,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           tooltipElement: tooltipRef.current,
           labelsContainer: labelsRef.current,
           compassElement: compassDialRef.current,
+          onManualCamera: () => setActiveCamera(prev => (prev === null ? prev : null)),
         });
+        setActiveCamera('hero');
         controllerRef.current = ctrl;
         const res = ctrl.update(latestViewRef.current);
         setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
@@ -299,12 +321,15 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   }, [playing, speed, timeline.length]);
 
   const handleCamera = useCallback((preset: CameraPreset): void => {
+    setActiveCamera(preset);
     controllerRef.current?.setCameraPreset(preset);
   }, []);
   const handleAlignNorth = useCallback((): void => {
+    setActiveCamera(null);
     controllerRef.current?.alignNorth();
   }, []);
   const handleMobileCamera = useCallback((preset: CameraPreset): void => {
+    setActiveCamera(preset);
     controllerRef.current?.setCameraPreset(preset);
     setDrawerOpen(false);
   }, []);
@@ -367,7 +392,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
           <div className="p3d-card p3d-pc-controls">
             <Progress3DViewControls
-              mode={mode} theme={theme} sun={sun} xray={xray}
+              mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
@@ -405,7 +430,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         {drawerOpen && (
           <div className="p3d-mob-drawer" role="region" aria-label="3D 보기 설정">
             <Progress3DViewControls
-              mode={mode} theme={theme} sun={sun} xray={xray}
+              mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
               onMode={setMode} onTheme={setTheme} onSun={setSun}

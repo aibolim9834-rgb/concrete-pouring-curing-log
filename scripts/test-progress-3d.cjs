@@ -282,6 +282,38 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape', targetTag: 'INPUT', targetType: 'text' }), 'close');
   assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', ctrlKey: true }), null);
   assert.equal(p3d.resolve3DShortcutAction({ key: 'n', isComposing: true }), null);
+
+  // 3D view preferences storage round-trip, validation, and resilience
+  const mem = new Map();
+  const mockStorage = {
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => { mem.set(k, v); },
+  };
+  assert.equal(p3d.loadProgress3DPrefs(mockStorage).theme, 'dark');
+  p3d.saveProgress3DPrefs(mockStorage, {
+    theme: 'maquette', sun: 'golden', showContext: false, showWire: false, showLabels: true,
+  });
+  const loadedPrefs = p3d.loadProgress3DPrefs(mockStorage);
+  assert.equal(loadedPrefs.theme, 'maquette');
+  assert.equal(loadedPrefs.sun, 'golden');
+  assert.equal(loadedPrefs.showContext, false);
+  assert.equal(loadedPrefs.showWire, false);
+  assert.equal(loadedPrefs.showLabels, true);
+
+  mem.set(p3d.PROGRESS_3D_PREFS_KEY, '{"theme":"invalid","sun":"morning","showLabels":"yes"}');
+  const sanitized = p3d.loadProgress3DPrefs(mockStorage);
+  assert.equal(sanitized.theme, 'dark');
+  assert.equal(sanitized.sun, 'morning');
+  assert.equal(sanitized.showLabels, true);
+
+  mem.set(p3d.PROGRESS_3D_PREFS_KEY, '{broken');
+  assert.equal(p3d.loadProgress3DPrefs(mockStorage).theme, 'dark');
+  const brokenStorage = {
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('quota'); },
+  };
+  assert.equal(p3d.loadProgress3DPrefs(brokenStorage).theme, 'dark');
+  p3d.saveProgress3DPrefs(brokenStorage, p3d.DEFAULT_PROGRESS_3D_PREFS);
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);

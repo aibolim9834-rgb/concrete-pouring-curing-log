@@ -621,3 +621,64 @@ export function resolve3DShortcutAction(input: Progress3DShortcutInput): Progres
   if (input.key === 'n' || input.key === 'N') return 'alignNorth';
   return null;
 }
+
+export const PROGRESS_3D_PREFS_KEY = 'con1_progress_3d_prefs_v1';
+
+export interface Progress3DStoredPrefs {
+  theme: Progress3DTheme;
+  sun: Progress3DSun;
+  showContext: boolean;
+  showWire: boolean;
+  showLabels: boolean;
+}
+
+export const DEFAULT_PROGRESS_3D_PREFS: Progress3DStoredPrefs = {
+  theme: 'dark',
+  sun: 'noon',
+  showContext: true,
+  showWire: true,
+  showLabels: true,
+};
+
+const VALID_THEMES: ReadonlySet<string> = new Set(['dark', 'maquette', 'month']);
+const VALID_SUNS: ReadonlySet<string> = new Set(['morning', 'noon', 'golden']);
+
+/** 저장된 3D 보기 설정을 검증해 불러오고, 없거나 손상된 경우 기본값(다크 스튜디오)을 반환한다. */
+export function loadProgress3DPrefs(storage: Pick<Storage, 'getItem'> | null | undefined): Progress3DStoredPrefs {
+  if (!storage) return { ...DEFAULT_PROGRESS_3D_PREFS };
+  try {
+    const raw = storage.getItem(PROGRESS_3D_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_PROGRESS_3D_PREFS };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_PROGRESS_3D_PREFS };
+    }
+    const rec = parsed as Record<string, unknown>;
+    return {
+      theme: typeof rec.theme === 'string' && VALID_THEMES.has(rec.theme)
+        ? (rec.theme as Progress3DTheme)
+        : DEFAULT_PROGRESS_3D_PREFS.theme,
+      sun: typeof rec.sun === 'string' && VALID_SUNS.has(rec.sun)
+        ? (rec.sun as Progress3DSun)
+        : DEFAULT_PROGRESS_3D_PREFS.sun,
+      showContext: typeof rec.showContext === 'boolean' ? rec.showContext : DEFAULT_PROGRESS_3D_PREFS.showContext,
+      showWire: typeof rec.showWire === 'boolean' ? rec.showWire : DEFAULT_PROGRESS_3D_PREFS.showWire,
+      showLabels: typeof rec.showLabels === 'boolean' ? rec.showLabels : DEFAULT_PROGRESS_3D_PREFS.showLabels,
+    };
+  } catch {
+    return { ...DEFAULT_PROGRESS_3D_PREFS };
+  }
+}
+
+/** 3D 보기 설정을 브라우저 저장소에 저장한다(용량 초과·차단 환경에서는 조용히 무시). */
+export function saveProgress3DPrefs(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  prefs: Progress3DStoredPrefs,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(PROGRESS_3D_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // 사생활 보호 모드나 저장 공간 제한 환경에서는 메모리 상태만 유지한다.
+  }
+}
