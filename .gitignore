@@ -34,3 +34,6 @@ Thumbs.db
 
 # Antigravity local workspace memory rule
 .agents/rules/project-memory.md
+
+# Local presentation slides
+/presentation/
