@@ -610,6 +610,7 @@ export interface Progress3DShortcutInput {
   isComposing?: boolean;
   targetTag?: string;
   targetType?: string;
+  targetFocusVisible?: boolean;
 }
 
 /** 3D 모달 키보드 입력을 단축 동작으로 변환한다(조합키·IME 조합·텍스트 입력 중에는 무시). */
@@ -623,7 +624,11 @@ export function resolve3DShortcutAction(input: Progress3DShortcutInput): Progres
     return null;
   }
 
-  if (input.code === 'Space' || input.key === ' ') return 'togglePlay';
+  if (input.code === 'Space' || input.key === ' ') {
+    // 키보드 Tab(:focus-visible)으로 버튼에 포커스가 있을 때만 브라우저 기본 버튼 클릭에 Space를 양보한다.
+    if (tag === 'BUTTON' && input.targetFocusVisible) return null;
+    return 'togglePlay';
+  }
   if (input.key === 'ArrowLeft') return 'stepPrev';
   if (input.key === 'ArrowRight') return 'stepNext';
   if (input.key === 'n' || input.key === 'N') return 'alignNorth';
@@ -813,4 +818,40 @@ export function compute3DFogRange(
   const near = Math.round(baseNear * (dark ? 1.0 : 1.15));
   const far = Math.round(Math.max(near * 2.3, near + safeSpan * 2.8));
   return { near, far };
+}
+
+export interface CameraPose3D {
+  pos: [number, number, number];
+  target: [number, number, number];
+}
+
+/** 지하 투시 해제 시 카메라·타깃이 지면 아래에 머물러 있으면 방위와 거리를 유지한 채 지상 시점으로 보정한다. */
+export function computeXrayExitPose(
+  camPos: readonly [number, number, number],
+  target: readonly [number, number, number],
+  defaultMaxPolarAngle: number,
+  minCamY = 4,
+): CameraPose3D | null {
+  const dx = camPos[0] - target[0];
+  const dy = camPos[1] - target[1];
+  const dz = camPos[2] - target[2];
+  const dist = Math.hypot(dx, dy, dz);
+  const nextTargetY = Math.max(0, target[1]);
+  const minDy = Math.max(minCamY - nextTargetY, dist * Math.cos(defaultMaxPolarAngle));
+
+  if (target[1] >= 0 && camPos[1] >= nextTargetY + minDy - 1e-3) {
+    return null;
+  }
+
+  const safeDist = Math.max(dist, minDy + 0.1);
+  const nextDy = Math.min(safeDist, Math.max(minDy, dy));
+  const nextHoriz = Math.sqrt(Math.max(0, safeDist * safeDist - nextDy * nextDy));
+  const horiz = Math.hypot(dx, dz);
+  const ux = horiz > 1e-6 ? dx / horiz : 0;
+  const uz = horiz > 1e-6 ? dz / horiz : 1;
+
+  return {
+    pos: [target[0] + ux * nextHoriz, nextTargetY + nextDy, target[2] + uz * nextHoriz],
+    target: [target[0], nextTargetY, target[2]],
+  };
 }

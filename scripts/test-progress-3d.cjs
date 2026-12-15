@@ -304,6 +304,23 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape', targetTag: 'INPUT', targetType: 'text' }), 'close');
   assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', ctrlKey: true }), null);
   assert.equal(p3d.resolve3DShortcutAction({ key: 'n', isComposing: true }), null);
+  // 버튼에 키보드 포커스(:focus-visible)가 있을 때만 Space를 버튼 클릭에 양보하고, 마우스 클릭 직후나 다른 단축키는 유지한다.
+  assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', targetTag: 'BUTTON', targetFocusVisible: true }), null);
+  assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', targetTag: 'BUTTON', targetFocusVisible: false }), 'togglePlay');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', targetTag: 'BUTTON', targetFocusVisible: true }), 'stepPrev');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'n', targetTag: 'BUTTON', targetFocusVisible: true }), 'alignNorth');
+
+  // 지하 투시 해제 시 지상 카메라 보정 계산 검증
+  const defaultMaxPolar = Math.PI / 2 - 0.04;
+  assert.equal(p3d.computeXrayExitPose([0, 120, 140], [0, 20, 0], defaultMaxPolar, 4), null);
+  const restoredFromBelow = p3d.computeXrayExitPose([0, -30, 100], [0, 0, 0], defaultMaxPolar, 4);
+  assert(restoredFromBelow !== null, 'below-ground camera must restore above ground');
+  assert.equal(restoredFromBelow.target[1], 0);
+  assert(restoredFromBelow.pos[1] >= 4, 'restored camera must sit at or above minCamY');
+  assert(Math.abs(Math.hypot(restoredFromBelow.pos[0], restoredFromBelow.pos[1], restoredFromBelow.pos[2]) - Math.hypot(0, -30, 100)) < 1e-4);
+  assert(restoredFromBelow.pos[2] > 0, 'azimuth direction should be preserved');
+  const restoredTarget = p3d.computeXrayExitPose([10, -4, 70], [10, -8, 20], defaultMaxPolar, 4);
+  assert(restoredTarget !== null && restoredTarget.target[1] === 0 && restoredTarget.pos[1] >= 4);
 
   // 3D view preferences storage round-trip, validation, and resilience
   const mem = new Map();

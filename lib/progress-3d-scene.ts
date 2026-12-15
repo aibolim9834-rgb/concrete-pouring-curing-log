@@ -7,6 +7,7 @@ import {
   compute3DCompassDegrees,
   compute3DFogRange,
   computePortraitCameraScale,
+  computeXrayExitPose,
   diffPourDays,
   guardCanvasPointerCapture,
   parseYmdDays,
@@ -172,6 +173,9 @@ const tmpCamForward = new THREE.Vector3();
 const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
 const WHEEL_ZOOM_DECAY_RATE = 14;
 const WHEEL_ZOOM_EPSILON = 0.0008;
+const DEFAULT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.04;
+const XRAY_MAX_POLAR_ANGLE = (115 * Math.PI) / 180;
+const DEFAULT_MIN_CAM_Y = 4;
 
 /** 커서 NDC 좌표를 향해 카메라와 OrbitControls 타깃을 지수 감쇠 한 스텝만큼 부드럽게 이동시킨다. */
 function applySmoothCursorZoom(
@@ -531,6 +535,7 @@ function createEnvironment(
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
 ): {
   board: THREE.Mesh;
+  grid: THREE.GridHelper;
   boardMat: THREE.MeshStandardMaterial;
   roadMat: THREE.MeshStandardMaterial;
   siteMat: THREE.MeshStandardMaterial;
@@ -644,7 +649,7 @@ function createEnvironment(
     group.add(new THREE.LineSegments(trackGeo(mergeLineGeometries(edgeGeos)), amenityEdgeMat));
   }
 
-  return { board, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
+  return { board, grid, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
 }
 
 /** 마운트 시 층별 실제·시뮬레이션 타설 기록과 날짜 일수를 1회 사전 정규화해 타임라인 갱신 중 Date.parse 반복을 막는다. */
@@ -851,7 +856,7 @@ export function mountProgress3DScene(
   controls.enableDamping = true;
   controls.dampingFactor = 0.1;
   controls.zoomToCursor = true;
-  controls.maxPolarAngle = Math.PI / 2 - 0.04;
+  controls.maxPolarAngle = DEFAULT_MAX_POLAR_ANGLE;
   controls.minDistance = 42;
   controls.maxDistance = Math.max(520, data.span * 2.8);
 
@@ -1086,7 +1091,10 @@ export function mountProgress3DScene(
         const ease = 1 - Math.pow(1 - t, 3);
         camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
         controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
-        if (t >= 1) camAnim = null;
+        if (t >= 1) {
+          camAnim = null;
+          controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+        }
       } else if (wheelZoomRemaining !== 0) {
         const factor = 1 - Math.exp(-WHEEL_ZOOM_DECAY_RATE * dt);
         let step = wheelZoomRemaining * factor;
@@ -1095,7 +1103,7 @@ export function mountProgress3DScene(
           step += wheelZoomRemaining;
           wheelZoomRemaining = 0;
         }
-        const minCamY = currentView.xray ? -maxBasementDepth : 4;
+        const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
         if (!applySmoothCursorZoom(camera, controls, step, wheelZoomNdcX, wheelZoomNdcY, minCamY)) {
           wheelZoomRemaining = 0;
         }
@@ -1195,6 +1203,7 @@ export function mountProgress3DScene(
     }
 
     env.board.visible = !view.xray;
+    env.grid.visible = !view.xray;
     setOpaqueXray(env.roadMat, view.xray, 0.16);
     setOpaqueXray(env.siteMat, view.xray, 0.14);
     env.parkMat.opacity = view.xray ? 0.12 : 0.85;
@@ -1204,6 +1213,31 @@ export function mountProgress3DScene(
     if (env.basementMat) env.basementMat.color.setHex(dark ? 0x38BDF8 : 0x475569);
     if (env.basementEdgeMat) env.basementEdgeMat.color.setHex(dark ? 0x7DD3FC : 0x334155);
     built.contextGroup.visible = view.showContext;
+
+    if (view.xray) {
+      controls.maxPolarAngle = XRAY_MAX_POLAR_ANGLE;
+    } else {
+      const exitPose = computeXrayExitPose(
+        [camera.position.x, camera.position.y, camera.position.z],
+        [controls.target.x, controls.target.y, controls.target.z],
+        DEFAULT_MAX_POLAR_ANGLE,
+        DEFAULT_MIN_CAM_Y,
+      );
+      if (exitPose) {
+        // 지상 복귀 애니메이션 중 첫 프레임 스냅을 막기 위해 완료 시점까지 현재 상한을 유지한다.
+        wheelZoomRemaining = 0;
+        camAnim = {
+          t0: performance.now(),
+          dur: 320,
+          p0: camera.position.clone(),
+          p1: new THREE.Vector3(...exitPose.pos),
+          t0v: controls.target.clone(),
+          t1v: new THREE.Vector3(...exitPose.target),
+        };
+      } else {
+        controls.maxPolarAngle = DEFAULT_MAX_POLAR_ANGLE;
+      }
+    }
   };
 
   let prevView: Progress3DViewState | null = null;
@@ -1299,6 +1333,17 @@ export function mountProgress3DScene(
         anchor.done = nextDone;
         anchor.sub = nextSub;
         labelChanged = true;
+      }
+    }
+
+    if (hoveredEntry) {
+      if (next.playing || (!hoveredEntry.poured && !hoveredEntry.showGlass)) {
+        dirtyBatches.add(hoveredEntry.batch);
+        hoveredEntry = null;
+        renderer.domElement.style.cursor = 'grab';
+        clearHoverUi();
+      } else if (domTooltip && callbacks.tooltipElement && !callbacks.tooltipElement.hidden) {
+        domTooltip.show(hoveredEntry, pendingClientX, pendingClientY, viewW, viewH);
       }
     }
 
@@ -1422,6 +1467,7 @@ export function mountProgress3DScene(
     pointerDown = true;
     wheelZoomRemaining = 0;
     camAnim = null;
+    controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     callbacks.onManualCamera?.();
     clearHoverUi();
     scheduleRender();
@@ -1443,6 +1489,7 @@ export function mountProgress3DScene(
       wheelZoomNdcY = -((e.clientY - rectTop) / rectH) * 2 + 1;
     }
     camAnim = null;
+    controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     callbacks.onManualCamera?.();
     wheelZoomRemaining = Math.max(-1.4, Math.min(1.4, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX));
     scheduleRender();
@@ -1759,6 +1806,11 @@ export function mountProgress3DScene(
 
   const exportPng = (options: Progress3DExportOptions): string | null => {
     if (disposed || contextLost) return null;
+    if (pendingShadowUpdate) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowUpdateAt = performance.now();
+      pendingShadowUpdate = false;
+    }
     renderer.render(scene, camera);
     const src = renderer.domElement;
     const out = document.createElement('canvas');
@@ -1805,6 +1857,10 @@ export function mountProgress3DScene(
     for (const inst of disposables.instancedMeshes) inst.dispose();
     for (const g of disposables.geometries) g.dispose();
     for (const m of disposables.materials) m.dispose();
+    env.grid.dispose();
+    sunLight.dispose();
+    hemiLight.dispose();
+    rimLight.dispose();
     renderer.dispose();
     if (renderer.domElement.parentElement === container) {
       container.removeChild(renderer.domElement);

@@ -122,6 +122,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const tooltipRef = useRef<HTMLDivElement>(null);
   const compassDialRef = useRef<HTMLSpanElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
+  const keyboardFocusRef = useRef<boolean>(false);
 
   const cachedInitial = getCachedSite3DLayout(site.id);
   const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
@@ -208,8 +209,12 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   // 키보드 단축키 및 모달 내부 Tab 포커스 순환: Esc(닫기), Space(재생·일시정지), ←/→(기준일 이동), N(정북 정렬)
   useEffect(() => {
+    const onPointerDown = (): void => {
+      keyboardFocusRef.current = false;
+    };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Tab' && overlayRef.current) {
+        keyboardFocusRef.current = true;
         const focusables = Array.from(
           overlayRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
         ).filter(el => el.offsetParent !== null && !el.hidden);
@@ -232,6 +237,14 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         return;
       }
       const target = e.target as HTMLElement | null;
+      let targetFocusVisible = false;
+      if (target && keyboardFocusRef.current) {
+        try {
+          targetFocusVisible = target.matches(':focus-visible');
+        } catch {
+          targetFocusVisible = true;
+        }
+      }
       const action = resolve3DShortcutAction({
         key: e.key,
         code: e.code,
@@ -241,6 +254,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         isComposing: e.isComposing,
         targetTag: target?.tagName,
         targetType: target instanceof HTMLInputElement ? target.type : undefined,
+        targetFocusVisible,
       });
       if (!action) return;
       if (action === 'close') {
@@ -267,8 +281,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         setDateIdx(idx => Math.min(timeline.length - 1, idx + 1));
       }
     };
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose, timeline.length]);
@@ -358,17 +374,20 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       if (acc >= stepMs) {
         const steps = Math.floor(acc / stepMs);
         acc -= steps * stepMs;
-        setDateIdx(prev => {
-          const next = Math.min(timeline.length - 1, prev + steps);
-          if (next >= timeline.length - 1) setPlaying(false);
-          return next;
-        });
+        setDateIdx(prev => Math.min(timeline.length - 1, prev + steps));
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, timeline.length]);
+
+  // 재생 중 타임라인 끝에 도달하면 상태 업데이터 밖에서 안전하게 재생을 멈춘다.
+  useEffect(() => {
+    if (playing && dateIdx >= timeline.length - 1) {
+      setPlaying(false);
+    }
+  }, [playing, dateIdx, timeline.length]);
 
   const handleCamera = useCallback((preset: CameraPreset): void => {
     setActiveCamera(preset);
