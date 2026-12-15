@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Pause, Play, SlidersHorizontal, X } from 'lucide-react';
-import { shortDate } from '@/lib/date-only';
 import type { ProgressBuilding } from '@/lib/pouring-progress';
 import type { Site } from '@/lib/types';
 import {
@@ -21,8 +21,16 @@ import {
   CameraPreset,
   mountProgress3DScene,
   Progress3DController,
-  Progress3DHoverInfo,
+  Progress3DViewState,
 } from '@/lib/progress-3d-scene';
+
+function sameUsedMonths(a: readonly [string, string][], b: readonly [string, string][]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) return false;
+  }
+  return true;
+}
 
 export interface Progress3DModalProps {
   site: Site;
@@ -37,47 +45,6 @@ const CAMERA_PRESETS: readonly { key: CameraPreset; label: string }[] = [
   { key: 'focus', label: '주동 근접' },
   { key: 'top', label: '단지 평면' },
 ];
-
-function Progress3DTooltip({ info }: { info: Progress3DHoverInfo }): React.ReactElement {
-  const diffText = info.diffDays === null
-    ? ''
-    : info.diffDays === 0
-      ? '일치'
-      : info.diffDays < 0
-        ? `${Math.abs(info.diffDays)}일 빠름`
-        : `${info.diffDays}일 늦음`;
-  const left = typeof window !== 'undefined' ? Math.min(window.innerWidth - 205, Math.max(12, info.x + 14)) : info.x + 14;
-  const top = typeof window !== 'undefined' ? Math.min(window.innerHeight - 135, Math.max(12, info.y - 12)) : info.y - 12;
-
-  return (
-    <div className="p3d-tooltip" style={{ left, top }} role="status">
-      <div className="p3d-tt-head">
-        <i className="p3d-tt-dot" style={{ background: info.poured ? info.color : 'transparent' }} />
-        <span>{`${info.buildingLabel} ${info.stageName}`}</span>
-      </div>
-      <div className="p3d-tt-row">
-        <span>상태</span>
-        <strong>{info.poured ? (info.simulated ? '완공 시뮬레이션' : '타설 완료') : '미타설'}</strong>
-      </div>
-      <div className="p3d-tt-row">
-        <span>타설일</span>
-        <strong>{info.poured ? shortDate(info.date, '.') : '-'}</strong>
-      </div>
-      {info.plannedDate && (
-        <div className="p3d-tt-row">
-          <span>예정일</span>
-          <strong>{shortDate(info.plannedDate, '.')}</strong>
-        </div>
-      )}
-      {diffText && (
-        <div className="p3d-tt-row">
-          <span>예정 대비</span>
-          <strong className={info.diffDays! <= 0 ? 'is-fast' : 'is-late'}>{diffText}</strong>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface ViewControlsProps {
   mode: Progress3DMode;
@@ -98,7 +65,7 @@ interface ViewControlsProps {
   onToggleLabels: () => void;
 }
 
-function Progress3DViewControls(props: ViewControlsProps): React.ReactElement {
+const Progress3DViewControls = React.memo(function Progress3DViewControls(props: ViewControlsProps): React.ReactElement {
   return (
     <div className="p3d-controls-grid">
       <div className="p3d-seg" role="group" aria-label="공정 모드">
@@ -130,11 +97,12 @@ function Progress3DViewControls(props: ViewControlsProps): React.ReactElement {
       </div>
     </div>
   );
-}
+});
 
 export function Progress3DModal({ site, buildings, initialBasis, onClose }: Progress3DModalProps): React.ReactElement {
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
 
   const cachedInitial = getCachedSite3DLayout(site.id);
@@ -153,8 +121,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
-  const [dateIdx, setDateIdx] = useState(0);
-  const [hoverInfo, setHoverInfo] = useState<Progress3DHoverInfo | null>(null);
   const [usedMonths, setUsedMonths] = useState<[string, string][]>([]);
 
   // 현장 실측 3D JSON을 메모리 캐시 우선으로 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
@@ -207,7 +173,12 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     [sceneData.buildings, mode, initialBasis],
   );
 
+  const [dateIdx, setDateIdx] = useState<number>(() => Math.max(0, timeline.length - 1));
+  const prevTimelineRef = useRef<string[]>(timeline);
+
   useEffect(() => {
+    if (prevTimelineRef.current === timeline) return;
+    prevTimelineRef.current = timeline;
     setPlaying(false);
     setDateIdx(Math.max(0, timeline.length - 1));
   }, [timeline]);
@@ -215,48 +186,93 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const activeBasis = timeline[Math.min(dateIdx, Math.max(0, timeline.length - 1))] ?? initialBasis;
   const kpi = useMemo(() => compute3DKpi(sceneData.buildings, activeBasis, mode), [sceneData.buildings, activeBasis, mode]);
 
-  // Three.js WebGL 씬 마운트 및 언마운트 시 GPU 리소스 완전 해제
+  const latestViewRef = useRef<Progress3DViewState>({
+    basis: activeBasis,
+    mode,
+    theme,
+    sun,
+    xray,
+    showContext,
+    showWire,
+    showLabels,
+    playing,
+  });
+  latestViewRef.current = { basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing };
+
+  // 모달 오버레이·HUD를 1프레임 먼저 페인트한 뒤 Three.js WebGL 씬을 마운트해 클릭 즉각 반응성을 확보한다.
   useEffect(() => {
     if (!layoutLoaded || !viewportRef.current) return;
     setWebglError('');
-    try {
-      const ctrl = mountProgress3DScene(viewportRef.current, sceneData, {
-        onHover: setHoverInfo,
-        labelsContainer: labelsRef.current,
-      });
-      controllerRef.current = ctrl;
-      return () => {
+    let cancelled = false;
+    let ctrl: Progress3DController | null = null;
+    const mountRaf = requestAnimationFrame(() => {
+      if (cancelled || !viewportRef.current) return;
+      try {
+        ctrl = mountProgress3DScene(viewportRef.current, sceneData, {
+          tooltipElement: tooltipRef.current,
+          labelsContainer: labelsRef.current,
+        });
+        controllerRef.current = ctrl;
+        const res = ctrl.update(latestViewRef.current);
+        setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
+      } catch {
+        setWebglError('이 기기에서 WebGL 3D 화면을 표시할 수 없습니다.');
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(mountRaf);
+      if (ctrl) {
         ctrl.dispose();
         controllerRef.current = null;
-      };
-    } catch {
-      setWebglError('이 기기에서 WebGL 3D 화면을 표시할 수 없습니다.');
-      return undefined;
-    }
+      }
+    };
   }, [layoutLoaded, sceneData]);
 
   // 상태 변경 시 씬 머티리얼·조명·층 표시 갱신
   useEffect(() => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
-    const res = ctrl.update({ basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels });
-    setUsedMonths(res.usedMonths);
-  }, [layoutLoaded, sceneData, activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels]);
+    const res = ctrl.update({ basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing });
+    setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
+  }, [layoutLoaded, sceneData, activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing]);
 
-  // 타임라인 자동 재생
+  // 타임라인 자동 재생을 requestAnimationFrame에 맞춰 프레임 지터 없이 진행한다.
   useEffect(() => {
     if (!playing) return;
-    const timer = setInterval(() => {
-      setDateIdx(prev => {
-        if (prev >= timeline.length - 1) {
-          setPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, Math.round(135 / speed));
-    return () => clearInterval(timer);
+    const stepMs = 135 / speed;
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const tick = (now: number): void => {
+      acc += Math.min(120, Math.max(0, now - last));
+      last = now;
+      if (acc >= stepMs) {
+        const steps = Math.floor(acc / stepMs);
+        acc -= steps * stepMs;
+        setDateIdx(prev => {
+          const next = Math.min(timeline.length - 1, prev + steps);
+          if (next >= timeline.length - 1) setPlaying(false);
+          return next;
+        });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [playing, speed, timeline.length]);
+
+  const handleCamera = useCallback((preset: CameraPreset): void => {
+    controllerRef.current?.setCameraPreset(preset);
+  }, []);
+  const handleMobileCamera = useCallback((preset: CameraPreset): void => {
+    controllerRef.current?.setCameraPreset(preset);
+    setDrawerOpen(false);
+  }, []);
+  const toggleXray = useCallback((): void => setXray(v => !v), []);
+  const toggleContext = useCallback((): void => setShowContext(v => !v), []);
+  const toggleWire = useCallback((): void => setShowWire(v => !v), []);
+  const toggleLabels = useCallback((): void => setShowLabels(v => !v), []);
 
   const togglePlay = (): void => {
     if (!playing && dateIdx >= timeline.length - 1) setDateIdx(0);
@@ -279,7 +295,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   const isDark = theme === 'dark';
 
-  return (
+  const content = (
     <div className={`p3d-overlay${isDark ? ' is-dark' : ''}`} role="dialog" aria-modal="true" aria-label={`${site.name} 3D 타설현황`}>
       <div ref={viewportRef} className="p3d-viewport" />
 
@@ -292,7 +308,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
       <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || !!webglError} aria-hidden="true" />
 
-      {hoverInfo && <Progress3DTooltip info={hoverInfo} />}
+      <div ref={tooltipRef} className="p3d-tooltip" role="status" hidden />
 
       <div className="p3d-top-stack">
         <header className="p3d-top-hud">
@@ -312,11 +328,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
-              onCamera={preset => controllerRef.current?.setCameraPreset(preset)}
-              onToggleXray={() => setXray(v => !v)}
-              onToggleContext={() => setShowContext(v => !v)}
-              onToggleWire={() => setShowWire(v => !v)}
-              onToggleLabels={() => setShowLabels(v => !v)}
+              onCamera={handleCamera}
+              onToggleXray={toggleXray}
+              onToggleContext={toggleContext}
+              onToggleWire={toggleWire}
+              onToggleLabels={toggleLabels}
             />
             <button type="button" className="p3d-btn is-accent" onClick={handleExportPng} disabled={!!webglError}>
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -350,11 +366,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
-              onCamera={preset => { controllerRef.current?.setCameraPreset(preset); setDrawerOpen(false); }}
-              onToggleXray={() => setXray(v => !v)}
-              onToggleContext={() => setShowContext(v => !v)}
-              onToggleWire={() => setShowWire(v => !v)}
-              onToggleLabels={() => setShowLabels(v => !v)}
+              onCamera={handleMobileCamera}
+              onToggleXray={toggleXray}
+              onToggleContext={toggleContext}
+              onToggleWire={toggleWire}
+              onToggleLabels={toggleLabels}
             />
           </div>
         )}
@@ -416,4 +432,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       </footer>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

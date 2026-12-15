@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { shortDate } from './date-only';
 import type { ProgressStage } from './pouring-progress';
 import {
   diffPourDays,
@@ -30,6 +31,7 @@ export interface Progress3DViewState {
   showContext: boolean;
   showWire: boolean;
   showLabels: boolean;
+  playing?: boolean;
 }
 
 export interface Progress3DHoverInfo {
@@ -72,6 +74,7 @@ interface FloorBatch {
   wirePosAttr: THREE.BufferAttribute;
   wireTemplate: Float32Array;
   entries: FloorMeshEntry[];
+  boundsDirty: boolean;
 }
 
 interface FloorMeshEntry {
@@ -88,6 +91,11 @@ interface FloorMeshEntry {
   isTopPoured: boolean;
   showGlass: boolean;
   showEdge: boolean;
+  initialized: boolean;
+  actualRec: SimFloorRecord;
+  actualDays: number | null;
+  simRec: SimFloorRecord;
+  simDays: number | null;
   rec: SimFloorRecord | null;
 }
 
@@ -105,6 +113,11 @@ interface DomPinEntry {
   lastDone: boolean;
   lastVisible: boolean;
   lastTransform: string;
+}
+
+interface DomTooltipController {
+  show: (entry: FloorMeshEntry, x: number, y: number, viewW: number, viewH: number) => void;
+  hide: () => void;
 }
 
 interface BuildingAnchor {
@@ -185,7 +198,7 @@ function createFloorBatch(
   disposables: SceneDisposables,
 ): FloorBatch {
   const cap = Math.max(1, floorCapacity);
-  const unitGeo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+  const unitGeo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 1 });
   unitGeo.rotateX(-Math.PI / 2);
   disposables.geometries.push(unitGeo);
 
@@ -227,8 +240,21 @@ function createFloorBatch(
   wireLines.frustumCulled = false;
   wireLines.visible = false;
 
+  const batch: FloorBatch = {
+    pouredInst,
+    glassInst,
+    pouredSlots,
+    glassSlots,
+    wireLines,
+    wirePosAttr,
+    wireTemplate,
+    entries: [],
+    boundsDirty: true,
+  };
+  pouredInst.userData = { slotEntries: pouredSlots, batch };
+  glassInst.userData = { slotEntries: glassSlots, batch };
   parent.add(pouredInst, glassInst, wireLines);
-  return { pouredInst, glassInst, pouredSlots, glassSlots, wireLines, wirePosAttr, wireTemplate, entries: [] };
+  return batch;
 }
 
 /** 배치 내 모든 층의 표시 상태·색상·슬래브·와이어프레임을 GPU 인스턴스 버퍼에 일괄 패킹한다. */
@@ -291,12 +317,11 @@ function syncFloorBatch(
   batch.pouredInst.visible = pouredCount > 0;
   batch.pouredInst.instanceMatrix.needsUpdate = true;
   if (batch.pouredInst.instanceColor) batch.pouredInst.instanceColor.needsUpdate = true;
-  if (pouredCount > 0) batch.pouredInst.computeBoundingSphere();
 
   batch.glassInst.count = glassCount;
   batch.glassInst.visible = glassCount > 0;
   batch.glassInst.instanceMatrix.needsUpdate = true;
-  if (glassCount > 0) batch.glassInst.computeBoundingSphere();
+  batch.boundsDirty = true;
 
   batch.wireLines.geometry.setDrawRange(0, wireOffset / 3);
   batch.wirePosAttr.needsUpdate = true;
@@ -336,6 +361,70 @@ function createDomPins(container: HTMLElement, anchors: readonly BuildingAnchor[
   }
   container.appendChild(frag);
   return pins;
+}
+
+/** 3D 호버 툴팁 DOM을 한 번만 구성해 마우스 이동 시 React 리렌더 없이 내용과 transform만 갱신한다. */
+function createDomTooltip(el: HTMLElement): DomTooltipController {
+  const makeRow = (label: string): { row: HTMLDivElement; val: HTMLElement } => {
+    const row = document.createElement('div');
+    row.className = 'p3d-tt-row';
+    const key = document.createElement('span');
+    key.textContent = label;
+    const val = document.createElement('strong');
+    row.append(key, val);
+    return { row, val };
+  };
+  const head = document.createElement('div');
+  head.className = 'p3d-tt-head';
+  const dot = document.createElement('i');
+  dot.className = 'p3d-tt-dot';
+  const title = document.createElement('span');
+  head.append(dot, title);
+  const status = makeRow('상태');
+  const dateRow = makeRow('타설일');
+  const planned = makeRow('예정일');
+  const diff = makeRow('예정 대비');
+  el.replaceChildren(head, status.row, dateRow.row, planned.row, diff.row);
+  el.hidden = true;
+
+  let lastKey = '';
+  let lastTransform = '';
+  return {
+    show(entry, x, y, viewW, viewH) {
+      const rec = entry.rec;
+      const dateStr = rec?.date || '';
+      const plannedStr = rec?.plannedDate || '';
+      const color = rec?.color || '#EA580C';
+      const simulated = Boolean(rec?.simulated);
+      const key = `${entry.item.building.id}:${entry.stage.id}:${entry.poured ? 1 : 0}:${dateStr}:${plannedStr}:${color}:${simulated ? 1 : 0}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        dot.style.background = entry.poured ? color : 'transparent';
+        title.textContent = `${entry.item.label} ${entry.stage.name}`;
+        status.val.textContent = entry.poured ? (simulated ? '완공 시뮬레이션' : '타설 완료') : '미타설';
+        dateRow.val.textContent = entry.poured ? shortDate(dateStr, '.') : '-';
+        planned.row.hidden = !plannedStr;
+        if (plannedStr) planned.val.textContent = shortDate(plannedStr, '.');
+        const diffDays = entry.poured && plannedStr ? diffPourDays(dateStr, plannedStr) : null;
+        diff.row.hidden = diffDays === null;
+        if (diffDays !== null) {
+          diff.val.textContent = diffDays === 0 ? '일치' : diffDays < 0 ? `${Math.abs(diffDays)}일 빠름` : `${diffDays}일 늦음`;
+          diff.val.className = diffDays <= 0 ? 'is-fast' : 'is-late';
+        }
+      }
+      const left = Math.round(Math.min(viewW - 205, Math.max(12, x + 14)));
+      const top = Math.round(Math.min(viewH - 135, Math.max(12, y - 12)));
+      const tf = `translate3d(${left}px,${top}px,0)`;
+      if (tf !== lastTransform) {
+        el.style.transform = tf;
+        lastTransform = tf;
+      }
+      if (el.hidden) el.hidden = false;
+    },
+    hide() {
+      if (!el.hidden) el.hidden = true;
+    },
+  };
 }
 
 function createEnvironment(
@@ -453,6 +542,57 @@ function createEnvironment(
   return { board, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
 }
 
+/** 마운트 시 층별 실제·시뮬레이션 타설 기록과 날짜 일수를 1회 사전 정규화해 타임라인 갱신 중 Date.parse 반복을 막는다. */
+function buildFloorEntry(
+  item: Resolved3DBuilding,
+  stage: ProgressStage,
+  batch: FloorBatch,
+  y: number,
+  bodyH: number,
+  slabY: number | null,
+  isBasement: boolean,
+): FloorMeshEntry {
+  const rawActual = item.building.records[stage.id];
+  const actualRec: SimFloorRecord = rawActual
+    ? {
+      date: rawActual.date || '',
+      plannedDate: rawActual.plannedDate || '',
+      color: rawActual.colorCleared ? '' : (rawActual.color || ''),
+      simulated: false,
+    }
+    : { date: '', plannedDate: '', color: '', simulated: false };
+  const rawSim = item.simRecords[stage.id];
+  const simRec: SimFloorRecord = rawSim
+    ? {
+      date: rawSim.date || '',
+      plannedDate: rawSim.plannedDate || '',
+      color: rawSim.color || '',
+      simulated: Boolean(rawSim.simulated),
+    }
+    : { date: '', plannedDate: '', color: '', simulated: false };
+  return {
+    item,
+    stage,
+    batch,
+    y,
+    bodyH,
+    slabY,
+    pouredSlot: -1,
+    baseColor: (isBasement ? COLOR_BASEMENT_DARK : COLOR_POURED_DARK).clone(),
+    isBasement,
+    poured: false,
+    isTopPoured: false,
+    showGlass: false,
+    showEdge: false,
+    initialized: false,
+    actualRec,
+    actualDays: actualRec.date ? parseYmdDays(actualRec.date) : null,
+    simRec,
+    simDays: simRec.date ? parseYmdDays(simRec.date) : null,
+    rec: null,
+  };
+}
+
 function createBuildingMeshes(
   scene: THREE.Scene,
   data: Resolved3DScene,
@@ -524,22 +664,7 @@ function createBuildingMeshes(
     for (let i = below.length - 1; i >= 0; i--) {
       const stage = below[i];
       yBelow -= BASEMENT_H;
-      const entry: FloorMeshEntry = {
-        item,
-        stage,
-        batch: mainBatch,
-        y: yBelow,
-        bodyH: BASEMENT_H - 0.16,
-        slabY: null,
-        pouredSlot: -1,
-        baseColor: COLOR_BASEMENT_DARK.clone(),
-        isBasement: true,
-        poured: false,
-        isTopPoured: false,
-        showGlass: false,
-        showEdge: false,
-        rec: null,
-      };
+      const entry = buildFloorEntry(item, stage, mainBatch, yBelow, BASEMENT_H - 0.16, null, true);
       mainBatch.entries.push(entry);
       bFloors.push(entry);
     }
@@ -551,22 +676,7 @@ function createBuildingMeshes(
       const isFirst = i === 0 && !isPh;
       const h = isFirst ? firstH : floorH;
       const batch = isPh && phBatch ? phBatch : mainBatch;
-      const entry: FloorMeshEntry = {
-        item,
-        stage,
-        batch,
-        y: yCur,
-        bodyH: h - SLAB_BAND_H,
-        slabY: yCur + h - SLAB_BAND_H,
-        pouredSlot: -1,
-        baseColor: COLOR_POURED_DARK.clone(),
-        isBasement: false,
-        poured: false,
-        isTopPoured: false,
-        showGlass: false,
-        showEdge: false,
-        rec: null,
-      };
+      const entry = buildFloorEntry(item, stage, batch, yCur, h - SLAB_BAND_H, yCur + h - SLAB_BAND_H, false);
       batch.entries.push(entry);
       bFloors.push(entry);
       yCur += h;
@@ -595,9 +705,10 @@ export function mountProgress3DScene(
   container: HTMLElement,
   data: Resolved3DScene,
   callbacks: {
-    onHover: (info: Progress3DHoverInfo | null) => void;
+    onHover?: (info: Progress3DHoverInfo | null) => void;
     onLabels?: (labels: Progress3DLabelItem[]) => void;
     labelsContainer?: HTMLElement | null;
+    tooltipElement?: HTMLElement | null;
   },
 ): Progress3DController {
   const isCompact = container.clientWidth <= 760;
@@ -663,6 +774,24 @@ export function mountProgress3DScene(
   const env = createEnvironment(scene, data, maxBasementDepth, disposables);
   const built = createBuildingMeshes(scene, data, { pouredMat, glassMat, wireEdgeMat, contextMat, contextEdgeMat }, disposables);
   const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
+  const domTooltip = callbacks.tooltipElement ? createDomTooltip(callbacks.tooltipElement) : null;
+
+  let viewW = Math.max(1, container.clientWidth);
+  let viewH = Math.max(1, container.clientHeight);
+  let rectLeft = 0;
+  let rectTop = 0;
+  let rectW = viewW;
+  let rectH = viewH;
+  const syncViewportMetrics = (): void => {
+    viewW = Math.max(1, container.clientWidth);
+    viewH = Math.max(1, container.clientHeight);
+    const rect = renderer.domElement.getBoundingClientRect();
+    rectLeft = rect.left;
+    rectTop = rect.top;
+    rectW = rect.width || viewW;
+    rectH = rect.height || viewH;
+  };
+  syncViewportMetrics();
 
   // 45층급 초고층·좁은 대지·세로(모바일 390px) 뷰포트에서도 상단 2줄 툴바와 핀이 겹치지 않도록 거리·타깃 높이를 산출한다.
   const sBoundsFinal = Math.max(160, data.span * 0.85, built.maxHeight * 1.35);
@@ -711,6 +840,7 @@ export function mountProgress3DScene(
   let camAnim: { t0: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0v: THREE.Vector3; t1v: THREE.Vector3 } | null = null;
   let pointerDown = false;
   let rafId = 0;
+  let rendering = false;
   let needsRender = false;
   let disposed = false;
 
@@ -719,8 +849,8 @@ export function mountProgress3DScene(
   const prevTarget = new THREE.Vector3();
 
   const syncLabels = (): void => {
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const w = viewW;
+    const h = viewH;
     if (domPins) {
       for (const pin of domPins) {
         const a = pin.anchor;
@@ -786,22 +916,29 @@ export function mountProgress3DScene(
   const renderFrame = (now: number): void => {
     rafId = 0;
     if (disposed) return;
+    // 프레임 실행 중 controls.update()의 change 이벤트가 rAF를 중복 예약하지 않도록 차단한다.
+    rendering = true;
     needsRender = false;
-    prevCamPos.copy(camera.position);
-    prevTarget.copy(controls.target);
-    if (camAnim) {
-      const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
-      const ease = 1 - Math.pow(1 - t, 3);
-      camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
-      controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
-      if (t >= 1) camAnim = null;
+    let moved = false;
+    try {
+      prevCamPos.copy(camera.position);
+      prevTarget.copy(controls.target);
+      if (camAnim) {
+        const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
+        controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
+        if (t >= 1) camAnim = null;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+      syncLabels();
+      moved = camera.position.distanceToSquared(prevCamPos) > 1e-6
+        || controls.target.distanceToSquared(prevTarget) > 1e-6;
+    } finally {
+      rendering = false;
     }
-    controls.update();
-    renderer.render(scene, camera);
-    syncLabels();
-    const moved = camera.position.distanceToSquared(prevCamPos) > 1e-6
-      || controls.target.distanceToSquared(prevTarget) > 1e-6;
-    if (camAnim !== null || moved || pointerDown || needsRender) {
+    if (!disposed && rafId === 0 && (camAnim !== null || moved || pointerDown || needsRender)) {
       rafId = requestAnimationFrame(renderFrame);
     }
   };
@@ -809,7 +946,7 @@ export function mountProgress3DScene(
   const scheduleRender = (): void => {
     if (disposed) return;
     needsRender = true;
-    if (rafId === 0) {
+    if (!rendering && rafId === 0) {
       rafId = requestAnimationFrame(renderFrame);
     }
   };
@@ -870,79 +1007,124 @@ export function mountProgress3DScene(
     built.contextGroup.visible = view.showContext;
   };
 
+  let prevView: Progress3DViewState | null = null;
+  let lastShadowUpdateAt = 0;
+  let pendingShadowUpdate = false;
+
   const update = (next: Progress3DViewState): { usedMonths: [string, string][] } => {
+    const prev = prevView;
     currentView = next;
-    applyThemeAndSun(next);
-    const basisDays = parseYmdDays(next.basis) ?? 0;
     const dark = next.theme === 'dark';
+    const envChanged = !prev
+      || prev.theme !== next.theme
+      || prev.sun !== next.sun
+      || prev.xray !== next.xray
+      || prev.showContext !== next.showContext;
+    const darkChanged = !prev || (prev.theme === 'dark') !== dark;
+    if (envChanged) applyThemeAndSun(next);
+
+    const basisDays = parseYmdDays(next.basis) ?? 0;
     const usedMonths = new Map<string, string>();
+    const dirtyBatches = new Set<FloorBatch>();
+    let shadowGeometryChanged = false;
+    let labelChanged = !prev || prev.showLabels !== next.showLabels;
 
     for (const anchor of built.anchors) {
       if (anchor.context) continue;
       let bDone = 0;
       let bTop: ProgressStage | null = null;
       for (const entry of anchor.floors) {
-        const map = next.mode === 'sim' ? entry.item.simRecords : entry.item.building.records;
-        const raw = map[entry.stage.id];
-        const poured = Boolean(raw?.date && raw.date <= next.basis);
-        if (poured) {
+        const recDays = next.mode === 'sim' ? entry.simDays : entry.actualDays;
+        if (recDays !== null && recDays <= basisDays) {
           bDone++;
           if (!bTop || entry.stage.order > bTop.order) bTop = entry.stage;
         }
       }
+      if (darkChanged) {
+        for (const batch of anchor.batches) dirtyBatches.add(batch);
+      }
       for (const entry of anchor.floors) {
-        const map = next.mode === 'sim' ? entry.item.simRecords : entry.item.building.records;
-        const raw = map[entry.stage.id];
-        const rec: SimFloorRecord = raw
-          ? {
-            date: raw.date || '',
-            plannedDate: raw.plannedDate || '',
-            color: 'colorCleared' in raw && raw.colorCleared ? '' : (raw.color || ''),
-            simulated: 'simulated' in raw ? Boolean(raw.simulated) : false,
-          }
-          : { date: '', plannedDate: '', color: '', simulated: false };
-        const poured = Boolean(rec.date && rec.date <= next.basis);
-        const isTopPoured = poured && Boolean(bTop && entry.stage.id === bTop.id);
-        const pouredDays = poured ? parseYmdDays(rec.date) : null;
-        const isRecent = poured && pouredDays !== null && basisDays - pouredDays >= 0 && basisDays - pouredDays <= 21;
+        const rec = next.mode === 'sim' ? entry.simRec : entry.actualRec;
+        const recDays = next.mode === 'sim' ? entry.simDays : entry.actualDays;
+        const poured = recDays !== null && recDays <= basisDays;
         const showBasement = entry.isBasement ? next.xray : true;
-        entry.poured = poured && showBasement;
-        entry.isTopPoured = isTopPoured && showBasement;
-        entry.rec = rec;
+        const nextPoured = poured && showBasement;
+        const nextTopPoured = nextPoured && Boolean(bTop && entry.stage.id === bTop.id);
+        const isRecent = poured && recDays !== null && basisDays - recDays >= 0 && basisDays - recDays <= 21;
 
-        if (entry.poured) {
+        let nextColor = entry.baseColor;
+        let nextShowGlass = false;
+        let nextShowEdge = false;
+        if (nextPoured) {
           if (next.theme === 'month') {
             const hex = rec.color || '#B6E6FF';
-            entry.baseColor.copy(getMonthColor(hex, dark));
+            nextColor = getMonthColor(hex, dark);
             const ym = rec.date.slice(0, 7);
             if (!usedMonths.has(ym)) usedMonths.set(ym, hex);
           } else if (isRecent) {
-            entry.baseColor.copy(COLOR_RECENT);
+            nextColor = COLOR_RECENT;
           } else if (dark) {
-            entry.baseColor.copy(entry.isBasement ? COLOR_BASEMENT_DARK : COLOR_POURED_DARK);
+            nextColor = entry.isBasement ? COLOR_BASEMENT_DARK : COLOR_POURED_DARK;
           } else {
-            entry.baseColor.copy(entry.isBasement ? COLOR_BASEMENT_LIGHT : COLOR_POURED_LIGHT);
+            nextColor = entry.isBasement ? COLOR_BASEMENT_LIGHT : COLOR_POURED_LIGHT;
           }
-          entry.showGlass = false;
-          entry.showEdge = entry.isBasement && next.xray;
+          nextShowEdge = entry.isBasement && next.xray;
         } else if (!poured && showBasement && next.showWire) {
-          entry.showGlass = true;
-          entry.showEdge = true;
-        } else {
-          entry.showGlass = false;
-          entry.showEdge = false;
+          nextShowGlass = true;
+          nextShowEdge = true;
         }
+
+        const colorChanged = !entry.initialized || !entry.baseColor.equals(nextColor);
+        const stateChanged = !entry.initialized
+          || entry.poured !== nextPoured
+          || entry.isTopPoured !== nextTopPoured
+          || entry.showGlass !== nextShowGlass
+          || entry.showEdge !== nextShowEdge
+          || colorChanged;
+
+        if (entry.poured !== nextPoured) shadowGeometryChanged = true;
+        entry.poured = nextPoured;
+        entry.isTopPoured = nextTopPoured;
+        entry.showGlass = nextShowGlass;
+        entry.showEdge = nextShowEdge;
+        entry.rec = rec;
+        entry.initialized = true;
+        if (colorChanged) entry.baseColor.copy(nextColor);
+        if (stateChanged) dirtyBatches.add(entry.batch);
       }
-      for (const batch of anchor.batches) {
-        syncFloorBatch(batch, dark, hoveredEntry);
-      }
+
       const pct = anchor.floors.length ? Math.round((bDone / anchor.floors.length) * 100) : 0;
-      anchor.done = pct >= 100;
-      anchor.sub = bTop ? `${bTop.name} · ${pct}%` : '미착수';
+      const nextDone = pct >= 100;
+      const nextSub = bTop ? `${bTop.name} · ${pct}%` : '미착수';
+      if (anchor.done !== nextDone || anchor.sub !== nextSub) {
+        anchor.done = nextDone;
+        anchor.sub = nextSub;
+        labelChanged = true;
+      }
     }
 
-    renderer.shadowMap.needsUpdate = true;
-    scheduleRender();
+    dirtyBatches.forEach(batch => {
+      syncFloorBatch(batch, dark, hoveredEntry);
+    });
+
+    const envShadowChanged = !prev
+      || prev.sun !== next.sun
+      || prev.xray !== next.xray
+      || prev.showContext !== next.showContext;
+    const stoppedPlaying = Boolean(prev?.playing) && !next.playing;
+    if (envShadowChanged || shadowGeometryChanged) pendingShadowUpdate = true;
+
+    const now = performance.now();
+    if (pendingShadowUpdate && (!next.playing || envShadowChanged || stoppedPlaying || now - lastShadowUpdateAt >= 140)) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowUpdateAt = now;
+      pendingShadowUpdate = false;
+    }
+    prevView = next;
+
+    if (!prev || envChanged || dirtyBatches.size > 0 || labelChanged || stoppedPlaying) {
+      scheduleRender();
+    }
     return { usedMonths: Array.from(usedMonths.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-6) };
   };
 
@@ -961,18 +1143,46 @@ export function mountProgress3DScene(
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2(-9, -9);
+  let hoverRafId = 0;
+  let hasPendingHover = false;
+  let pendingClientX = 0;
+  let pendingClientY = 0;
 
-  const onPointerDown = (): void => { pointerDown = true; callbacks.onHover(null); scheduleRender(); };
-  const onPointerUp = (): void => { pointerDown = false; scheduleRender(); };
-  const onPointerMove = (e: PointerEvent): void => {
-    if (pointerDown || e.pointerType === 'touch') return;
-    const rect = renderer.domElement.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  const clearHoverUi = (): void => {
+    hasPendingHover = false;
+    if (hoverRafId !== 0) {
+      cancelAnimationFrame(hoverRafId);
+      hoverRafId = 0;
+    }
+    domTooltip?.hide();
+    callbacks.onHover?.(null);
+  };
+
+  const flushHover = (): void => {
+    hoverRafId = 0;
+    if (disposed || pointerDown || !hasPendingHover) return;
+    hasPendingHover = false;
+    if (!rectW || !rectH) return;
+    pointer.x = ((pendingClientX - rectLeft) / rectW) * 2 - 1;
+    pointer.y = -((pendingClientY - rectTop) / rectH) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const activeTargets = built.interactMeshes.filter(m => m.visible && m.count > 0);
-    const hits = raycaster.intersectObjects(activeTargets, false);
+    const activeTargets = built.interactMeshes.filter(m => {
+      if (!m.visible || m.count <= 0) return false;
+      const batch = (m.userData as { batch?: FloorBatch }).batch;
+      if (batch?.boundsDirty) {
+        if (batch.pouredInst.count > 0) {
+          batch.pouredInst.computeBoundingSphere();
+          batch.pouredInst.computeBoundingBox();
+        }
+        if (batch.glassInst.count > 0) {
+          batch.glassInst.computeBoundingSphere();
+          batch.glassInst.computeBoundingBox();
+        }
+        batch.boundsDirty = false;
+      }
+      return !m.boundingBox || raycaster.ray.intersectsBox(m.boundingBox);
+    });
+    const hits = activeTargets.length ? raycaster.intersectObjects(activeTargets, false) : [];
     const hit = hits[0];
     const slotEntries = hit ? (hit.object.userData as { slotEntries?: (FloorMeshEntry | null)[] }).slotEntries : undefined;
     const nextEntry = hit && hit.instanceId !== undefined && slotEntries ? (slotEntries[hit.instanceId] ?? null) : null;
@@ -984,23 +1194,48 @@ export function mountProgress3DScene(
       scheduleRender();
     }
     if (nextEntry) {
-      const rec = nextEntry.rec;
       renderer.domElement.style.cursor = 'pointer';
-      callbacks.onHover({
-        x: e.clientX,
-        y: e.clientY,
-        buildingLabel: nextEntry.item.label,
-        stageName: nextEntry.stage.name,
-        poured: nextEntry.poured,
-        date: rec?.date || '',
-        plannedDate: rec?.plannedDate || '',
-        diffDays: nextEntry.poured && rec?.plannedDate ? diffPourDays(rec.date, rec.plannedDate) : null,
-        simulated: Boolean(rec?.simulated),
-        color: rec?.color || '#EA580C',
-      });
+      if (domTooltip) {
+        domTooltip.show(nextEntry, pendingClientX, pendingClientY, viewW, viewH);
+      } else if (callbacks.onHover) {
+        const rec = nextEntry.rec;
+        callbacks.onHover({
+          x: pendingClientX,
+          y: pendingClientY,
+          buildingLabel: nextEntry.item.label,
+          stageName: nextEntry.stage.name,
+          poured: nextEntry.poured,
+          date: rec?.date || '',
+          plannedDate: rec?.plannedDate || '',
+          diffDays: nextEntry.poured && rec?.plannedDate ? diffPourDays(rec.date, rec.plannedDate) : null,
+          simulated: Boolean(rec?.simulated),
+          color: rec?.color || '#EA580C',
+        });
+      }
     } else {
       renderer.domElement.style.cursor = 'grab';
-      callbacks.onHover(null);
+      domTooltip?.hide();
+      callbacks.onHover?.(null);
+    }
+  };
+
+  const onPointerDown = (): void => {
+    pointerDown = true;
+    clearHoverUi();
+    scheduleRender();
+  };
+  const onPointerUp = (): void => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    scheduleRender();
+  };
+  const onPointerMove = (e: PointerEvent): void => {
+    if (pointerDown || e.pointerType === 'touch') return;
+    pendingClientX = e.clientX;
+    pendingClientY = e.clientY;
+    hasPendingHover = true;
+    if (hoverRafId === 0) {
+      hoverRafId = requestAnimationFrame(flushHover);
     }
   };
   const onPointerLeave = (): void => {
@@ -1009,13 +1244,15 @@ export function mountProgress3DScene(
       scheduleRender();
     }
     hoveredEntry = null;
-    callbacks.onHover(null);
+    clearHoverUi();
   };
 
   controls.addEventListener('change', scheduleRender);
   controls.addEventListener('start', scheduleRender);
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
-  renderer.domElement.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('blur', onPointerUp);
   renderer.domElement.addEventListener('pointermove', onPointerMove);
   renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
@@ -1026,6 +1263,7 @@ export function mountProgress3DScene(
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      syncViewportMetrics();
       scheduleRender();
     })
     : null;
@@ -1064,11 +1302,19 @@ export function mountProgress3DScene(
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    if (hoverRafId !== 0) {
+      cancelAnimationFrame(hoverRafId);
+      hoverRafId = 0;
+    }
+    domTooltip?.hide();
+    callbacks.tooltipElement?.replaceChildren();
     resizeObserver?.disconnect();
     controls.removeEventListener('change', scheduleRender);
     controls.removeEventListener('start', scheduleRender);
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-    renderer.domElement.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('blur', onPointerUp);
     renderer.domElement.removeEventListener('pointermove', onPointerMove);
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
     controls.dispose();
