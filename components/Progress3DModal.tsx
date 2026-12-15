@@ -9,6 +9,7 @@ import {
   build3DTimeline,
   compute3DKpi,
   getCachedSite3DLayout,
+  hasOnlyBasementPours,
   loadSite3DLayout,
   Progress3DMode,
   Progress3DSun,
@@ -144,7 +145,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   // 사용자 요청에 따라 다크 스튜디오를 기본 테마로 시작한다.
   const [theme, setTheme] = useState<Progress3DTheme>('dark');
   const [sun, setSun] = useState<Progress3DSun>('noon');
-  const [xray, setXray] = useState(false);
+  // 지상 타설 없이 지하(버림·기초·B1F~)만 완료된 초기 현장은 열자마자 타설 상태가 보이도록 지하 투시를 기본 활성화한다.
+  const [xray, setXray] = useState<boolean>(() => hasOnlyBasementPours(buildings, initialBasis));
   const [showContext, setShowContext] = useState(true);
   const [showWire, setShowWire] = useState(true);
   const [showLabels, setShowLabels] = useState(true);

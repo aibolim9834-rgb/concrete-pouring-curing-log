@@ -341,6 +341,7 @@ function createDomPins(container: HTMLElement, anchors: readonly BuildingAnchor[
 function createEnvironment(
   scene: THREE.Scene,
   data: Resolved3DScene,
+  maxBasementDepth: number,
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
 ): {
   board: THREE.Mesh;
@@ -408,15 +409,16 @@ function createEnvironment(
   let basementEdgeMat: THREE.LineBasicMaterial | null = null;
   if (data.basementBoundary.length >= 3) {
     basementGroup = new THREE.Group();
-    const bGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.basementBoundary), { depth: 6.4, bevelEnabled: false }));
+    const bDepth = Math.max(6.4, maxBasementDepth);
+    const bGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.basementBoundary), { depth: bDepth, bevelEnabled: false }));
     basementMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x38BDF8, roughness: 0.65, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide }));
     const basementSlab = new THREE.Mesh(bGeo, basementMat);
     basementSlab.rotation.x = -Math.PI / 2;
-    basementSlab.position.y = -6.8;
+    basementSlab.position.y = -(bDepth + 0.2);
     basementEdgeMat = trackMat(new THREE.LineBasicMaterial({ color: 0x7DD3FC, transparent: true, opacity: 0.72 }));
     const basementEdges = new THREE.LineSegments(trackGeo(new THREE.EdgesGeometry(bGeo, 25)), basementEdgeMat);
     basementEdges.rotation.x = -Math.PI / 2;
-    basementEdges.position.y = -6.8;
+    basementEdges.position.y = -(bDepth + 0.2);
     basementGroup.add(basementSlab, basementEdges);
     basementGroup.visible = false;
     group.add(basementGroup);
@@ -653,18 +655,24 @@ export function mountProgress3DScene(
   const contextEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 });
   disposables.materials.push(pouredMat, glassMat, wireEdgeMat, contextMat, contextEdgeMat);
 
-  const env = createEnvironment(scene, data, disposables);
+  const maxBelowCount = data.buildings.reduce(
+    (max, item) => Math.max(max, item.building.stages.filter(s => s.order < 0).length),
+    0,
+  );
+  const maxBasementDepth = Math.max(6.4, maxBelowCount * BASEMENT_H + 0.6);
+  const env = createEnvironment(scene, data, maxBasementDepth, disposables);
   const built = createBuildingMeshes(scene, data, { pouredMat, glassMat, wireEdgeMat, contextMat, contextEdgeMat }, disposables);
   const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
 
-  // 고층(35~40층)·좁은 대지·세로(모바일 390px) 뷰포트에서도 상단/측면 잘림 없이 단지 전체가 들어오도록 거리와 시점 높이를 산출한다.
-  const sBoundsFinal = Math.max(160, data.span * 0.85, built.maxHeight * 1.25);
+  // 45층급 초고층·좁은 대지·세로(모바일 390px) 뷰포트에서도 상단 2줄 툴바와 핀이 겹치지 않도록 거리·타깃 높이를 산출한다.
+  const sBoundsFinal = Math.max(160, data.span * 0.85, built.maxHeight * 1.35);
+  sunLight.shadow.camera.far = Math.max(700, data.span * 3, built.maxHeight * 5);
   sunLight.shadow.camera.left = -sBoundsFinal;
   sunLight.shadow.camera.right = sBoundsFinal;
   sunLight.shadow.camera.top = sBoundsFinal;
   sunLight.shadow.camera.bottom = -sBoundsFinal;
   sunLight.shadow.camera.updateProjectionMatrix();
-  controls.maxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 5.2);
+  controls.maxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 6.0);
 
   const focusX = data.buildings.length
     ? data.buildings.reduce((s, b) => s + b.cx, 0) / data.buildings.length
@@ -672,11 +680,11 @@ export function mountProgress3DScene(
   const focusZ = data.buildings.length
     ? data.buildings.reduce((s, b) => s - b.cy, 0) / data.buildings.length
     : data.centerZ;
-  const midY = Math.max(14, Math.min(built.maxHeight * 0.44, 68));
+  const midY = Math.max(14, built.maxHeight * 0.52);
   const getPresetPose = (preset: CameraPreset): { pos: [number, number, number]; target: [number, number, number] } => {
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     const portraitScale = aspect < 1 ? Math.min(1.85, (1 / Math.max(0.5, aspect)) * 0.92) : 1;
-    const dist = Math.max(155, data.span * 1.15, built.maxHeight * 2.15) * portraitScale;
+    const dist = Math.max(155, data.span * 1.15, built.maxHeight * 3.05) * portraitScale;
     const cx = data.centerX;
     const cz = data.centerZ;
     const map: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
@@ -689,6 +697,8 @@ export function mountProgress3DScene(
   };
 
   const initialPose = getPresetPose('hero');
+  camera.far = Math.max(2400, Math.hypot(...initialPose.pos) * 5);
+  camera.updateProjectionMatrix();
   camera.position.set(...initialPose.pos);
   controls.target.set(...initialPose.target);
   controls.update();

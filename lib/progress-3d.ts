@@ -413,6 +413,24 @@ export function compute3DKpi(
   return { done, total, percent, topLabel };
 }
 
+/** 지상 타설은 아직 없고 지하 단계(버림·기초·B1F~)만 완료된 초기 현장인지 판별한다. */
+export function hasOnlyBasementPours(
+  buildings: readonly ProgressBuilding[],
+  basis: string,
+): boolean {
+  let aboveDone = 0;
+  let belowDone = 0;
+  for (const b of buildings) {
+    for (const stage of b.stages) {
+      const rec = b.records[stage.id];
+      if (!rec?.date || rec.date > basis) continue;
+      if (stage.order < 0) belowDone++;
+      else aboveDone++;
+    }
+  }
+  return aboveDone === 0 && belowDone > 0;
+}
+
 /** public/site-3d/<siteId>.json 실측 CAD 배치도가 배포된 현장 ID 목록 */
 export const CAD_SITE_IDS: ReadonlySet<string> = new Set([
   '049a3f6b-bdbc-477e-8908-fc58ecaa55cb',

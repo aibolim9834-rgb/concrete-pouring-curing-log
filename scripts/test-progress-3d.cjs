@@ -132,6 +132,25 @@ await check('builds actual/simulated timelines, computes KPIs, and calculates po
   assert.equal(p3d.compute3DKpi(scene.buildings, simTl[simTl.length - 1], 'sim').percent, 100);
   assert.equal(p3d.diffPourDays('2026-11-01', '2026-11-04'), -3);
   assert.equal(p3d.diffPourDays('2026-11-06', '2026-11-04'), 2);
+  // Detects basement-only progress so underground x-ray opens automatically on initial sites
+  assert.equal(p3d.hasOnlyBasementPours([{
+    id: 'b1',
+    name: '101동',
+    stages: [{ id: 'bl', name: '버림', order: -102 }, { id: 'f1', name: '1F', order: 1 }],
+    records: { bl: { date: '2026-11-13', status: 'done' } },
+  }], '2026-12-15'), true);
+  assert.equal(p3d.hasOnlyBasementPours([{
+    id: 'b1',
+    name: '101동',
+    stages: [{ id: 'bl', name: '버림', order: -102 }, { id: 'f1', name: '1F', order: 1 }],
+    records: { bl: { date: '2026-11-13', status: 'done' }, f1: { date: '2026-12-01', status: 'done' } },
+  }], '2026-12-15'), false);
+  assert.equal(p3d.hasOnlyBasementPours([{
+    id: 'b1',
+    name: '101동',
+    stages: [{ id: 'bl', name: '버림', order: -102 }, { id: 'f1', name: '1F', order: 1 }],
+    records: {},
+  }], '2026-12-15'), false);
 });
 
 await check('skips fetch for unregistered sites, caches CAD layouts, coalesces in-flight requests, and retries transient errors', async () => {
