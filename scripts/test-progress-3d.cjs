@@ -280,8 +280,8 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   // Portrait camera scale keeps PC unchanged (1.0) and backs off on narrow portrait screens so buildings stay in view
   assert.equal(p3d.computePortraitCameraScale(1440, 900), 1);
   assert.equal(p3d.computePortraitCameraScale(1280, 900), 1);
-  assert(p3d.computePortraitCameraScale(390, 844) > 2.3 && p3d.computePortraitCameraScale(390, 844) <= 2.45);
-  assert.equal(p3d.computePortraitCameraScale(320, 900), 2.45);
+  assert(p3d.computePortraitCameraScale(390, 844) > 2.7 && p3d.computePortraitCameraScale(390, 844) <= 2.85);
+  assert.equal(p3d.computePortraitCameraScale(320, 900), 2.85);
 
   assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape' }), 'close');
   assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space' }), 'togglePlay');

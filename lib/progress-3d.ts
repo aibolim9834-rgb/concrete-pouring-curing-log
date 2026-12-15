@@ -596,7 +596,7 @@ export function compute3DCompassDegrees(dx: number, dz: number): number {
 export function computePortraitCameraScale(width: number, height: number): number {
   const aspect = Math.max(1, width) / Math.max(1, height);
   if (aspect >= 1.12) return 1;
-  return Math.min(2.45, 1.12 / Math.max(0.42, aspect));
+  return Math.min(2.85, 1.28 / Math.max(0.42, aspect));
 }
 
 export type Progress3DShortcutAction = 'close' | 'togglePlay' | 'stepPrev' | 'stepNext' | 'alignNorth';
