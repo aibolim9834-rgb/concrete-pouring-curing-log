@@ -123,11 +123,11 @@ export function ProgressStructure({document,buildingId,stageId,disabled,stale=fa
     setName(building?.stages.find(s=>s.id===id)?.name||'');setError('');if(action==='rename')setMode('rename-stage');else setDialog('delete-stage');
   }
   return <aside id="structure-panel" className="progress-panel progress-structure print:hidden" aria-label="동·층 관리">
-    <div className="progress-panel-heading"><h3 className="ui-section-title">동·층 관리</h3><button className="ui-button" disabled={disabled} onClick={onClose}>닫기</button></div>
+    <div className="progress-panel-heading"><h3 className="ui-section-title">동·층 관리</h3><button className="ui-button progress-panel-inner-close" disabled={disabled} onClick={onClose}>닫기</button></div>
     <fieldset disabled={disabled}>
       <div className="structure-building-heading">
         <h4>동 <span>({document.buildings.length})</span></h4>
-        <button type="button" className="ui-button ui-primary" onClick={()=>{setMode(null);setError('');onAdding(true);}}>+ 동 추가</button>
+        <button type="button" className="ui-button" onClick={()=>{setMode(null);setError('');onAdding(true);}}>+ 동 추가</button>
       </div>
       {!!document.buildings.length && <div className="structure-building-row"><select aria-label="편집할 동" value={buildingId} onChange={e=>{closeForm();onSelect(document,e.target.value);}}>{document.buildings.map(b=><option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select>
       <button className="ui-button" onClick={()=>{onAdding(false);setName(building?.name||'');setMode('rename-building');setError('');}}>이름 변경</button><button className="ui-button ui-danger" onClick={()=>{setError('');setDialog('delete-building');}}>동 삭제</button></div>}

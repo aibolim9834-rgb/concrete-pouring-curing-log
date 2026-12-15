@@ -61,25 +61,24 @@ function buildFillMeta(
   fillError: string,
 ): { enabled: boolean; buttonLabel: string; hint: string; activeError: string } {
   if (!site?.weather_area) {
-    return { enabled: false, buttonLabel: '날씨 채우기', hint: '현장 관리에서 기상 위치를 등록하면 날짜별 날씨를 채울 수 있습니다.', activeError: '' };
+    return { enabled: false, buttonLabel: '날씨 채우기', hint: '기상 위치 미등록', activeError: '' };
   }
   if (!validDate(date)) {
-    return { enabled: false, buttonLabel: '날씨 채우기', hint: '일자를 올바르게 입력하면 해당 날짜 날씨를 채울 수 있습니다.', activeError: '' };
+    return { enabled: false, buttonLabel: '날씨 채우기', hint: '일자 형식 확인', activeError: '' };
   }
   const today = todayWeather?.date ?? localToday();
   const offset = dayOffsetFrom(date, today);
   const dateLabel = shortDate(date, '.');
   if (offset !== null && offset > 2) {
-    return { enabled: false, buttonLabel: `${dateLabel} 날씨 채우기`, hint: '미래 날짜는 모레까지만 예보를 불러올 수 있습니다.', activeError: '' };
+    return { enabled: false, buttonLabel: `${dateLabel} 날씨 채우기`, hint: '모레까지만 예보 조회 가능', activeError: '' };
   }
   if (offset === 0) {
     const summary = todayWeather ? todayWeatherSummary(todayWeather) : '';
     const ready = canFillTodayWeather(date, todayWeather);
-    const matches = Boolean(todayWeather && ready && (todayWeather.min === null || minTemp === todayWeather.min) && (todayWeather.max === null || maxTemp === todayWeather.max) && (!todayWeather.condition || weather === todayWeather.condition));
     return {
       enabled: ready && !fillLoading,
       buttonLabel: fillLoading ? '오늘 날씨 조회 중...' : summary ? `오늘 날씨 채우기 (${summary})` : '오늘 날씨 채우기',
-      hint: fillNotice || (!todayWeather ? (weatherError || '오늘 날씨를 불러오는 중입니다.') : matches ? '오늘 기상청 예보값이 새 일지에 반영되었습니다. 필요 시 직접 수정할 수 있습니다.' : `오늘(${dateLabel}) 새 일지에 최저·최고온도와 기상을 채웁니다.`),
+      hint: fillNotice || (!todayWeather ? (weatherError || '오늘 날씨 조회 중') : ''),
       activeError: fillError,
     };
   }
@@ -87,12 +86,10 @@ function buildFillMeta(
   const matchedDay = dayWeather && dayWeather.date === date ? dayWeather : null;
   const daySummary = matchedDay ? weatherSummaryText(matchedDay) : '';
   const combinedError = fillError || dayWeatherError;
-  const matchesDay = Boolean(matchedDay && (matchedDay.min === null || minTemp === matchedDay.min) && (matchedDay.max === null || maxTemp === matchedDay.max) && (!matchedDay.condition || weather === matchedDay.condition) && (minTemp !== null || maxTemp !== null || weather !== ''));
-  const srcLabel = matchedDay?.source === 'asos' && matchedDay.station ? `${matchedDay.station} 관측소 실측값` : '기상청 단기예보';
   return {
     enabled: !busy && !dayWeatherError,
     buttonLabel: busy ? `${dateLabel} 날씨 불러오는 중...` : daySummary ? `${dateLabel} 날씨 채우기 (${daySummary})` : `${dateLabel} 날씨 채우기`,
-    hint: fillNotice || (busy ? `${dateLabel} 기상청 자료를 불러오는 중입니다.` : matchedDay ? (matchesDay ? `${dateLabel} ${srcLabel}이 새 일지에 반영되었습니다. 필요 시 직접 수정할 수 있습니다.` : `${dateLabel} ${srcLabel} — 버튼을 누르면 새 일지에 채웁니다.`) : `${dateLabel} 기상청 자료를 불러옵니다.`),
+    hint: fillNotice || (busy ? `${dateLabel} 날씨 조회 중` : ''),
     activeError: combinedError,
   };
 }
@@ -124,13 +121,15 @@ export const LogWeatherHelperBar: React.FC<LogWeatherHelperBarProps> = ({
   );
   const guide: CuringGuide | null = evaluateCuringGuide({ date, minTemp, maxTemp, weather, todayWeather, warnings, dayWeather });
 
+  const hasDetail = Boolean(guide || activeError || hint);
+
   return (
-    <div className={`log-weather-helper${guide ? ` is-${guide.kind}` : ''}`} role="region" aria-label="날씨 자동 채우기 및 양생 안내">
+    <div className={`log-weather-helper${guide ? ` is-${guide.kind}` : ''}${hasDetail ? ' has-detail' : ' is-button-only'}`} role="region" aria-label="날씨 자동 채우기 및 양생 안내">
       <button
         type="button"
         className="ui-button log-weather-fill-btn"
         disabled={!enabled}
-        title={activeError || hint}
+        title={activeError || hint || undefined}
         onClick={onFillWeather}
       >
         {buttonLabel}
@@ -162,7 +161,7 @@ export const LogWeatherHelperBar: React.FC<LogWeatherHelperBarProps> = ({
           </div>
         </>
       ) : (
-        !activeError && <span className="log-weather-helper-hint">{hint}</span>
+        !activeError && hint && <span className="log-weather-helper-hint">{hint}</span>
       )}
     </div>
   );

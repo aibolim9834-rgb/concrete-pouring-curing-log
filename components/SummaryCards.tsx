@@ -78,9 +78,10 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   const today = todayWeather ?? fallbackToday;
   const weather = today.weather;
   const alerts = weatherWarnings ?? fallbackAlerts;
-  // 기존 테스트의 state[0]/state[1] 인덱스 호환을 위해 시간별 펼침 상태는 훅 뒤에 둔다.
+  // 기존 테스트의 state[0]/state[1] 인덱스 호환을 위해 시간별·부위 펼침 상태는 훅 뒤에 둔다.
   const [hourlyOpen, setHourlyOpen] = useState(false);
   const [hourlyDay, setHourlyDay] = useState<'today' | 'tomorrow'>('today');
+  const [membersExpanded, setMembersExpanded] = useState(false);
   const hourlyToday = weather?.hourlyToday ?? [];
   const hourlyTomorrow = weather?.hourlyTomorrow ?? [];
   const hasHourly = hourlyToday.length > 0 || hourlyTomorrow.length > 0;
@@ -96,14 +97,15 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
     acc[member] = (acc[member] || 0) + 1;
     return acc;
   }, Object.create(null) as Record<string, number>);
-  const memberEntries = Object.entries(memberCounts);
-  // 모바일 콤팩트 카드(최대 2개 표시)에서는 현재 선택된 부위가 항상 보이도록 앞에 배치한다.
-  const compactMembers = selectedMember && memberEntries.some(([m]) => m === selectedMember)
+  const memberEntries = Object.entries(memberCounts).sort((a, b) => b[1] - a[1]);
+  // 모바일 콤팩트 카드(기본 2개 표시)에서는 현재 선택된 부위가 항상 보이도록 앞에 배치하며, 펼침 시 전체 부위를 표시한다.
+  const orderedCompact = selectedMember && memberEntries.some(([m]) => m === selectedMember)
     ? [
       ...memberEntries.filter(([m]) => m === selectedMember),
       ...memberEntries.filter(([m]) => m !== selectedMember),
-    ].slice(0, 2)
-    : memberEntries.slice(0, 2);
+    ]
+    : memberEntries;
+  const compactMembers = membersExpanded ? orderedCompact : orderedCompact.slice(0, 2);
 
   return (
     <div className="summary-cards grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
@@ -207,9 +209,9 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
               // 강수 for the rest of today and for tomorrow, from the newest 단기예보 issue; wet hours get their own warning line.
               const right = [
                 weather.pop != null && <div key="pop" className="flex items-center justify-between text-xs" title="지금부터 자정까지 시간별 강수확률 중 가장 높은 값"><span className="text-slate-400">오늘 강수확률</span><span className={`today-weather-pop ${popClass(weather.pop, 'text-slate-100')}`}>{`${weather.pop}%`}</span></div>,
-                weather.rain && <p key="rain" className="summary-compact-alert is-advisory text-xs">{`오늘 ${weather.rain.hours} ${weather.rain.kind} 예보${weather.rain.amount ? ` · ${weather.rain.amount}` : ''}`}</p>,
+                weather.rain && <p key="rain" className="summary-compact-alert is-advisory text-xs">{`오늘 ${weather.rain.hours} ${weather.rain.kind} 예보${weather.rain.amount ? ` · ${weather.rain.amount.replace(/\s+/g, '\u00A0')}` : ''}`}</p>,
                 weather.popTomorrow != null && <div key="pop-next" className="flex items-center justify-between text-xs" title="내일 0시~23시 시간별 강수확률 중 가장 높은 값"><span className="text-slate-400">내일 강수확률</span><span className={`today-weather-pop ${popClass(weather.popTomorrow, 'text-slate-100')}`}>{`${weather.popTomorrow}%`}</span></div>,
-                weather.rainTomorrow && <p key="rain-next" className="summary-compact-alert is-advisory text-xs">{`내일 ${weather.rainTomorrow.hours} ${weather.rainTomorrow.kind} 예보${weather.rainTomorrow.amount ? ` · ${weather.rainTomorrow.amount}` : ''}`}</p>,
+                weather.rainTomorrow && <p key="rain-next" className="summary-compact-alert is-advisory text-xs">{`내일 ${weather.rainTomorrow.hours} ${weather.rainTomorrow.kind} 예보${weather.rainTomorrow.amount ? ` · ${weather.rainTomorrow.amount.replace(/\s+/g, '\u00A0')}` : ''}`}</p>,
               ].filter(Boolean);
               const renderWeatherCell = (side: string, el: React.ReactNode, i: number) => (
                 <div key={`${side}${i}`} className={`today-weather-cell is-${side}`} style={{ '--row': i + 1 } as React.CSSProperties}>{el}</div>
@@ -317,7 +319,16 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
       <div className="summary-card-compact summary-card-compact-members bg-slate-900 border border-slate-800 rounded-xl">
         <div className="summary-compact-head">
           <span className="text-slate-400">부위</span>
-          {memberEntries.length > 2 && <span className="text-slate-400">외 {memberEntries.length - 2}종</span>}
+          {memberEntries.length > 2 && (
+            <button
+              type="button"
+              className="summary-compact-more"
+              aria-expanded={membersExpanded}
+              onClick={() => setMembersExpanded(open => !open)}
+            >
+              {membersExpanded ? '접기 ▴' : `외 ${memberEntries.length - 2}종 ▾`}
+            </button>
+          )}
         </div>
         <div className="summary-compact-chips">
           {compactMembers.length > 0

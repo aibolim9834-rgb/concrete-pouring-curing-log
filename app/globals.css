@@ -479,6 +479,7 @@ body {
 .progress-page .progress-building-chips { position: relative; display: flex; gap: 6px; flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; padding: 3px 4px; }
 .progress-page .progress-building-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 1px solid var(--progress-line); border-radius: 6px; background: var(--b-soft, #F6F5F0); color: var(--progress-muted); padding: 3px 10px; font: inherit; white-space: nowrap; cursor: pointer; scroll-margin: 8px; }
 .progress-page .progress-building-chip[aria-current] { border: 1.5px solid var(--progress-accent); color: var(--progress-text); font-weight: 700; background: var(--progress-surface); }
+.progress-page .progress-building-chip[data-in-view="true"] { border-style: dashed; border-color: var(--b-control, #A1A1AA); background: var(--progress-surface); color: var(--progress-text); }
 .progress-page .progress-building-chip[aria-current] > span:last-child { display: inline-flex; align-items: center; gap: 6px; }
 .progress-page .progress-building-chip[aria-current] > span:last-child::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--b-accent, #EA580C); flex-shrink: 0; }
 .progress-page .progress-building-chip:focus-visible { outline: 2px solid var(--progress-accent); outline-offset: 2px; }

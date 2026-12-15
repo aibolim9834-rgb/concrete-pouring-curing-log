@@ -805,6 +805,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     {/* The 동·층 관리 panel switches to the building picked here; on phones tapping a chip switches the single visible building. */}
     <ProgressBuildingNav wrapRef={tableWrapRef} buildings={navBuildings}
       activeId={activeMobileBuildingId}
+      selectedId={!activeMobileBuildingId ? (selectedBuildingId || buildingId) : undefined}
       layoutKey={panel ?? ''}
       canReorder={!activeMobileBuildingId && !!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
       onReorder={(fromId, toIndex) => { void reorderBuilding(fromId, toIndex); }}

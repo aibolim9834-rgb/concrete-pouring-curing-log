@@ -8,6 +8,7 @@ interface ProgressBuildingNavProps {
   wrapRef: React.RefObject<HTMLDivElement | null>;
   buildings: NavBuilding[];
   activeId?: string;
+  selectedId?: string;
   layoutKey?: string;
   onPick?: (id: string) => void;
   onReorder?: (fromId: string, toIndex: number) => void;
@@ -102,7 +103,7 @@ function setRootDragging(active: boolean): void {
 // One button per building (the one in focus is marked) and a horizontal scrollbar that moves the table,
 // both in the fixed toolbar block so the table can be moved sideways from the top of the screen.
 // When canReorder is enabled, dragging a chip (or Alt+ArrowLeft/Right) reorders buildings directly.
-export function ProgressBuildingNav({ wrapRef, buildings, activeId, layoutKey = '', onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
+export function ProgressBuildingNav({ wrapRef, buildings, activeId, selectedId, layoutKey = '', onPick, onReorder, canReorder = false }: ProgressBuildingNavProps) {
   const [state, setState] = useState({ overflow: false, active: 0, left: 0, width: 0, inner: 0 });
   const [dragUi, setDragUi] = useState<{ from: number; dx: number } | null>(null);
   const chipsRef = useRef<HTMLDivElement>(null), trackRef = useRef<HTMLDivElement>(null);
@@ -278,15 +279,19 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, layoutKey = 
   if (!showRow) return null;
   const reorderReady = canReorder && Boolean(onReorder);
   const isReordering = dragUi !== null;
+  const hasSelected = Boolean(!activeId && selectedId && buildings.some(b => b.id === selectedId));
   return <>
     <div className={isReordering ? 'progress-building-row is-reordering' : 'progress-building-row'} role="group" aria-label={reorderReady ? '동 이동 및 순서 변경' : '동 이동'}>
       <span className="ui-label">동 이동</span>
       <div ref={chipsRef} className="progress-building-chips">{buildings.map((b, i) => {
         const isDragging = dragUi?.from === i;
+        const isCurrent = activeId ? b.id === activeId : hasSelected ? b.id === selectedId : state.active === i;
+        const isInView = !activeId && hasSelected && state.active === i && b.id !== selectedId;
         return <button type="button" key={b.id} data-building-id={b.id}
           className={isDragging ? 'progress-building-chip is-dragging' : 'progress-building-chip'}
           style={isDragging ? { translate: `${dragUi.dx}px 0` } : undefined}
-          aria-current={(activeId ? b.id === activeId : state.active === i) || undefined}
+          aria-current={isCurrent || undefined}
+          data-in-view={isInView ? 'true' : undefined}
           title={reorderReady ? `${b.label} · 끌어다 놓거나 Alt+←/→로 순서 변경` : b.label}
           aria-label={activeId ? `${b.label} 보기` : reorderReady ? `${b.label}, 가운데로 이동. 끌어다 놓거나 Alt+화살표로 순서 변경` : `${b.label}, 가운데로 이동`}
           onPointerDown={e => onChipPointerDown(e, b, i)}

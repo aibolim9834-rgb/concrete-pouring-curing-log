@@ -16,6 +16,7 @@ function load(file, extras = {}, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(code, { module, exports: module.exports, require(id) {
     if (id in extras) return extras[id];
+    if (id === '@/lib/site-photos-queue') return cache['lib/site-photos-queue.ts'] ||= load('lib/site-photos-queue.ts');
     if (id.startsWith('.')) { const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file),id)) + '.ts'; return cache[resolved] ||= load(resolved); }
     throw new Error(`Unexpected dependency ${id}`);
   }, localStorage: storage, process:{env:{NEXT_PUBLIC_CON1_QA:'true'}}, TextEncoder, Error, crypto:require('node:crypto').webcrypto, structuredClone, ...globals });
@@ -1240,7 +1241,7 @@ function uiHarness(file, name, props, extra = {}) {
     assert(text(null,banpo).includes('오늘 날씨를 불러오는 중입니다.'));
     const at=new Date(2026,10,5,14,30).getTime(),weather={date:'2026-11-05',temp:12.3,observedAt:'14:00',min:3,max:13,pop:60,rain:{hours:'15~17시',kind:'비',amount:'약 6mm'},popTomorrow:20,rainTomorrow:null};
     const shown=text({grid:'60,125',weather,at,error:''},banpo);
-    for(const part of ['오늘 날씨 · 서초구 반포동','12.3°','3°','13°','(14:00 관측)','오늘 최저 / 최고 (예보)','현재 기온','예보 3~13°','기상특보 확인 중','오늘 강수확률','"60%"','today-weather-grid has-rain','today-weather-divider','today-weather-cell is-right','오늘 15~17시 비 예보 · 약 6mm','"children":"약 6mm"','내일 강수확률','"20%"','강수 60%','비 15~17시','내일 강수 20%'])assert(shown.includes(part),part);
+    for(const part of ['오늘 날씨 · 서초구 반포동','12.3°','3°','13°','(14:00 관측)','오늘 최저 / 최고 (예보)','현재 기온','예보 3~13°','기상특보 확인 중','오늘 강수확률','"60%"','today-weather-grid has-rain','today-weather-divider','today-weather-cell is-right','오늘 15~17시 비 예보 · 약\u00A06mm','"children":"약 6mm"','내일 강수확률','"20%"','강수 60%','비 15~17시','내일 강수 20%'])assert(shown.includes(part),part);
     assert(!shown.includes('내일 null'));const dry=text({grid:'60,125',weather:{...weather,pop:null,rain:null,popTomorrow:null},at,error:''},banpo);assert(!dry.includes('강수'));assert(!dry.includes('today-weather-divider'));assert(!dry.includes('has-rain'));
     assert(shown.includes('{"className":"summary-compact-alert is-advisory","children":"강수 60%"}'));assert(shown.includes('{"className":"text-slate-400","children":"내일 강수 20%"}'));assert(shown.includes('today-weather-pop summary-compact-alert is-advisory'));assert(shown.includes('today-weather-pop text-slate-100'));
     const noAmount=text({grid:'60,125',weather:{...weather,rain:{hours:'15~17시',kind:'비',amount:''}},at,error:''},banpo);assert(noAmount.includes('"오늘 15~17시 비 예보"'));assert(!noAmount.includes(' · "'));
@@ -2247,7 +2248,7 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(byId(mobTree,'mobile-log-curing_protection').props.list,'mobile-log-suggest-protection');
     same(listVals(mobTree,'mobile-log-suggest-protection'),['비닐 보양','보온덮개']);
   });
-  await check('ProgressStructure puts primary + 동 추가 in the building section and styles + 층 추가 as secondary',()=>{
+  await check('ProgressStructure keeps + 동 추가 and + 층 추가 secondary and tags inner close button for PC hide',()=>{
     const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
     const progressModel=load('lib/pouring-progress.ts');
     const doc={version:1,buildings:[{id:'b1',name:'101동',stages:progressModel.presetStages(3,1),records:{}},{id:'b2',name:'102동',stages:progressModel.presetStages(3,1),records:{}}]};
@@ -2259,10 +2260,13 @@ function uiHarness(file, name, props, extra = {}) {
     const tree=h.render();
     const addBuildingBtn=all(tree,n=>n.type==='button'&&n.props?.children==='+ 동 추가')[0];
     const addStageBtn=all(tree,n=>n.type==='button'&&n.props?.children==='+ 층 추가')[0];
+    const closeBtn=all(tree,n=>n.type==='button'&&n.props?.children==='닫기')[0];
     assert(addBuildingBtn);
     assert(addStageBtn);
-    assert(String(addBuildingBtn.props.className).includes('ui-primary'));
+    assert(closeBtn);
+    assert(!String(addBuildingBtn.props.className).includes('ui-primary'));
     assert(!String(addStageBtn.props.className).includes('ui-primary'));
+    assert(String(closeBtn.props.className).includes('progress-panel-inner-close'));
     addBuildingBtn.props.onClick();
     same(added,[true]);
   });
@@ -2868,6 +2872,130 @@ function uiHarness(file, name, props, extra = {}) {
     }
     const finalRows=all(tree,'tr').filter(r=>String(r.props?.className||'').includes('record-display-row'));
     assert.equal(finalRows.length,120,'all 120 rows mount across animation frames');
+  });
+  await check('ProgressBuildingNav separates selected building (aria-current) from scroll-centered building (data-in-view)',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const buildings=[{id:'b1',label:'101동',summary:''},{id:'b2',label:'102동',summary:''},{id:'b3',label:'103동',summary:''}];
+    const h=uiHarness('components/ProgressBuildingNav.tsx','ProgressBuildingNav',{wrapRef:{current:null},buildings,selectedId:'b3'});
+    // Default state.active is 0 (b1), while selectedId is b3.
+    const chips=all(h.render(),n=>n.type==='button'&&n.props?.['data-building-id']);
+    assert.equal(chips[0].props['aria-current'],undefined);
+    assert.equal(chips[0].props['data-in-view'],'true');
+    assert.equal(chips[2].props['aria-current'],true);
+    assert.equal(chips[2].props['data-in-view'],undefined);
+  });
+  await check('LogWeatherHelperBar omits default explanatory hint copy and toggles button-only vs detail layout',()=>{
+    const textOf=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(textOf).join(''):textOf(n.props?.children);
+    const todayIso=data.localToday();
+    const baseProps={site:{...site,weather_area:{code:'1159063000',label:'서울특별시 동작구 노량진동',nx:59,ny:125}},date:todayIso,minTemp:18,maxTemp:26,weather:'맑음',watering:'',protection:'',todayWeather:{date:todayIso,temp:22,observedAt:'10:00',min:18,max:26,pop:10,rain:null,popTomorrow:10,rainTomorrow:null,condition:'맑음'},weatherError:'',warnings:null,fillLoading:false,fillNotice:'',fillError:'',onFillWeather(){},onApplyChip(){}};
+    const normal=uiHarness('components/WeatherCuringHelper.tsx','LogWeatherHelperBar',baseProps).render();
+    assert(String(normal.props.className).includes('is-button-only'));
+    assert(!textOf(normal).includes('새 일지에'));
+    const cold=uiHarness('components/WeatherCuringHelper.tsx','LogWeatherHelperBar',{...baseProps,minTemp:-2,maxTemp:3,todayWeather:{...baseProps.todayWeather,min:-2,max:3,temp:1}}).render();
+    assert(String(cold.props.className).includes('has-detail'));
+    assert(String(cold.props.className).includes('is-cold'));
+  });
+  await check('SummaryCards sorts member counts descending, toggles mobile 외 N종 expansion, and keeps rain amount non-breaking',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const textOf=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(textOf).join(''):textOf(n.props?.children);
+    const logs=[
+      {...log,id:'m1',member_type:'기타'},
+      {...log,id:'m2',member_type:'슬래브'},
+      {...log,id:'m3',member_type:'슬래브'},
+      {...log,id:'m4',member_type:'슬래브'},
+      {...log,id:'m5',member_type:'벽체'},
+      {...log,id:'m6',member_type:'벽체'},
+      {...log,id:'m7',member_type:'기초'},
+    ];
+    const h=uiHarness('components/SummaryCards.tsx','SummaryCards',{
+      logs,
+      site:{...site,weather_area:{code:'1159063000',label:'서울특별시 동작구 노량진동',nx:59,ny:125}},
+      todayWeather:{grid:'59,125',weather:{date:'2026-12-14',temp:6,observedAt:'09:00',min:2,max:10,pop:60,rain:{label:'비',amount:'1mm 미만'},popTomorrow:40,rainTomorrow:{label:'비',amount:'1mm 미만'},condition:'비'},at:1,error:''},
+      weatherWarnings:{code:'1159063000',data:{issuedAt:'09:00',warnings:[],previews:[]},error:''},
+      onSelectMember(){},
+    });
+    let tree=h.render();
+    assert(textOf(tree).includes('1mm\u00A0미만'));
+    const compactBefore=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('summary-compact-member')).map(b=>textOf(b));
+    same(compactBefore,['슬래브 3','벽체 2']);
+    const moreBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('summary-compact-more'))[0];
+    assert(moreBtn);
+    assert.equal(moreBtn.props['aria-expanded'],false);
+    assert.equal(textOf(moreBtn),'외 2종 ▾');
+    moreBtn.props.onClick();
+    tree=h.render();
+    const compactAfter=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('summary-compact-member')).map(b=>textOf(b));
+    same(compactAfter,['슬래브 3','벽체 2','기타 1','기초 1']);
+    const collapseBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('summary-compact-more'))[0];
+    assert.equal(collapseBtn.props['aria-expanded'],true);
+    assert.equal(textOf(collapseBtn),'접기 ▴');
+  });
+  await check('site-photos-queue enforces 7-day TTL, 30-item cap, fallback without IDB, and SitePhotos renders persistent retry queue with reconnect badge',async()=>{
+    const q=load('lib/site-photos-queue.ts');
+    const now=1_700_000_000_000;
+    const pruned=q.pruneExpiredQueueItems([{id:'old',failedAt:now-q.PHOTO_RETRY_TTL_MS-1},{id:'fresh',failedAt:now-1000}],now);
+    same(pruned.active.map(x=>x.id),['fresh']);
+    same(pruned.expired.map(x=>x.id),['old']);
+    const many=Array.from({length:35},(_,i)=>({id:`q${i}`,failedAt:now+i}));
+    const capped=q.capQueueItems(many);
+    assert.equal(capped.kept.length,30);
+    assert.equal(capped.dropped.length,5);
+    assert.equal(capped.kept[0].id,'q5');
+    same(await q.loadQueuedUploads('site-x'),[]);
+    assert.equal(await q.saveQueuedUploads('site-x',[]),true);
+
+    // SitePhotos integration: restore queued items, show reconnect badge, remove one, clear all.
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const textOf=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(textOf).join(''):textOf(n.props?.children);
+    const removedIds=[];let clearedSite='';
+    const listeners=new Map();
+    const queuedItems=[
+      {id:'q-1',siteId:site.id,file:{name:'IMG_101.jpg',size:204800,type:'image/jpeg',lastModified:now},error:'네트워크 오류 (Failed to fetch)',meta:{iso:'2026-12-14',building:'101동',floor:'5F',detailValue:'',vault:'alform'},failedAt:now-2000},
+      {id:'q-2',siteId:site.id,file:{name:'IMG_102.jpg',size:512000,type:'image/jpeg',lastModified:now},error:'503 일시 오류',meta:{iso:'2026-12-14',building:'101동',floor:'6F',detailValue:'',vault:'alform'},failedAt:now-1000},
+    ];
+    let cursor=0,refCursor=0;const states=[],refs=[];const bucket={effects:[]};
+    const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useEffect(fn){bucket.effects.push(fn);},useMemo(fn){return fn();},useRef(v){return refs[refCursor++] ||= {current:v};}};
+    const jsx=(type,props)=>({type,props});
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/site-photos-cloud':{listPhotos:async()=>[],photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[]},
+      '@/lib/site-photos-queue':{...q,loadQueuedUploads:async()=>queuedItems,removeQueuedUpload:async id=>{removedIds.push(id);return true;},clearQueuedUploads:async sid=>{clearedSite=sid;return true;}},
+    },{window:{location:{search:''},addEventListener:(t,fn)=>listeners.set(t,fn),removeEventListener:t=>listeners.delete(t)},navigator:{onLine:true},URLSearchParams});
+    const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    render();
+    bucket.effects[0]();
+    bucket.effects[7]();
+    await new Promise(r=>setTimeout(r,0));
+    let tree=render();
+    const bar=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-retry-bar'))[0];
+    assert(bar,'restored queue renders retry bar');
+    assert(textOf(bar).includes('미전송 2장 대기'));
+    assert(textOf(bar).includes('네트워크 오류 (Failed to fetch)'));
+    // Simulate offline -> online recovery.
+    listeners.get('offline')();
+    tree=render();
+    assert(textOf(tree).includes('오프라인'));
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-run'))[0].props.disabled,true);
+    listeners.get('online')();
+    tree=render();
+    assert(textOf(tree).includes('온라인 연결 복구됨'));
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-run'))[0].props.disabled,false);
+    // Remove single item.
+    const removeBtns=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-remove'));
+    assert.equal(removeBtns.length,2);
+    removeBtns[0].props.onClick();
+    same(removedIds,['q-1']);
+    tree=render();
+    assert(textOf(tree).includes('미전송 1장 대기'));
+    // Clear all remaining.
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-retry-dismiss'))[0].props.onClick();
+    assert.equal(clearedSite,site.id);
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-retry-bar')).length,0);
   });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

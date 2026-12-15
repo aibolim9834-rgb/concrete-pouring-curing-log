@@ -54,6 +54,17 @@ import {
 } from '@/lib/photo-zip';
 import { askConfirm } from './ConfirmDialog';
 import { PhotoDuplicateModal } from './PhotoDuplicateModal';
+import {
+  clearQueuedUploads,
+  createQueueItemId,
+  formatQueueSize,
+  loadQueuedUploads,
+  PHOTO_RETRY_MAX_PER_SITE,
+  QueuedPhotoItem,
+  QueuedPhotoMeta,
+  removeQueuedUpload,
+  saveQueuedUploads,
+} from '@/lib/site-photos-queue';
 
 function today(): string {
   const d = new Date();
@@ -144,18 +155,26 @@ const PHOTO_ZIP_CONCURRENCY = 6;
 const PHOTO_UPLOAD_CONCURRENCY = 3;
 const PHOTO_ZIP_NAMING_STORAGE_KEY = 'cp_photo_zip_naming_v1';
 
-interface PhotoUploadMeta {
-  iso: string;
-  building: string;
-  floor: string;
-  detailValue: string;
-  vault: PhotoCategory;
+interface UploadJob {
+  id: string;
+  file: File;
+  meta: QueuedPhotoMeta;
+  isQueued: boolean;
 }
 
-interface FailedUploadBatch {
-  files: File[];
-  errors: string[];
-  meta: PhotoUploadMeta;
+/** 대기열 상태에서 전송 완료 항목을 빼고 실패 항목을 병합해 상한(30장) 이내로 유지한다. */
+function mergeFailedQueue(
+  prev: QueuedPhotoItem[],
+  doneIds: Set<string>,
+  failed: QueuedPhotoItem[],
+): QueuedPhotoItem[] {
+  const byId = new Map<string, QueuedPhotoItem>();
+  for (const item of prev) {
+    if (!doneIds.has(item.id)) byId.set(item.id, item);
+  }
+  for (const item of failed) byId.set(item.id, item);
+  const sorted = Array.from(byId.values()).sort((a, b) => a.failedAt - b.failedAt);
+  return sorted.length > PHOTO_RETRY_MAX_PER_SITE ? sorted.slice(sorted.length - PHOTO_RETRY_MAX_PER_SITE) : sorted;
 }
 
 interface ReadyPhotoShare {
@@ -603,12 +622,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   // 기존 테스트의 state 인덱스 호환을 위해 ZIP 내려받기 모달 상태는 맨 뒤에 둔다.
   const [zipScope, setZipScope] = useState<'filtered' | 'vault' | 'all' | null>(null);
   const [zipNaming, setZipNaming] = useState<PhotoZipNamingMode>(readPhotoZipNaming);
-  const [failedUploads, setFailedUploads] = useState<FailedUploadBatch | null>(null);
+  const [failedUploads, setFailedUploads] = useState<QueuedPhotoItem[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [canSharePhotos] = useState<boolean>(detectPhotoShareSupport);
   const [readyShare, setReadyShare] = useState<ReadyPhotoShare | null>(null);
   const [viewerZoom, setViewerZoom] = useState<ViewerZoomState>({ scale: 1, x: 0, y: 0 });
   const [viewerDragging, setViewerDragging] = useState(false);
+  const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online',
+  );
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -637,9 +659,14 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
 
   useEffect(() => {
     alive.current = true;
-    setFailedUploads(null);
+    setFailedUploads([]);
     setUploadProgress(null);
     setReadyShare(null);
+    loadQueuedUploads(site.id)
+      .then(queued => {
+        if (alive.current && queued.length) setFailedUploads(queued);
+      })
+      .catch(() => {});
     const cached = typeof readCachedPhotoList === 'function' ? readCachedPhotoList(site.id) : null;
     if (cached) {
       setPhotos(cached);
@@ -740,7 +767,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
   }, []);
 
-  // PC 카톡 이미지 복사·캡처 후 Ctrl+V로 바로 업로드한다(클립보드에 텍스트만 있으면 가로채지 않음).
+  // PC 카톡 이미지 복사·캡처 후 Ctrl+V 업로드 및 온라인/오프라인 연결 복구 상태를 감지한다.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPaste = (event: ClipboardEvent): void => {
@@ -750,8 +777,16 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       event.preventDefault();
       pasteAttachRef.current(images);
     };
+    const onOffline = (): void => { setNetworkState('offline'); };
+    const onOnline = (): void => { setNetworkState(prev => (prev === 'offline' ? 'reconnected' : 'online')); };
     window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
   }, []);
 
   // 기존 테스트의 effect 인덱스([4],[5],마지막) 호환을 위해 뷰어 마우스 휠 리스너는 onWorkPending 바로 앞에 둔다.
@@ -841,7 +876,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setBulkError('');
     setUploadError(null);
     setPendingDuplicate(null);
-    setFailedUploads(null);
     setReadyShare(null);
     setMessage('');
     try {
@@ -874,7 +908,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     file: File,
     index: number,
     total: number,
-    meta: PhotoUploadMeta,
+    meta: QueuedPhotoMeta,
     normBuilding: string,
     normFloor: string,
     vaultTitle: string,
@@ -908,64 +942,78 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     );
   }
 
-  async function uploadBatch(
-    files: File[],
-    meta: PhotoUploadMeta,
-    skippedDuplicates = 0,
-  ): Promise<void> {
-    if (!files.length || lock.current) return;
-    const vaultInfo = photoVaultOf(meta.vault);
-    const normBuilding = normalizePhotoBuilding(meta.building);
-    const normFloor = normalizePhotoFloor(meta.floor);
+  function finishUploadBatch(
+    doneIds: Set<string>,
+    failedItems: QueuedPhotoItem[],
+    saved: number,
+    lastSaved: { iso: string; building: string } | null,
+    skippedDuplicates: number,
+  ): void {
+    setFailedUploads(prev => {
+      const next = mergeFailedQueue(prev, doneIds, failedItems);
+      if (next.length === 0) setNetworkState(curr => (curr === 'reconnected' ? 'online' : curr));
+      return next;
+    });
+    if (failedItems.length) void saveQueuedUploads(site.id, failedItems);
+    if (saved > 0 && lastSaved) {
+      setMonth(m => m && lastSaved.iso.slice(0, 7));
+      setFilter('');
+      setDay(photoGroupKey({ date: lastSaved.iso, building: lastSaved.building }));
+    }
+    const skippedNote = skippedDuplicates > 0 ? ` · 중복 ${skippedDuplicates}장 제외` : '';
+    const errorText = failedItems.map(item => `${item.file.name}: ${item.error}`).join(' / ');
+    setMessage(`${saved}장 저장 완료${skippedNote}${errorText ? ` · ${errorText}` : ''}`);
+  }
+
+  async function runUploadJobs(jobs: UploadJob[], skippedDuplicates = 0): Promise<void> {
+    if (!jobs.length || lock.current) return;
     lock.current = true;
     setBusy(true);
-    setFailedUploads(null);
-    setUploadProgress({ done: 0, total: files.length });
-    setMessage(`0 / ${files.length}장 처리 중`);
+    setUploadProgress({ done: 0, total: jobs.length });
+    setMessage(`0 / ${jobs.length}장 처리 중`);
     let saved = 0;
     let nextIndex = 0;
     let finished = 0;
-    const failedSlots: ({ file: File; error: string } | null)[] = new Array(files.length).fill(null);
+    let lastSaved: { iso: string; building: string } | null = null;
+    const doneIds = new Set<string>();
+    const failedSlots: (QueuedPhotoItem | null)[] = new Array(jobs.length).fill(null);
     try {
-      const workerCount = Math.min(PHOTO_UPLOAD_CONCURRENCY, files.length);
+      const workerCount = Math.min(PHOTO_UPLOAD_CONCURRENCY, jobs.length);
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
-          while (nextIndex < files.length && alive.current) {
+          while (nextIndex < jobs.length && alive.current) {
             const idx = nextIndex++;
-            const file = files[idx];
+            const job = jobs[idx];
+            const normBuilding = normalizePhotoBuilding(job.meta.building);
+            const normFloor = normalizePhotoFloor(job.meta.floor);
+            const vaultTitle = photoVaultOf(job.meta.vault).title;
             try {
-              const photo = await uploadSinglePhoto(file, idx, files.length, meta, normBuilding, normFloor, vaultInfo.title);
+              const photo = await uploadSinglePhoto(job.file, idx, jobs.length, job.meta, normBuilding, normFloor, vaultTitle);
               saved++;
+              doneIds.add(job.id);
+              lastSaved = { iso: job.meta.iso, building: normBuilding };
+              if (job.isQueued) void removeQueuedUpload(job.id);
               if (alive.current) setPhotos(rows => [...rows, photo]);
             } catch (e) {
-              failedSlots[idx] = { file, error: `${file.name}: ${e instanceof Error ? e.message : '저장 실패'}` };
+              failedSlots[idx] = {
+                id: job.id,
+                siteId: site.id,
+                file: job.file,
+                error: e instanceof Error ? e.message : '저장 실패',
+                meta: job.meta,
+                failedAt: Date.now(),
+              };
             }
             finished++;
             if (alive.current) {
-              setUploadProgress({ done: finished, total: files.length });
-              setMessage(`${finished} / ${files.length}장 처리 중`);
+              setUploadProgress({ done: finished, total: jobs.length });
+              setMessage(`${finished} / ${jobs.length}장 처리 중`);
             }
           }
         }),
       );
-      const failedItems = failedSlots.filter((item): item is { file: File; error: string } => item !== null);
-      if (alive.current) {
-        if (failedItems.length) {
-          setFailedUploads({
-            files: failedItems.map(item => item.file),
-            errors: failedItems.map(item => item.error),
-            meta,
-          });
-        }
-        if (saved > 0) {
-          setMonth(m => m && meta.iso.slice(0, 7));
-          setFilter('');
-          setDay(photoGroupKey({ date: meta.iso, building: normBuilding }));
-        }
-        const skippedNote = skippedDuplicates > 0 ? ` · 중복 ${skippedDuplicates}장 제외` : '';
-        const errorText = failedItems.map(item => item.error).join(' / ');
-        setMessage(`${saved}장 저장 완료${skippedNote}${errorText ? ` · ${errorText}` : ''}`);
-      }
+      const failedItems = failedSlots.filter((item): item is QueuedPhotoItem => item !== null);
+      if (alive.current) finishUploadBatch(doneIds, failedItems, saved, lastSaved, skippedDuplicates);
     } finally {
       lock.current = false;
       if (alive.current) {
@@ -974,6 +1022,38 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         if (input.current) input.current.value = '';
       }
     }
+  }
+
+  async function uploadBatch(files: File[], meta: QueuedPhotoMeta, skippedDuplicates = 0): Promise<void> {
+    const now = Date.now();
+    const jobs: UploadJob[] = files.map((file, idx) => ({
+      id: createQueueItemId(now + idx, Math.random()),
+      file,
+      meta,
+      isQueued: false,
+    }));
+    await runUploadJobs(jobs, skippedDuplicates);
+  }
+
+  async function retryQueuedUploads(targets: QueuedPhotoItem[]): Promise<void> {
+    const jobs: UploadJob[] = targets.map(item => ({
+      id: item.id,
+      file: item.file,
+      meta: item.meta,
+      isQueued: true,
+    }));
+    await runUploadJobs(jobs, 0);
+  }
+
+  function handleRemoveQueued(id: string): void {
+    setFailedUploads(prev => prev.filter(item => item.id !== id));
+    void removeQueuedUpload(id);
+  }
+
+  function handleClearQueued(): void {
+    setFailedUploads([]);
+    setNetworkState(curr => (curr === 'reconnected' ? 'online' : curr));
+    void clearQueuedUploads(site.id);
   }
 
   async function attach(files: File[]): Promise<void> {
@@ -1687,34 +1767,58 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
             </span>
           </div>
         )}
-        {failedUploads && !photoBusy && (
+        {failedUploads.length > 0 && !photoBusy && (
           <div className="photo-retry-bar" role="alert">
-            <div className="photo-retry-info">
-              <span className="photo-retry-badge">{failedUploads.files.length}장 저장 실패</span>
-              <span className="photo-retry-names" title={failedUploads.errors.join('\n')}>
-                {failedUploads.files.map(f => f.name).join(', ')}
-              </span>
+            <div className="photo-retry-head">
+              <div className="photo-retry-info">
+                <span className="photo-retry-badge">미전송 {failedUploads.length}장 대기</span>
+                {networkState === 'offline' && <span className="photo-retry-net is-offline">오프라인</span>}
+                {networkState === 'reconnected' && <span className="photo-retry-net is-online">온라인 연결 복구됨</span>}
+              </div>
+              <div className="photo-retry-actions">
+                <button
+                  type="button"
+                  className="ui-button ui-primary photo-retry-run"
+                  disabled={blocked || photoBusy || networkState === 'offline'}
+                  onClick={() => {
+                    const retryTarget = failedUploads;
+                    void retryQueuedUploads(retryTarget);
+                  }}
+                >
+                  미전송 {failedUploads.length}장 이어 올리기
+                </button>
+                <button
+                  type="button"
+                  className="ui-button photo-retry-dismiss"
+                  onClick={handleClearQueued}
+                >
+                  전체 비우기
+                </button>
+              </div>
             </div>
-            <div className="photo-retry-actions">
-              <button
-                type="button"
-                className="ui-button ui-primary photo-retry-run"
-                disabled={blocked || photoBusy}
-                onClick={() => {
-                  const retryTarget = failedUploads;
-                  void uploadBatch(retryTarget.files, retryTarget.meta, 0);
-                }}
-              >
-                실패 {failedUploads.files.length}장 다시 올리기
-              </button>
-              <button
-                type="button"
-                className="ui-button photo-retry-dismiss"
-                onClick={() => setFailedUploads(null)}
-              >
-                닫기
-              </button>
-            </div>
+            <ul className="photo-retry-list">
+              {failedUploads.map(item => (
+                <li key={item.id} className="photo-retry-item">
+                  <div className="photo-retry-item-main">
+                    <div className="photo-retry-item-top">
+                      <span className="photo-retry-name">{item.file.name}</span>
+                      <span className="photo-retry-meta">
+                        {formatQueueSize(item.file.size)} · {shortDate(item.meta.iso)} {item.meta.building} {item.meta.floor}
+                      </span>
+                    </div>
+                    <span className="photo-retry-err">{item.error}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="ui-button photo-retry-remove"
+                    aria-label={`${item.file.name} 대기열에서 제외`}
+                    onClick={() => handleRemoveQueued(item.id)}
+                  >
+                    제외
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         <p className="photo-status ui-note" role="status">

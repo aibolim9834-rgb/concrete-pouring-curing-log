@@ -803,6 +803,36 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           })}
         </div>
 
+        {/* PC 새 일지 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (평소 2줄 액션 바 좌측에 합쳐 표시) */}
+        {!readOnly && (
+          <LogWeatherHelperBar
+            site={site}
+            date={newRowData.date}
+            minTemp={newRowData.min_temp}
+            maxTemp={newRowData.max_temp}
+            weather={newRowData.weather}
+            watering={newRowData.curing_watering}
+            protection={newRowData.curing_protection}
+            todayWeather={todayWeather}
+            weatherError={weatherError}
+            warnings={weatherWarnings}
+            dayWeather={selectedDayWeather.data}
+            dayWeatherLoading={selectedDayWeather.loading}
+            dayWeatherError={selectedDayWeather.error}
+            fillLoading={activeWeatherFill.loading}
+            fillNotice={activeWeatherFill.notice}
+            fillError={activeWeatherFill.error}
+            onFillWeather={handleFillRowWeather}
+            onApplyChip={(chip: CuringSuggestion) => {
+              setNewRowData(current => (
+                chip.field === 'watering'
+                  ? { ...current, curing_watering: toggleWateringValue(current.curing_watering, chip.value) }
+                  : { ...current, curing_protection: toggleProtectionText(current.curing_protection, chip.value) }
+              ));
+            }}
+          />
+        )}
+
         <div className="log-tools flex items-center gap-2 flex-wrap sm:flex-nowrap">
           {/* 검색창 + 모바일 전용 필터 토글 통합 줄 */}
           <div className="log-search-row">
@@ -871,35 +901,6 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         </div>
       </div>
       {filters.from && filters.to && filters.from > filters.to && <p className="progress-error log-filter-date-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
-      {/* 날짜별 날씨 자동 채우기 및 한중·서중·우천 양생 안내 (PC 새 일지 입력용) */}
-      {!readOnly && (
-        <LogWeatherHelperBar
-          site={site}
-          date={newRowData.date}
-          minTemp={newRowData.min_temp}
-          maxTemp={newRowData.max_temp}
-          weather={newRowData.weather}
-          watering={newRowData.curing_watering}
-          protection={newRowData.curing_protection}
-          todayWeather={todayWeather}
-          weatherError={weatherError}
-          warnings={weatherWarnings}
-          dayWeather={selectedDayWeather.data}
-          dayWeatherLoading={selectedDayWeather.loading}
-          dayWeatherError={selectedDayWeather.error}
-          fillLoading={activeWeatherFill.loading}
-          fillNotice={activeWeatherFill.notice}
-          fillError={activeWeatherFill.error}
-          onFillWeather={handleFillRowWeather}
-          onApplyChip={(chip: CuringSuggestion) => {
-            setNewRowData(current => (
-              chip.field === 'watering'
-                ? { ...current, curing_watering: toggleWateringValue(current.curing_watering, chip.value) }
-                : { ...current, curing_protection: toggleProtectionText(current.curing_protection, chip.value) }
-            ));
-          }}
-        />
-      )}
       {/* Main Excel-styled Responsive Table */}
       {showDesktopTable && <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
         <table ref={tableRef} style={{ '--log-truck-digits': truckDigits } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">

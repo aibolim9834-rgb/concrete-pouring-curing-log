@@ -21,11 +21,22 @@
 .photo-upload-progress-text{white-space:nowrap}
 .photo-upload-progress-track{flex:1;max-inline-size:260px;block-size:7px;border-radius:999px;background:var(--b-line);overflow:hidden}
 .photo-upload-progress-track i{display:block;block-size:100%;border-radius:999px;background:var(--b-accent,#EA580C);transition:width .18s ease}
-.photo-retry-bar{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid #FECACA;border-radius:8px;background:#FEF2F2}
-.photo-retry-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-inline-size:0;flex:1 1 220px}
+.photo-retry-bar{grid-column:1/-1;display:grid;gap:10px;padding:12px 14px;border:1px solid #FECACA;border-radius:8px;background:#FEF2F2}
+.photo-retry-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.photo-retry-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-inline-size:0}
 .photo-retry-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#FEE2E2;color:var(--b-danger);font-size:11.5px;font-weight:700;white-space:nowrap;flex-shrink:0}
-.photo-retry-names{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:#7F1D1D;overflow-wrap:anywhere}
+.photo-retry-net{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.photo-retry-net.is-offline{background:#F4F4F5;border:1px solid #D4D4D8;color:#52525B}
+.photo-retry-net.is-online{background:#ECFDF5;border:1px solid #A7F3D0;color:#047857}
 .photo-retry-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.photo-retry-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;max-block-size:210px;overflow-y:auto}
+.photo-retry-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border:1px solid #F5D0D0;border-radius:6px;background:var(--b-surface,#fff)}
+.photo-retry-item-main{display:grid;gap:2px;min-inline-size:0;flex:1 1 auto}
+.photo-retry-item-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-inline-size:0}
+.photo-retry-name{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:700;color:var(--b-ink);overflow-wrap:anywhere}
+.photo-retry-meta{font-size:11.5px;color:var(--b-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.photo-retry-err{font-size:11.5px;color:var(--b-danger);line-height:1.35;overflow-wrap:anywhere}
+.concrete-app .photo-retry-remove{flex:none;min-block-size:28px;height:28px;padding:0 9px;font-size:11.5px}
 /* With nothing to report the status line takes no space but stays in the accessibility tree, so upload messages are still announced. */
 .photo-status:empty{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .site-photos .photo-file-input{position:absolute;width:1px;height:1px;min-height:0;opacity:0;clip-path:inset(50%);padding:0}
@@ -186,4 +197,5 @@
   .photo-upload-progress-track{max-inline-size:none;inline-size:100%;flex:1 1 100%}
   .photo-retry-actions{inline-size:100%}
   .photo-retry-run{flex:1 1 auto}
+  .photo-retry-item{align-items:flex-start}
 }
