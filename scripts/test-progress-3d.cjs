@@ -19,7 +19,7 @@ function load(file, extras = {}, globals = {}) {
       throw new Error(`Unexpected dependency ${id}`);
     },
     Error, Date, Math, JSON, Set, Map, Array, Number, Object, String, Boolean, RegExp, Infinity,
-    Promise, encodeURIComponent,
+    Promise, encodeURIComponent, ArrayBuffer, Uint8Array, atob,
     ...globals,
   });
   return mod.exports;
@@ -314,6 +314,74 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   };
   assert.equal(p3d.loadProgress3DPrefs(brokenStorage).theme, 'dark');
   p3d.saveProgress3DPrefs(brokenStorage, p3d.DEFAULT_PROGRESS_3D_PREFS);
+});
+
+await check('guards setPointerCapture/releasePointerCapture NotFoundError and restores prototype methods', () => {
+  const notFound = Object.assign(new Error("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found."), { name: 'NotFoundError' });
+  const invalidState = Object.assign(new Error('invalid state'), { name: 'InvalidStateError' });
+  const fatal = new TypeError('unexpected type failure');
+
+  const proto = {
+    setPointerCapture(id) {
+      if (id === 1) throw notFound;
+      if (id === 2) throw fatal;
+    },
+    releasePointerCapture(id) {
+      if (id === 1) throw invalidState;
+      if (id === 2) throw fatal;
+    },
+  };
+  const canvas = Object.create(proto);
+  const restore = p3d.guardCanvasPointerCapture(canvas);
+
+  // NotFoundError / InvalidStateError는 삼키고, 다른 예외는 그대로 던져야 한다.
+  assert.doesNotThrow(() => canvas.setPointerCapture(1));
+  assert.doesNotThrow(() => canvas.releasePointerCapture(1));
+  assert.throws(() => canvas.setPointerCapture(2), /unexpected type failure/);
+  assert.throws(() => canvas.releasePointerCapture(2), /unexpected type failure/);
+  assert.equal(Object.prototype.hasOwnProperty.call(canvas, 'setPointerCapture'), true);
+
+  restore();
+  assert.equal(Object.prototype.hasOwnProperty.call(canvas, 'setPointerCapture'), false);
+  assert.throws(() => canvas.setPointerCapture(1), /No active pointer/);
+});
+
+await check('sanitizes 3D PNG filenames, decodes PNG data URLs synchronously, and handles Web Share outcomes', async () => {
+  assert.equal(p3d.sanitize3DPngFilename('LG U+/파주:2동...', '2026-12-15'), 'LG U+_파주_2동_3D타설현황_2026-12-15.png');
+  assert.equal(p3d.sanitize3DPngFilename('   ', '2026-12-15'), '현장_3D타설현황_2026-12-15.png');
+
+  const rawPngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
+  const bytes = p3d.dataUrlToPngBytes(`data:image/png;base64,${rawPngHeader}`);
+  assert(bytes && bytes.length === 8);
+  assert.deepEqual(Array.from(bytes), [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(p3d.dataUrlToPngBytes('data:image/jpeg;base64,AAAA'), null);
+
+  let sharedPayload = null;
+  const shareOk = load('lib/progress-3d.ts', { './pouring-progress': model }, {
+    navigator: {
+      canShare: data => Boolean(data && Array.isArray(data.files) && data.files.length === 1),
+      share: async data => { sharedPayload = data; },
+    },
+  });
+  const fakeFile = { name: 'test.png', type: 'image/png' };
+  assert.equal(await shareOk.share3DPngFile(fakeFile, '현장 · 3D 타설현황'), 'shared');
+  assert.equal(sharedPayload.title, '현장 · 3D 타설현황');
+
+  const shareCancel = load('lib/progress-3d.ts', { './pouring-progress': model }, {
+    navigator: {
+      canShare: () => true,
+      share: async () => { throw Object.assign(new Error('cancelled'), { name: 'AbortError' }); },
+    },
+  });
+  assert.equal(await shareCancel.share3DPngFile(fakeFile, '제목'), 'cancelled');
+
+  const shareUnsupported = load('lib/progress-3d.ts', { './pouring-progress': model }, {
+    navigator: {
+      canShare: () => false,
+      share: async () => {},
+    },
+  });
+  assert.equal(await shareUnsupported.share3DPngFile(fakeFile, '제목'), 'unsupported');
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);

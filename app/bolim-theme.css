@@ -1757,6 +1757,8 @@
   text-align:center;
 }
 .p3d-error-box p { margin:0; font-size:13.5px; font-weight:600; }
+.p3d-error-actions { display:flex; align-items:center; justify-content:center; gap:8px; }
+.p3d-icon-btn { width:30px; padding:0; }
 .p3d-labels-layer {
   position:absolute;
   inset:0;
@@ -2144,6 +2146,15 @@
     display:grid;
     grid-auto-flow:column;
     grid-auto-columns:1fr;
+  }
+  .p3d-mob-export-row {
+    display:grid;
+    grid-auto-flow:column;
+    grid-auto-columns:1fr;
+    gap:6px;
+    margin-top:8px;
+    padding-top:8px;
+    border-top:1px solid var(--p3d-line);
   }
   .p3d-bottom-hud {
     left:8px;

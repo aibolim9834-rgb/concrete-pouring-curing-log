@@ -6,6 +6,7 @@ import {
   buildPngLegendItems,
   compute3DCompassDegrees,
   diffPourDays,
+  guardCanvasPointerCapture,
   parseYmdDays,
   PngLabelSeed,
   PngLegendItem,
@@ -76,7 +77,7 @@ export interface Progress3DController {
   update: (next: Progress3DViewState) => { usedMonths: [string, string][] };
   setCameraPreset: (preset: CameraPreset) => void;
   alignNorth: () => void;
-  exportPng: (options: Progress3DExportOptions) => string;
+  exportPng: (options: Progress3DExportOptions) => string | null;
   dispose: () => void;
 }
 
@@ -814,6 +815,8 @@ export function mountProgress3DScene(
     onHover?: (info: Progress3DHoverInfo | null) => void;
     onLabels?: (labels: Progress3DLabelItem[]) => void;
     onManualCamera?: () => void;
+    onContextLost?: () => void;
+    onContextRestored?: () => void;
     labelsContainer?: HTMLElement | null;
     tooltipElement?: HTMLElement | null;
     compassElement?: HTMLElement | null;
@@ -839,6 +842,8 @@ export function mountProgress3DScene(
   scene.fog = new THREE.FogExp2(0x11151D, 0.00115);
 
   const camera = new THREE.PerspectiveCamera(36, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 2400);
+  // 비활성 포인터 ID로 OrbitControls.onPointerDown이 NotFoundError를 던지지 않도록 방어한다.
+  const restorePointerCapture = guardCanvasPointerCapture(renderer.domElement);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.1;
@@ -956,6 +961,7 @@ export function mountProgress3DScene(
   let rafId = 0;
   let rendering = false;
   let needsRender = false;
+  let contextLost = false;
   let disposed = false;
 
   const projVec = new THREE.Vector3();
@@ -1043,7 +1049,7 @@ export function mountProgress3DScene(
   // 필요한 프레임(회전·애니메이션·상태 변경)에만 WebGL을 렌더하고 정지 상태에서는 루프를 멈춘다.
   const renderFrame = (now: number): void => {
     rafId = 0;
-    if (disposed) return;
+    if (disposed || contextLost) return;
     // 프레임 실행 중 controls.update()의 change 이벤트가 rAF를 중복 예약하지 않도록 차단한다.
     rendering = true;
     needsRender = false;
@@ -1081,7 +1087,7 @@ export function mountProgress3DScene(
     } finally {
       rendering = false;
     }
-    if (!disposed && rafId === 0 && (camAnim !== null || wheelZoomRemaining !== 0 || moved || pointerDown || needsRender)) {
+    if (!disposed && !contextLost && rafId === 0 && (camAnim !== null || wheelZoomRemaining !== 0 || moved || pointerDown || needsRender)) {
       rafId = requestAnimationFrame(renderFrame);
     } else if (rafId === 0) {
       lastFrameAt = 0;
@@ -1089,7 +1095,7 @@ export function mountProgress3DScene(
   };
 
   const scheduleRender = (): void => {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     needsRender = true;
     if (!rendering && rafId === 0) {
       rafId = requestAnimationFrame(renderFrame);
@@ -1329,7 +1335,7 @@ export function mountProgress3DScene(
 
   const flushHover = (): void => {
     hoverRafId = 0;
-    if (disposed || pointerDown || !hasPendingHover) return;
+    if (disposed || contextLost || pointerDown || !hasPendingHover) return;
     hasPendingHover = false;
     if (!rectW || !rectH) return;
     pointer.x = ((pendingClientX - rectLeft) / rectW) * 2 - 1;
@@ -1435,8 +1441,35 @@ export function mountProgress3DScene(
     clearHoverUi();
   };
 
+  const onWebGLContextLost = (e: Event): void => {
+    e.preventDefault();
+    if (disposed || contextLost) return;
+    contextLost = true;
+    pointerDown = false;
+    camAnim = null;
+    wheelZoomRemaining = 0;
+    controls.enabled = false;
+    if (rafId !== 0) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    clearHoverUi();
+    callbacks.onContextLost?.();
+  };
+  const onWebGLContextRestored = (): void => {
+    if (disposed) return;
+    contextLost = false;
+    controls.enabled = true;
+    renderer.shadowMap.needsUpdate = true;
+    prevView = null;
+    update(currentView);
+    callbacks.onContextRestored?.();
+  };
+
   controls.addEventListener('change', scheduleRender);
   controls.addEventListener('start', scheduleRender);
+  renderer.domElement.addEventListener('webglcontextlost', onWebGLContextLost);
+  renderer.domElement.addEventListener('webglcontextrestored', onWebGLContextRestored);
   renderer.domElement.addEventListener('wheel', onWheel, { passive: false, capture: true });
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointerup', onPointerUp);
@@ -1699,7 +1732,8 @@ export function mountProgress3DScene(
     octx.restore();
   };
 
-  const exportPng = (options: Progress3DExportOptions): string => {
+  const exportPng = (options: Progress3DExportOptions): string | null => {
+    if (disposed || contextLost) return null;
     renderer.render(scene, camera);
     const src = renderer.domElement;
     const out = document.createElement('canvas');
@@ -1731,6 +1765,8 @@ export function mountProgress3DScene(
     resizeObserver?.disconnect();
     controls.removeEventListener('change', scheduleRender);
     controls.removeEventListener('start', scheduleRender);
+    renderer.domElement.removeEventListener('webglcontextlost', onWebGLContextLost);
+    renderer.domElement.removeEventListener('webglcontextrestored', onWebGLContextRestored);
     renderer.domElement.removeEventListener('wheel', onWheel, { capture: true });
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointerup', onPointerUp);
@@ -1739,6 +1775,7 @@ export function mountProgress3DScene(
     renderer.domElement.removeEventListener('pointermove', onPointerMove);
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
     controls.dispose();
+    restorePointerCapture();
     callbacks.labelsContainer?.replaceChildren();
     for (const inst of disposables.instancedMeshes) inst.dispose();
     for (const g of disposables.geometries) g.dispose();

@@ -2,12 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Pause, Play, SlidersHorizontal, X } from 'lucide-react';
+import { Download, Pause, Play, RotateCw, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { ProgressBuilding } from '@/lib/pouring-progress';
 import type { Site } from '@/lib/types';
 import {
   build3DTimeline,
   compute3DKpi,
+  dataUrlToPngBytes,
+  detect3DPngShareSupport,
   getCachedSite3DLayout,
   hasOnlyBasementPours,
   loadProgress3DPrefs,
@@ -17,7 +19,9 @@ import {
   Progress3DTheme,
   resolve3DScene,
   resolve3DShortcutAction,
+  sanitize3DPngFilename,
   saveProgress3DPrefs,
+  share3DPngFile,
   Site3DLayout,
 } from '@/lib/progress-3d';
 import {
@@ -122,6 +126,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
   const [layoutLoaded, setLayoutLoaded] = useState<boolean>(() => cachedInitial !== undefined);
   const [webglError, setWebglError] = useState('');
+  const [contextLost, setContextLost] = useState(false);
+  const [sceneRetryKey, setSceneRetryKey] = useState(0);
+  const [canSharePng] = useState<boolean>(detect3DPngShareSupport);
+  const [exporting, setExporting] = useState(false);
   const [initialPrefs] = useState(() => loadProgress3DPrefs(typeof window !== 'undefined' ? window.localStorage : null));
   const [mode, setMode] = useState<Progress3DMode>('actual');
   // 저장된 설정이 없을 때는 다크 스튜디오를 기본 테마로 시작한다.
@@ -258,6 +266,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   useEffect(() => {
     if (!layoutLoaded || !viewportRef.current) return;
     setWebglError('');
+    setContextLost(false);
     let cancelled = false;
     let ctrl: Progress3DController | null = null;
     const mountRaf = requestAnimationFrame(() => {
@@ -268,6 +277,13 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           labelsContainer: labelsRef.current,
           compassElement: compassDialRef.current,
           onManualCamera: () => setActiveCamera(prev => (prev === null ? prev : null)),
+          onContextLost: () => {
+            setPlaying(false);
+            setContextLost(true);
+          },
+          onContextRestored: () => {
+            setContextLost(false);
+          },
         });
         setActiveCamera('hero');
         controllerRef.current = ctrl;
@@ -285,7 +301,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         controllerRef.current = null;
       }
     };
-  }, [layoutLoaded, sceneData]);
+  }, [layoutLoaded, sceneData, sceneRetryKey]);
 
   // 상태 변경 시 씬 머티리얼·조명·층 표시 갱신
   useEffect(() => {
@@ -343,22 +359,68 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     setPlaying(p => !p);
   };
 
-  const handleExportPng = (): void => {
+  const sceneUnavailable = Boolean(webglError) || contextLost;
+
+  const handleRetryScene = (): void => {
+    setWebglError('');
+    setContextLost(false);
+    setSceneRetryKey(k => k + 1);
+  };
+
+  const capturePngData = (): { url: string; filename: string; title: string } | null => {
     const ctrl = controllerRef.current;
-    if (!ctrl) return;
+    if (!ctrl || sceneUnavailable) return null;
     const topSuffix = kpi.topLabel && kpi.topLabel !== '-' ? `  |  최고 ${kpi.topLabel}` : '';
+    const title = `${site.name} · 3D 타설현황`;
     const url = ctrl.exportPng({
-      title: `${site.name} · 3D 타설현황`,
+      title,
       subtitle: `${activeBasis} 기준  |  완료 ${kpi.done}/${kpi.total}층 (${kpi.percent.toFixed(1)}%)${topSuffix}`,
       dark: theme === 'dark',
       badge: sceneData.hasCadLayout ? '실측 도면' : '자동 배치',
       badgeIsCad: sceneData.hasCadLayout,
       usedMonths,
     });
+    if (!url) return null;
+    return { url, filename: sanitize3DPngFilename(site.name, activeBasis), title };
+  };
+
+  const triggerPngDownload = (url: string, filename: string): void => {
     const a = document.createElement('a');
-    a.download = `${site.name}_3D타설현황_${activeBasis}.png`;
+    a.download = filename;
     a.href = url;
     a.click();
+  };
+
+  const handleExportPng = (): void => {
+    const captured = capturePngData();
+    if (!captured) return;
+    triggerPngDownload(captured.url, captured.filename);
+    setDrawerOpen(false);
+  };
+
+  const handleSharePng = async (): Promise<void> => {
+    if (exporting) return;
+    const captured = capturePngData();
+    if (!captured) return;
+    const bytes = dataUrlToPngBytes(captured.url);
+    if (!bytes || typeof File === 'undefined') {
+      triggerPngDownload(captured.url, captured.filename);
+      setDrawerOpen(false);
+      return;
+    }
+    const file = new File([bytes], captured.filename, { type: 'image/png' });
+    setExporting(true);
+    try {
+      const result = await share3DPngFile(file, captured.title);
+      if (result === 'unsupported') {
+        triggerPngDownload(captured.url, captured.filename);
+      }
+    } catch {
+      triggerPngDownload(captured.url, captured.filename);
+    } finally {
+      setExporting(false);
+      setDrawerOpen(false);
+    }
   };
 
   const isDark = theme === 'dark';
@@ -367,14 +429,22 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     <div className={`p3d-overlay${isDark ? ' is-dark' : ''}`} role="dialog" aria-modal="true" aria-label={`${site.name} 3D 타설현황`}>
       <div ref={viewportRef} className="p3d-viewport" />
 
-      {webglError && (
+      {sceneUnavailable && (
         <div className="p3d-error-box" role="alert">
-          <p>{webglError}</p>
-          <button type="button" className="p3d-btn is-accent" onClick={onClose}>닫기</button>
+          <p>{webglError || '3D 그래픽 연결이 끊어졌습니다.'}</p>
+          <div className="p3d-error-actions">
+            {contextLost && (
+              <button type="button" className="p3d-btn is-accent" onClick={handleRetryScene}>
+                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>다시 불러오기</span>
+              </button>
+            )}
+            <button type="button" className={`p3d-btn${contextLost ? '' : ' is-accent'}`} onClick={onClose}>닫기</button>
+          </div>
         </div>
       )}
 
-      <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || !!webglError} aria-hidden="true" />
+      <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || sceneUnavailable} aria-hidden="true" />
 
       <div ref={tooltipRef} className="p3d-tooltip" role="status" hidden />
 
@@ -402,7 +472,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               onToggleWire={toggleWire}
               onToggleLabels={toggleLabels}
             />
-            <button type="button" className="p3d-btn is-accent" onClick={handleExportPng} disabled={!!webglError}>
+            <button type="button" className="p3d-btn is-accent" onClick={handleExportPng} disabled={sceneUnavailable || exporting}>
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>PNG</span>
             </button>
@@ -420,6 +490,21 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             >
               <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
               <span>보기 설정</span>
+            </button>
+            <button
+              type="button"
+              className="p3d-btn is-accent p3d-icon-btn"
+              aria-label={canSharePng ? 'PNG 공유' : 'PNG 저장'}
+              title={canSharePng ? 'PNG 공유' : 'PNG 저장'}
+              disabled={sceneUnavailable || exporting}
+              onClick={() => {
+                if (canSharePng) void handleSharePng();
+                else handleExportPng();
+              }}
+            >
+              {canSharePng
+                ? <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
             </button>
             <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
               <X className="w-4 h-4" aria-hidden="true" />
@@ -440,6 +525,28 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               onToggleWire={toggleWire}
               onToggleLabels={toggleLabels}
             />
+            <div className="p3d-mob-export-row">
+              {canSharePng && (
+                <button
+                  type="button"
+                  className="p3d-btn is-accent"
+                  disabled={sceneUnavailable || exporting}
+                  onClick={() => void handleSharePng()}
+                >
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>PNG 공유</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`p3d-btn${canSharePng ? '' : ' is-accent'}`}
+                disabled={sceneUnavailable || exporting}
+                onClick={handleExportPng}
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>PNG 저장</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -448,7 +555,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         type="button"
         className="p3d-compass"
         onClick={handleAlignNorth}
-        hidden={!!webglError}
+        hidden={sceneUnavailable}
         title="정북 정렬 (N)"
         aria-label="방위 나침반 (정북 정렬)"
       >
