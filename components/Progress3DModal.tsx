@@ -15,6 +15,7 @@ import {
   Progress3DSun,
   Progress3DTheme,
   resolve3DScene,
+  resolve3DShortcutAction,
   Site3DLayout,
 } from '@/lib/progress-3d';
 import {
@@ -153,17 +154,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     return () => { alive = false; };
   }, [site.id]);
 
-  // Esc 닫기 (배경 스크롤 차단은 .p3d-overlay의 overscroll-behavior로 처리해 body 전체 레이아웃 재계산을 피한다)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
-
   const sceneData = useMemo(
     () => resolve3DScene(buildings, layout, initialBasis),
     [buildings, layout, initialBasis],
@@ -176,6 +166,50 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   const [dateIdx, setDateIdx] = useState<number>(() => Math.max(0, timeline.length - 1));
   const prevTimelineRef = useRef<string[]>(timeline);
+
+  // 키보드 단축키: Esc(닫기), Space(재생·일시정지), ←/→(기준일 한 칸 이동), N(정북 정렬)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null;
+      const action = resolve3DShortcutAction({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.isComposing,
+        targetTag: target?.tagName,
+        targetType: target instanceof HTMLInputElement ? target.type : undefined,
+      });
+      if (!action) return;
+      if (action === 'close') {
+        onClose();
+        return;
+      }
+      if (action === 'alignNorth') {
+        controllerRef.current?.alignNorth();
+        return;
+      }
+      if (timeline.length <= 1) return;
+      e.preventDefault();
+      if (action === 'togglePlay') {
+        if (!latestViewRef.current.playing) {
+          setDateIdx(idx => (idx >= timeline.length - 1 ? 0 : idx));
+        }
+        setPlaying(prev => !prev);
+      } else if (action === 'stepPrev') {
+        setPlaying(false);
+        setDateIdx(idx => Math.max(0, idx - 1));
+      } else if (action === 'stepNext') {
+        setPlaying(false);
+        setDateIdx(idx => Math.min(timeline.length - 1, idx + 1));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose, timeline.length]);
 
   useEffect(() => {
     if (prevTimelineRef.current === timeline) return;
@@ -390,7 +424,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         className="p3d-compass"
         onClick={handleAlignNorth}
         hidden={!!webglError}
-        title="정북 정렬"
+        title="정북 정렬 (N)"
         aria-label="방위 나침반 (정북 정렬)"
       >
         <span ref={compassDialRef} className="p3d-compass-dial" aria-hidden="true">
@@ -408,7 +442,13 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       </button>
 
       <footer className="p3d-bottom-hud">
-        <button type="button" className="p3d-btn is-primary" onClick={togglePlay} disabled={timeline.length <= 1}>
+        <button
+          type="button"
+          className="p3d-btn is-primary"
+          onClick={togglePlay}
+          disabled={timeline.length <= 1}
+          title={playing ? '일시정지 (Space)' : '재생 (Space)'}
+        >
           {playing ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
           <span className="p3d-pc-only">{playing ? '일시정지' : '재생'}</span>
         </button>

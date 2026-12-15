@@ -590,3 +590,34 @@ export function compute3DCompassDegrees(dx: number, dz: number): number {
   const deg = Math.round((Math.atan2(dx, dz) * 180) / Math.PI);
   return Object.is(deg, -0) ? 0 : deg;
 }
+
+export type Progress3DShortcutAction = 'close' | 'togglePlay' | 'stepPrev' | 'stepNext' | 'alignNorth';
+
+export interface Progress3DShortcutInput {
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  targetTag?: string;
+  targetType?: string;
+}
+
+/** 3D 모달 키보드 입력을 단축 동작으로 변환한다(조합키·IME 조합·텍스트 입력 중에는 무시). */
+export function resolve3DShortcutAction(input: Progress3DShortcutInput): Progress3DShortcutAction | null {
+  if (input.isComposing || input.ctrlKey || input.metaKey || input.altKey) return null;
+  if (input.key === 'Escape') return 'close';
+
+  const tag = (input.targetTag || '').toUpperCase();
+  const type = (input.targetType || '').toLowerCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && type !== 'range')) {
+    return null;
+  }
+
+  if (input.code === 'Space' || input.key === ' ') return 'togglePlay';
+  if (input.key === 'ArrowLeft') return 'stepPrev';
+  if (input.key === 'ArrowRight') return 'stepNext';
+  if (input.key === 'n' || input.key === 'N') return 'alignNorth';
+  return null;
+}

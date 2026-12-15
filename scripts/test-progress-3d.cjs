@@ -270,6 +270,18 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.compute3DCompassDegrees(0, -120), 180);
   assert.equal(p3d.compute3DCompassDegrees(-120, 0), -90);
   assert.equal(p3d.compute3DCompassDegrees(0, 0), 0);
+
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape' }), 'close');
+  assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space' }), 'togglePlay');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft' }), 'stepPrev');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowRight' }), 'stepNext');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'n' }), 'alignNorth');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'N' }), 'alignNorth');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', targetTag: 'INPUT', targetType: 'range' }), 'stepPrev');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', targetTag: 'INPUT', targetType: 'text' }), null);
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape', targetTag: 'INPUT', targetType: 'text' }), 'close');
+  assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', ctrlKey: true }), null);
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'n', isComposing: true }), null);
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
