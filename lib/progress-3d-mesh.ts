@@ -11,7 +11,7 @@ import {
 const STD_FLOOR_H = 2.85;
 const FIRST_FLOOR_H = 3.75;
 const HORIZ_FLOOR_H = 3.4;
-const SLAB_BAND_H = 0.24;
+const SLAB_BAND_H = 0.32;
 export const BASEMENT_H = 3.2;
 
 export const COLOR_POURED_DARK = new THREE.Color(0xD6D9E0);
@@ -19,8 +19,8 @@ export const COLOR_POURED_LIGHT = new THREE.Color(0xEFECE4);
 export const COLOR_RECENT = new THREE.Color(0xEA580C);
 export const COLOR_BASEMENT_DARK = new THREE.Color(0x5B7A9E);
 export const COLOR_BASEMENT_LIGHT = new THREE.Color(0x8BA3BE);
-const COLOR_SLAB_DARK = new THREE.Color(0x94A3B8);
-const COLOR_SLAB_LIGHT = new THREE.Color(0xD2CEC4);
+const COLOR_SLAB_DARK = new THREE.Color(0x58677E);
+const COLOR_SLAB_LIGHT = new THREE.Color(0xADA79B);
 const COLOR_ACTIVE_CAP = new THREE.Color(0xF97316);
 const COLOR_HOVER_ACCENT = new THREE.Color(0xFB923C);
 
@@ -38,6 +38,11 @@ export interface FloorBatch {
   wireLines: THREE.LineSegments;
   wirePosAttr: THREE.BufferAttribute;
   wireTemplate: Float32Array;
+  pouredMinorLines: THREE.LineSegments;
+  pouredMinorPosAttr: THREE.BufferAttribute;
+  pouredMajorLines: THREE.LineSegments;
+  pouredMajorPosAttr: THREE.BufferAttribute;
+  perimeterTemplate: Float32Array;
   entries: FloorMeshEntry[];
   boundsDirty: boolean;
 }
@@ -155,6 +160,31 @@ function makeShape(pts: readonly Point2D[], scale = 1, center?: Point2D): THREE.
   return shape;
 }
 
+/** 2D 외곽 폴리곤에서 타설 완료 층 수평 경계선용 3D 둘레 템플릿([x0,0,-y0, x1,0,-y1, ...])을 생성한다. */
+function buildPerimeterTemplate(pts: readonly Point2D[], scale = 1, center?: Point2D): Float32Array {
+  const n = pts.length;
+  if (n < 2) return new Float32Array(0);
+  const cx = center ? center[0] : 0;
+  const cy = center ? center[1] : 0;
+  const out = new Float32Array(n * 6);
+  let off = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const ax = cx + (a[0] - cx) * scale;
+    const ay = cy + (a[1] - cy) * scale;
+    const bx = cx + (b[0] - cx) * scale;
+    const by = cy + (b[1] - cy) * scale;
+    out[off++] = ax;
+    out[off++] = 0;
+    out[off++] = -ay;
+    out[off++] = bx;
+    out[off++] = 0;
+    out[off++] = -by;
+  }
+  return out;
+}
+
 function ceramicTint(hex: string, dark: boolean): THREE.Color {
   const c = new THREE.Color(hex || '#C8D6DE');
   const hsl = { h: 0, s: 0, l: 0 };
@@ -177,14 +207,17 @@ export function createMonthColorCache(): (hex: string, dark: boolean) => THREE.C
   };
 }
 
-/** 동별 단위 높이 지오메트리를 공유하는 InstancedMesh(타설/미타설 유리)와 병합 와이어프레임을 생성한다. */
+/** 동별 단위 높이 지오메트리를 공유하는 InstancedMesh(타설/미타설 유리)와 병합 와이어프레임·수평 층선을 생성한다. */
 function createFloorBatch(
   shape: THREE.Shape,
+  perimeterTemplate: Float32Array,
   floorCapacity: number,
   shared: {
     pouredMat: THREE.MeshStandardMaterial;
     glassMat: THREE.MeshStandardMaterial;
     wireEdgeMat: THREE.LineBasicMaterial;
+    pouredLineMat: THREE.LineBasicMaterial;
+    pouredMajorLineMat: THREE.LineBasicMaterial;
   },
   parent: THREE.Group,
   disposables: SceneDisposables,
@@ -230,6 +263,21 @@ function createFloorBatch(
   wireLines.frustumCulled = false;
   wireLines.visible = false;
 
+  const makeDynamicPerimeterLines = (mat: THREE.LineBasicMaterial): { lines: THREE.LineSegments; attr: THREE.BufferAttribute } => {
+    const attr = new THREE.BufferAttribute(new Float32Array(cap * perimeterTemplate.length), 3);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', attr);
+    geo.setDrawRange(0, 0);
+    disposables.geometries.push(geo);
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.frustumCulled = false;
+    lines.visible = false;
+    return { lines, attr };
+  };
+  const minor = makeDynamicPerimeterLines(shared.pouredLineMat);
+  const major = makeDynamicPerimeterLines(shared.pouredMajorLineMat);
+
   const batch: FloorBatch = {
     pouredInst,
     glassInst,
@@ -238,16 +286,21 @@ function createFloorBatch(
     wireLines,
     wirePosAttr,
     wireTemplate,
+    pouredMinorLines: minor.lines,
+    pouredMinorPosAttr: minor.attr,
+    pouredMajorLines: major.lines,
+    pouredMajorPosAttr: major.attr,
+    perimeterTemplate,
     entries: [],
     boundsDirty: true,
   };
   pouredInst.userData = { slotEntries: pouredSlots, batch };
   glassInst.userData = { slotEntries: glassSlots, batch };
-  parent.add(pouredInst, glassInst, wireLines);
+  parent.add(pouredInst, glassInst, wireLines, minor.lines, major.lines);
   return batch;
 }
 
-/** 배치 내 모든 층의 표시 상태·색상·슬래브·와이어프레임을 GPU 인스턴스 버퍼에 일괄 패킹한다. */
+/** 배치 내 모든 층의 표시 상태·색상·슬래브·와이어프레임·수평 층선을 GPU 버퍼에 일괄 패킹한다. */
 export function syncFloorBatch(
   batch: FloorBatch,
   dark: boolean,
@@ -257,8 +310,13 @@ export function syncFloorBatch(
   let pouredCount = 0;
   let glassCount = 0;
   let wireOffset = 0;
+  let minorOffset = 0;
+  let majorOffset = 0;
   const tpl = batch.wireTemplate;
   const wireArr = batch.wirePosAttr.array as Float32Array;
+  const perim = batch.perimeterTemplate;
+  const minorArr = batch.pouredMinorPosAttr.array as Float32Array;
+  const majorArr = batch.pouredMajorPosAttr.array as Float32Array;
 
   for (const entry of batch.entries) {
     entry.pouredSlot = -1;
@@ -284,6 +342,24 @@ export function syncFloorBatch(
         tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
         batch.pouredInst.setMatrixAt(sSlot, tmpMatrix);
         batch.pouredInst.setColorAt(sSlot, entry.isTopPoured ? COLOR_ACTIVE_CAP : slabColor);
+
+        if (!entry.isBasement && !entry.isTopPoured && perim.length > 0) {
+          const lineY = entry.slabY + SLAB_BAND_H;
+          const isMajorFloor = entry.stage.order > 0 && entry.stage.order < 1000 && entry.stage.order % 5 === 0;
+          if (isMajorFloor) {
+            for (let k = 0; k < perim.length; k += 3) {
+              majorArr[majorOffset++] = perim[k];
+              majorArr[majorOffset++] = lineY;
+              majorArr[majorOffset++] = perim[k + 2];
+            }
+          } else {
+            for (let k = 0; k < perim.length; k += 3) {
+              minorArr[minorOffset++] = perim[k];
+              minorArr[minorOffset++] = lineY;
+              minorArr[minorOffset++] = perim[k + 2];
+            }
+          }
+        }
       }
     } else if (entry.showGlass) {
       const gSlot = glassCount++;
@@ -316,6 +392,14 @@ export function syncFloorBatch(
   batch.wireLines.geometry.setDrawRange(0, wireOffset / 3);
   batch.wirePosAttr.needsUpdate = true;
   batch.wireLines.visible = wireOffset > 0;
+
+  batch.pouredMinorLines.geometry.setDrawRange(0, minorOffset / 3);
+  batch.pouredMinorPosAttr.needsUpdate = true;
+  batch.pouredMinorLines.visible = minorOffset > 0;
+
+  batch.pouredMajorLines.geometry.setDrawRange(0, majorOffset / 3);
+  batch.pouredMajorPosAttr.needsUpdate = true;
+  batch.pouredMajorLines.visible = majorOffset > 0;
 }
 
 /** 호버된 단일 타설 층의 인스턴스 색상만 갱신한다. */
@@ -505,6 +589,8 @@ export function createBuildingMeshes(
     pouredMat: THREE.MeshStandardMaterial;
     glassMat: THREE.MeshStandardMaterial;
     wireEdgeMat: THREE.LineBasicMaterial;
+    pouredLineMat: THREE.LineBasicMaterial;
+    pouredMajorLineMat: THREE.LineBasicMaterial;
     contextMat: THREE.MeshStandardMaterial;
     contextEdgeMat: THREE.LineBasicMaterial;
   },
@@ -551,7 +637,8 @@ export function createBuildingMeshes(
     const mainCount = below.length + (above.length - phStages.length);
 
     const mainShape = makeShape(item.polygon);
-    const mainBatch = createFloorBatch(mainShape, mainCount, shared, activeGroup, disposables);
+    const mainPerim = buildPerimeterTemplate(item.polygon);
+    const mainBatch = createFloorBatch(mainShape, mainPerim, mainCount, shared, activeGroup, disposables);
     const batches: FloorBatch[] = [mainBatch];
     interactMeshes.push(mainBatch.pouredInst, mainBatch.glassInst);
 
@@ -560,7 +647,10 @@ export function createBuildingMeshes(
       const phShape = item.penthousePolygon
         ? makeShape(item.penthousePolygon)
         : makeShape(item.polygon, 0.56, [item.cx, item.cy]);
-      phBatch = createFloorBatch(phShape, phStages.length, shared, activeGroup, disposables);
+      const phPerim = item.penthousePolygon
+        ? buildPerimeterTemplate(item.penthousePolygon)
+        : buildPerimeterTemplate(item.polygon, 0.56, [item.cx, item.cy]);
+      phBatch = createFloorBatch(phShape, phPerim, phStages.length, shared, activeGroup, disposables);
       batches.push(phBatch);
       interactMeshes.push(phBatch.pouredInst, phBatch.glassInst);
     }
