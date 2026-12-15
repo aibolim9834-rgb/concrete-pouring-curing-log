@@ -228,6 +228,44 @@ await check('skips fetch for unregistered sites, caches CAD layouts, coalesces i
   assert.equal(calls.filter(u => u.includes(flakyId)).length, 2);
 });
 
+await check('resolves PNG dong label collisions without overlap and builds theme-accurate PNG legends', () => {
+  const boxes = p3d.resolvePngLabelBoxes(
+    [
+      { text: '201동', sub: '26F · 90%', done: false, context: false, ax: 400, ay: 300, z: 0.2, bw: 90, bh: 38 },
+      { text: '202동', sub: '24F · 82%', done: false, context: false, ax: 410, ay: 295, z: 0.4, bw: 90, bh: 38 },
+      { text: '203동', sub: '22F · 78%', done: false, context: false, ax: 12, ay: 28, z: 0.5, bw: 90, bh: 38 },
+    ],
+    1440,
+    810,
+    1,
+    16,
+  );
+  assert.equal(boxes.length, 3);
+  const front = boxes.find(b => b.text === '201동');
+  const back = boxes.find(b => b.text === '202동');
+  const edge = boxes.find(b => b.text === '203동');
+  assert(front && back && edge);
+  assert(back.by <= front.by - front.bh, 'back label should shift above overlapping front label');
+  assert(edge.bx >= edge.bw * 0.5 + 14, 'edge label should clamp inside left margin');
+  assert(edge.by >= 16 + edge.bh, 'edge label should clamp inside top safe area');
+
+  const darkLegend = p3d.buildPngLegendItems('dark', []);
+  assert.equal(darkLegend.length, 3);
+  assert.equal(darkLegend[1].color, '#D6D9E0');
+  assert.equal(darkLegend[2].glass, true);
+
+  const lightLegend = p3d.buildPngLegendItems('maquette', []);
+  assert.equal(lightLegend[1].color, '#EFECE4');
+
+  const monthLegend = p3d.buildPngLegendItems('month', [['2026-11', '#F9A8D4'], ['2026-12', '#EA580C']]);
+  assert.deepEqual(
+    Array.from(monthLegend, i => i.label),
+    ['26.11월', '26.12월', '미타설'],
+  );
+  assert.equal(monthLegend[0].color, '#F9A8D4');
+  assert.equal(p3d.buildPngLegendItems('month', []).length, 3);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

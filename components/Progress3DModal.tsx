@@ -282,11 +282,15 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const handleExportPng = (): void => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
-    const url = ctrl.exportPng(
-      `${site.name} · 3D 타설현황`,
-      `${activeBasis} 기준  |  완료 ${kpi.done}/${kpi.total}층 (${kpi.percent.toFixed(1)}%)`,
-      theme === 'dark',
-    );
+    const topSuffix = kpi.topLabel && kpi.topLabel !== '-' ? `  |  최고 ${kpi.topLabel}` : '';
+    const url = ctrl.exportPng({
+      title: `${site.name} · 3D 타설현황`,
+      subtitle: `${activeBasis} 기준  |  완료 ${kpi.done}/${kpi.total}층 (${kpi.percent.toFixed(1)}%)${topSuffix}`,
+      dark: theme === 'dark',
+      badge: sceneData.hasCadLayout ? '실측 도면' : '자동 배치',
+      badgeIsCad: sceneData.hasCadLayout,
+      usedMonths,
+    });
     const a = document.createElement('a');
     a.download = `${site.name}_3D타설현황_${activeBasis}.png`;
     a.href = url;

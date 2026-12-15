@@ -500,3 +500,86 @@ export function clearSite3DLayoutCache(): void {
   siteLayoutCache.clear();
   siteLayoutInFlight.clear();
 }
+
+export interface PngLabelSeed {
+  text: string;
+  sub: string;
+  done: boolean;
+  context: boolean;
+  ax: number;
+  ay: number;
+  z: number;
+  bw: number;
+  bh: number;
+}
+
+export interface PngLabelBox extends PngLabelSeed {
+  bx: number;
+  by: number;
+}
+
+export interface PngLegendItem {
+  label: string;
+  color: string;
+  glass: boolean;
+}
+
+/** PNG 캡처 시 겹치는 동 라벨을 뒤쪽 동부터 위로 미세 이동해 가독성을 확보한다. */
+export function resolvePngLabelBoxes(
+  seeds: readonly PngLabelSeed[],
+  canvasW: number,
+  canvasH: number,
+  scale: number,
+  safeTop: number,
+): PngLabelBox[] {
+  const stem = 24 * scale;
+  const gapX = 8 * scale;
+  const gapY = 6 * scale;
+  const pad = 14 * scale;
+  const items: PngLabelBox[] = seeds
+    .map(s => ({ ...s, bx: s.ax, by: s.ay - stem }))
+    .sort((a, b) => a.z - b.z);
+
+  const placed: PngLabelBox[] = [];
+  for (const item of items) {
+    for (let iter = 0; iter < 6; iter++) {
+      let collided = false;
+      for (const prev of placed) {
+        const dx = Math.abs(item.bx - prev.bx);
+        const dy = Math.abs(item.by - prev.by);
+        if (dx < (item.bw + prev.bw) * 0.5 + gapX && dy < (item.bh + prev.bh) * 0.5 + gapY) {
+          item.by = prev.by - prev.bh - gapY;
+          collided = true;
+        }
+      }
+      if (!collided) break;
+    }
+    const halfW = item.bw * 0.5;
+    item.bx = Math.max(halfW + pad, Math.min(canvasW - halfW - pad, item.bx));
+    item.by = Math.max(safeTop + item.bh, Math.min(canvasH - pad, item.by));
+    placed.push(item);
+  }
+  return placed;
+}
+
+/** 3D 테마와 실제 사용 월 목록에 맞는 PNG 범례 항목 배열을 생성한다. */
+export function buildPngLegendItems(
+  theme: Progress3DTheme,
+  usedMonths: readonly [string, string][],
+): PngLegendItem[] {
+  if (theme === 'month' && usedMonths.length > 0) {
+    return [
+      ...usedMonths.map(([ym, color]) => ({
+        label: `${ym.slice(2, 4)}.${ym.slice(5, 7)}월`,
+        color,
+        glass: false,
+      })),
+      { label: '미타설', color: '', glass: true },
+    ];
+  }
+  return [
+    { label: '최근 타설', color: '#EA580C', glass: false },
+    { label: '타설 완료', color: theme === 'dark' ? '#D6D9E0' : '#EFECE4', glass: false },
+    { label: '미타설', color: '', glass: true },
+  ];
+}
