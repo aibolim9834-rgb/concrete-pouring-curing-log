@@ -148,6 +148,40 @@ const tmpPos = new THREE.Vector3();
 const tmpScale = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpColor = new THREE.Color();
+const tmpDollyDir = new THREE.Vector3();
+const tmpCamForward = new THREE.Vector3();
+
+const WHEEL_ZOOM_STEP_PER_100PX = 0.14;
+const WHEEL_ZOOM_DECAY_RATE = 12;
+const WHEEL_ZOOM_EPSILON = 0.0008;
+
+/** 커서 NDC 좌표를 향해 카메라와 OrbitControls 타깃을 지수 감쇠 한 스텝만큼 부드럽게 이동시킨다. */
+function applySmoothCursorZoom(
+  camera: THREE.PerspectiveCamera,
+  controls: OrbitControls,
+  step: number,
+  ndcX: number,
+  ndcY: number,
+  minCamY: number,
+): boolean {
+  const prevRadius = camera.position.distanceTo(controls.target);
+  const nextRadius = Math.max(controls.minDistance, Math.min(controls.maxDistance, prevRadius * Math.exp(step)));
+  let radiusDelta = prevRadius - nextRadius;
+  if (Math.abs(radiusDelta) < 1e-4) return false;
+
+  tmpDollyDir.set(ndcX, ndcY, 1).unproject(camera).sub(camera.position).normalize();
+  if (radiusDelta > 0 && tmpDollyDir.y < -1e-4 && camera.position.y + tmpDollyDir.y * radiusDelta < minCamY) {
+    radiusDelta = Math.max(0, (camera.position.y - minCamY) / (-tmpDollyDir.y));
+    if (radiusDelta < 1e-4) return false;
+  }
+
+  const appliedRadius = Math.max(controls.minDistance, Math.min(controls.maxDistance, prevRadius - radiusDelta));
+  camera.position.addScaledVector(tmpDollyDir, radiusDelta);
+  camera.updateMatrixWorld();
+  tmpCamForward.set(0, 0, -1).transformDirection(camera.matrix).multiplyScalar(appliedRadius);
+  controls.target.copy(camera.position).add(tmpCamForward);
+  return true;
+}
 
 function makeShape(pts: readonly Point2D[], scale = 1, center?: Point2D): THREE.Shape {
   const shape = new THREE.Shape();
@@ -734,6 +768,7 @@ export function mountProgress3DScene(
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
+  controls.zoomToCursor = true;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
   controls.minDistance = 42;
   controls.maxDistance = Math.max(520, data.span * 2.8);
@@ -839,6 +874,10 @@ export function mountProgress3DScene(
   let hoveredEntry: FloorMeshEntry | null = null;
   let camAnim: { t0: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0v: THREE.Vector3; t1v: THREE.Vector3 } | null = null;
   let pointerDown = false;
+  let wheelZoomRemaining = 0;
+  let wheelZoomNdcX = 0;
+  let wheelZoomNdcY = 0;
+  let lastFrameAt = 0;
   let rafId = 0;
   let rendering = false;
   let needsRender = false;
@@ -919,6 +958,8 @@ export function mountProgress3DScene(
     // 프레임 실행 중 controls.update()의 change 이벤트가 rAF를 중복 예약하지 않도록 차단한다.
     rendering = true;
     needsRender = false;
+    const dt = lastFrameAt > 0 ? Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000)) : 1 / 60;
+    lastFrameAt = now;
     let moved = false;
     try {
       prevCamPos.copy(camera.position);
@@ -929,6 +970,18 @@ export function mountProgress3DScene(
         camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
         controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
         if (t >= 1) camAnim = null;
+      } else if (wheelZoomRemaining !== 0) {
+        const factor = 1 - Math.exp(-WHEEL_ZOOM_DECAY_RATE * dt);
+        let step = wheelZoomRemaining * factor;
+        wheelZoomRemaining -= step;
+        if (Math.abs(wheelZoomRemaining) < WHEEL_ZOOM_EPSILON) {
+          step += wheelZoomRemaining;
+          wheelZoomRemaining = 0;
+        }
+        const minCamY = currentView.xray ? -maxBasementDepth : 4;
+        if (!applySmoothCursorZoom(camera, controls, step, wheelZoomNdcX, wheelZoomNdcY, minCamY)) {
+          wheelZoomRemaining = 0;
+        }
       }
       controls.update();
       renderer.render(scene, camera);
@@ -938,8 +991,10 @@ export function mountProgress3DScene(
     } finally {
       rendering = false;
     }
-    if (!disposed && rafId === 0 && (camAnim !== null || moved || pointerDown || needsRender)) {
+    if (!disposed && rafId === 0 && (camAnim !== null || wheelZoomRemaining !== 0 || moved || pointerDown || needsRender)) {
       rafId = requestAnimationFrame(renderFrame);
+    } else if (rafId === 0) {
+      lastFrameAt = 0;
     }
   };
 
@@ -952,6 +1007,7 @@ export function mountProgress3DScene(
   };
 
   const setCameraPreset = (preset: CameraPreset): void => {
+    wheelZoomRemaining = 0;
     const next = getPresetPose(preset);
     camAnim = {
       t0: performance.now(),
@@ -1221,12 +1277,29 @@ export function mountProgress3DScene(
 
   const onPointerDown = (): void => {
     pointerDown = true;
+    wheelZoomRemaining = 0;
+    camAnim = null;
     clearHoverUi();
     scheduleRender();
   };
   const onPointerUp = (): void => {
     if (!pointerDown) return;
     pointerDown = false;
+    scheduleRender();
+  };
+  const onWheel = (e: WheelEvent): void => {
+    if (disposed || !controls.enabled || !controls.enableZoom) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const rawDelta = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+    const clamped = Math.max(-260, Math.min(260, rawDelta));
+    if (clamped === 0) return;
+    if (rectW > 0 && rectH > 0) {
+      wheelZoomNdcX = ((e.clientX - rectLeft) / rectW) * 2 - 1;
+      wheelZoomNdcY = -((e.clientY - rectTop) / rectH) * 2 + 1;
+    }
+    camAnim = null;
+    wheelZoomRemaining = Math.max(-1.4, Math.min(1.4, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX));
     scheduleRender();
   };
   const onPointerMove = (e: PointerEvent): void => {
@@ -1249,6 +1322,7 @@ export function mountProgress3DScene(
 
   controls.addEventListener('change', scheduleRender);
   controls.addEventListener('start', scheduleRender);
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: false, capture: true });
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
@@ -1311,6 +1385,7 @@ export function mountProgress3DScene(
     resizeObserver?.disconnect();
     controls.removeEventListener('change', scheduleRender);
     controls.removeEventListener('start', scheduleRender);
+    renderer.domElement.removeEventListener('wheel', onWheel, { capture: true });
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
