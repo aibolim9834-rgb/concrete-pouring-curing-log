@@ -198,10 +198,11 @@ export function mountProgress3DScene(
   const glassMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.32, metalness: 0.05, transparent: true, opacity: 0.13, depthWrite: false });
   const wireEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.34 });
   const pouredLineMat = new THREE.LineBasicMaterial({ color: 0x0F172A, transparent: true, opacity: 0.26 });
-  const pouredMajorLineMat = new THREE.LineBasicMaterial({ color: 0x090D16, transparent: true, opacity: 0.58 });
+  const pouredMajorLineMat = new THREE.LineBasicMaterial({ color: 0x090D16, transparent: true, opacity: 0.68 });
+  const basementLineMat = new THREE.LineBasicMaterial({ color: 0xCBD5E1, transparent: true, opacity: 0.42 });
   const contextMat = new THREE.MeshStandardMaterial({ color: 0x2B3447, roughness: 0.85, transparent: true, opacity: 0.56 });
   const contextEdgeMat = new THREE.LineBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 });
-  disposables.materials.push(pouredMat, glassMat, wireEdgeMat, pouredLineMat, pouredMajorLineMat, contextMat, contextEdgeMat);
+  disposables.materials.push(pouredMat, glassMat, wireEdgeMat, pouredLineMat, pouredMajorLineMat, basementLineMat, contextMat, contextEdgeMat);
 
   const maxBelowCount = data.buildings.reduce(
     (max, item) => Math.max(max, item.building.stages.filter(s => s.order < 0).length),
@@ -209,7 +210,7 @@ export function mountProgress3DScene(
   );
   const maxBasementDepth = Math.max(6.4, maxBelowCount * BASEMENT_H + 0.6);
   const env = createEnvironment(scene, data, maxBasementDepth, disposables);
-  const built = createBuildingMeshes(scene, data, { pouredMat, glassMat, wireEdgeMat, pouredLineMat, pouredMajorLineMat, contextMat, contextEdgeMat }, disposables);
+  const built = createBuildingMeshes(scene, data, { pouredMat, glassMat, wireEdgeMat, pouredLineMat, pouredMajorLineMat, basementLineMat, contextMat, contextEdgeMat }, disposables);
   const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
   const domTooltip = callbacks.tooltipElement ? createDomTooltip(callbacks.tooltipElement) : null;
 
@@ -450,7 +451,9 @@ export function mountProgress3DScene(
     pouredLineMat.color.setHex(dark ? 0x0F172A : 0x3F3F46);
     pouredLineMat.opacity = dark ? 0.26 : 0.22;
     pouredMajorLineMat.color.setHex(dark ? 0x090D16 : 0x18181B);
-    pouredMajorLineMat.opacity = dark ? 0.58 : 0.52;
+    pouredMajorLineMat.opacity = dark ? 0.68 : 0.60;
+    basementLineMat.color.setHex(dark ? 0xCBD5E1 : 0x334155);
+    basementLineMat.opacity = dark ? 0.42 : 0.36;
     hemiLight.groundColor.setHex(dark ? 0x334155 : 0xD9D4C7);
 
     if (view.sun === 'morning') {
@@ -830,6 +833,7 @@ export function mountProgress3DScene(
     const prevCtxEdgeOpacity = contextEdgeMat.opacity;
     const prevPouredLineOpacity = pouredLineMat.opacity;
     const prevPouredMajorOpacity = pouredMajorLineMat.opacity;
+    const prevBasementLineOpacity = basementLineMat.opacity;
     const lineBoost = Math.min(1.55, exportDpr / Math.max(1, prevDpr));
     let result: string | null = null;
     try {
@@ -838,7 +842,8 @@ export function mountProgress3DScene(
       wireEdgeMat.opacity = Math.min(0.62, prevWireOpacity * lineBoost);
       contextEdgeMat.opacity = Math.min(0.68, prevCtxEdgeOpacity * lineBoost);
       pouredLineMat.opacity = Math.min(0.44, prevPouredLineOpacity * lineBoost);
-      pouredMajorLineMat.opacity = Math.min(0.82, prevPouredMajorOpacity * lineBoost);
+      pouredMajorLineMat.opacity = Math.min(0.88, prevPouredMajorOpacity * lineBoost);
+      basementLineMat.opacity = Math.min(0.62, prevBasementLineOpacity * lineBoost);
       result = captureCurrentCanvas(options, compassDeg);
     } catch {
       result = null;
@@ -847,6 +852,7 @@ export function mountProgress3DScene(
       contextEdgeMat.opacity = prevCtxEdgeOpacity;
       pouredLineMat.opacity = prevPouredLineOpacity;
       pouredMajorLineMat.opacity = prevPouredMajorOpacity;
+      basementLineMat.opacity = prevBasementLineOpacity;
       renderer.setPixelRatio(prevDpr);
       renderer.setSize(viewW, viewH, false);
       if (result && !disposed && !contextLost) {

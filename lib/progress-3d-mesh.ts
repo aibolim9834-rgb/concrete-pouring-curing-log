@@ -42,6 +42,8 @@ export interface FloorBatch {
   pouredMinorPosAttr: THREE.BufferAttribute;
   pouredMajorLines: THREE.LineSegments;
   pouredMajorPosAttr: THREE.BufferAttribute;
+  pouredBasementLines: THREE.LineSegments | null;
+  pouredBasementPosAttr: THREE.BufferAttribute | null;
   perimeterTemplate: Float32Array;
   entries: FloorMeshEntry[];
   boundsDirty: boolean;
@@ -212,12 +214,14 @@ function createFloorBatch(
   shape: THREE.Shape,
   perimeterTemplate: Float32Array,
   floorCapacity: number,
+  basementCapacity: number,
   shared: {
     pouredMat: THREE.MeshStandardMaterial;
     glassMat: THREE.MeshStandardMaterial;
     wireEdgeMat: THREE.LineBasicMaterial;
     pouredLineMat: THREE.LineBasicMaterial;
     pouredMajorLineMat: THREE.LineBasicMaterial;
+    basementLineMat: THREE.LineBasicMaterial;
   },
   parent: THREE.Group,
   disposables: SceneDisposables,
@@ -263,8 +267,11 @@ function createFloorBatch(
   wireLines.frustumCulled = false;
   wireLines.visible = false;
 
-  const makeDynamicPerimeterLines = (mat: THREE.LineBasicMaterial): { lines: THREE.LineSegments; attr: THREE.BufferAttribute } => {
-    const attr = new THREE.BufferAttribute(new Float32Array(cap * perimeterTemplate.length), 3);
+  const makeDynamicPerimeterLines = (
+    mat: THREE.LineBasicMaterial,
+    lineCap: number,
+  ): { lines: THREE.LineSegments; attr: THREE.BufferAttribute } => {
+    const attr = new THREE.BufferAttribute(new Float32Array(Math.max(1, lineCap) * perimeterTemplate.length), 3);
     attr.setUsage(THREE.DynamicDrawUsage);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', attr);
@@ -275,8 +282,11 @@ function createFloorBatch(
     lines.visible = false;
     return { lines, attr };
   };
-  const minor = makeDynamicPerimeterLines(shared.pouredLineMat);
-  const major = makeDynamicPerimeterLines(shared.pouredMajorLineMat);
+  const minor = makeDynamicPerimeterLines(shared.pouredLineMat, cap);
+  const major = makeDynamicPerimeterLines(shared.pouredMajorLineMat, cap);
+  const basement = basementCapacity > 0
+    ? makeDynamicPerimeterLines(shared.basementLineMat, basementCapacity)
+    : null;
 
   const batch: FloorBatch = {
     pouredInst,
@@ -290,6 +300,8 @@ function createFloorBatch(
     pouredMinorPosAttr: minor.attr,
     pouredMajorLines: major.lines,
     pouredMajorPosAttr: major.attr,
+    pouredBasementLines: basement?.lines ?? null,
+    pouredBasementPosAttr: basement?.attr ?? null,
     perimeterTemplate,
     entries: [],
     boundsDirty: true,
@@ -297,7 +309,18 @@ function createFloorBatch(
   pouredInst.userData = { slotEntries: pouredSlots, batch };
   glassInst.userData = { slotEntries: glassSlots, batch };
   parent.add(pouredInst, glassInst, wireLines, minor.lines, major.lines);
+  if (basement) parent.add(basement.lines);
   return batch;
+}
+
+function appendPerimeterAtY(dest: Float32Array, offset: number, perim: Float32Array, y: number): number {
+  let out = offset;
+  for (let k = 0; k < perim.length; k += 3) {
+    dest[out++] = perim[k];
+    dest[out++] = y;
+    dest[out++] = perim[k + 2];
+  }
+  return out;
 }
 
 /** 배치 내 모든 층의 표시 상태·색상·슬래브·와이어프레임·수평 층선을 GPU 버퍼에 일괄 패킹한다. */
@@ -312,11 +335,15 @@ export function syncFloorBatch(
   let wireOffset = 0;
   let minorOffset = 0;
   let majorOffset = 0;
+  let basementOffset = 0;
   const tpl = batch.wireTemplate;
   const wireArr = batch.wirePosAttr.array as Float32Array;
   const perim = batch.perimeterTemplate;
   const minorArr = batch.pouredMinorPosAttr.array as Float32Array;
   const majorArr = batch.pouredMajorPosAttr.array as Float32Array;
+  const basementArr = batch.pouredBasementPosAttr
+    ? (batch.pouredBasementPosAttr.array as Float32Array)
+    : null;
 
   for (const entry of batch.entries) {
     entry.pouredSlot = -1;
@@ -347,19 +374,13 @@ export function syncFloorBatch(
           const lineY = entry.slabY + SLAB_BAND_H;
           const isMajorFloor = entry.stage.order > 0 && entry.stage.order < 1000 && entry.stage.order % 5 === 0;
           if (isMajorFloor) {
-            for (let k = 0; k < perim.length; k += 3) {
-              majorArr[majorOffset++] = perim[k];
-              majorArr[majorOffset++] = lineY;
-              majorArr[majorOffset++] = perim[k + 2];
-            }
+            majorOffset = appendPerimeterAtY(majorArr, majorOffset, perim, lineY);
           } else {
-            for (let k = 0; k < perim.length; k += 3) {
-              minorArr[minorOffset++] = perim[k];
-              minorArr[minorOffset++] = lineY;
-              minorArr[minorOffset++] = perim[k + 2];
-            }
+            minorOffset = appendPerimeterAtY(minorArr, minorOffset, perim, lineY);
           }
         }
+      } else if (entry.isBasement && !entry.isTopPoured && perim.length > 0 && basementArr) {
+        basementOffset = appendPerimeterAtY(basementArr, basementOffset, perim, entry.y + entry.bodyH);
       }
     } else if (entry.showGlass) {
       const gSlot = glassCount++;
@@ -400,6 +421,12 @@ export function syncFloorBatch(
   batch.pouredMajorLines.geometry.setDrawRange(0, majorOffset / 3);
   batch.pouredMajorPosAttr.needsUpdate = true;
   batch.pouredMajorLines.visible = majorOffset > 0;
+
+  if (batch.pouredBasementLines && batch.pouredBasementPosAttr) {
+    batch.pouredBasementLines.geometry.setDrawRange(0, basementOffset / 3);
+    batch.pouredBasementPosAttr.needsUpdate = true;
+    batch.pouredBasementLines.visible = basementOffset > 0;
+  }
 }
 
 /** 호버된 단일 타설 층의 인스턴스 색상만 갱신한다. */
@@ -591,6 +618,7 @@ export function createBuildingMeshes(
     wireEdgeMat: THREE.LineBasicMaterial;
     pouredLineMat: THREE.LineBasicMaterial;
     pouredMajorLineMat: THREE.LineBasicMaterial;
+    basementLineMat: THREE.LineBasicMaterial;
     contextMat: THREE.MeshStandardMaterial;
     contextEdgeMat: THREE.LineBasicMaterial;
   },
@@ -638,7 +666,7 @@ export function createBuildingMeshes(
 
     const mainShape = makeShape(item.polygon);
     const mainPerim = buildPerimeterTemplate(item.polygon);
-    const mainBatch = createFloorBatch(mainShape, mainPerim, mainCount, shared, activeGroup, disposables);
+    const mainBatch = createFloorBatch(mainShape, mainPerim, mainCount, below.length, shared, activeGroup, disposables);
     const batches: FloorBatch[] = [mainBatch];
     interactMeshes.push(mainBatch.pouredInst, mainBatch.glassInst);
 
@@ -650,7 +678,7 @@ export function createBuildingMeshes(
       const phPerim = item.penthousePolygon
         ? buildPerimeterTemplate(item.penthousePolygon)
         : buildPerimeterTemplate(item.polygon, 0.56, [item.cx, item.cy]);
-      phBatch = createFloorBatch(phShape, phPerim, phStages.length, shared, activeGroup, disposables);
+      phBatch = createFloorBatch(phShape, phPerim, phStages.length, 0, shared, activeGroup, disposables);
       batches.push(phBatch);
       interactMeshes.push(phBatch.pouredInst, phBatch.glassInst);
     }
