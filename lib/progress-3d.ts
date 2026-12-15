@@ -98,6 +98,11 @@ const SIM_PALETTE = [
   '#93BCFF', '#FED2D0', '#78FAD1', '#DF9EEE', '#FED898', '#50D5AE',
 ] as const;
 
+/** 로컬 시간대 기준 오늘 날짜(YYYY-MM-DD)를 반환한다. */
+export function todayYmd(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 /** YYYY-MM-DD 문자열을 UTC 기준 일수 정수로 변환한다. */
 export function parseYmdDays(ymd: string): number | null {
   if (!validDate(ymd)) return null;
@@ -137,68 +142,104 @@ export function isHorizontalStructure(name: string, stages: readonly ProgressSta
   return aboveCount <= 3 && stages.length > 0;
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isPoint2D(value: unknown): value is Point2D {
   return Array.isArray(value)
     && value.length === 2
-    && typeof value[0] === 'number'
-    && Number.isFinite(value[0])
-    && typeof value[1] === 'number'
-    && Number.isFinite(value[1]);
+    && isFiniteNumber(value[0])
+    && isFiniteNumber(value[1]);
 }
 
 function isPolygon(value: unknown): value is Point2D[] {
   return Array.isArray(value) && value.length >= 3 && value.every(isPoint2D);
 }
 
+function parseRoad(raw: unknown): Site3DRoad | null {
+  if (!isPlainObject(raw)) return null;
+  if (!isFiniteNumber(raw.cx) || !isFiniteNumber(raw.cz) || !isPositiveNumber(raw.width) || !isPositiveNumber(raw.depth)) {
+    return null;
+  }
+  return { cx: raw.cx, cz: raw.cz, width: raw.width, depth: raw.depth };
+}
+
+function parsePark(raw: unknown): Site3DPark | null {
+  if (!isPlainObject(raw)) return null;
+  if (!isFiniteNumber(raw.cx) || !isFiniteNumber(raw.cz) || !isPositiveNumber(raw.rx) || !isPositiveNumber(raw.rz)) {
+    return null;
+  }
+  return { cx: raw.cx, cz: raw.cz, rx: raw.rx, rz: raw.rz };
+}
+
+function parseAmenity(raw: unknown): Site3DAmenity | null {
+  if (!isPlainObject(raw) || !isPolygon(raw.polygon)) return null;
+  const area = isFiniteNumber(raw.area) && raw.area >= 0 ? raw.area : 0;
+  const height = isPositiveNumber(raw.height) ? raw.height : undefined;
+  return { area, polygon: raw.polygon, height };
+}
+
 /** 외부에서 로드한 3D 도면 JSON이 유효한 Site3DLayout인지 검증한다. */
 export function validateSite3DLayout(raw: unknown): Site3DLayout | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  if (obj.version !== 1 || typeof obj.siteId !== 'string' || !isPolygon(obj.siteBoundary) || !Array.isArray(obj.buildings)) {
+  if (!isPlainObject(raw)) return null;
+  if (raw.version !== 1 || typeof raw.siteId !== 'string' || !isPolygon(raw.siteBoundary) || !Array.isArray(raw.buildings)) {
     return null;
   }
   const buildings: Site3DBuildingShape[] = [];
-  for (const item of obj.buildings) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    if (typeof rec.dong !== 'string' || typeof rec.cx !== 'number' || typeof rec.cy !== 'number' || !isPolygon(rec.polygon)) {
+  for (const item of raw.buildings) {
+    if (!isPlainObject(item)) continue;
+    if (typeof item.dong !== 'string' || !isFiniteNumber(item.cx) || !isFiniteNumber(item.cy) || !isPolygon(item.polygon)) {
       continue;
     }
     buildings.push({
-      id: typeof rec.id === 'string' ? rec.id : undefined,
-      dong: rec.dong,
-      num: typeof rec.num === 'number' ? rec.num : extractDongNumber(rec.dong) ?? undefined,
-      zone: rec.zone === 2 ? 2 : 1,
-      cx: rec.cx,
-      cy: rec.cy,
-      polygon: rec.polygon,
-      penthousePolygon: isPolygon(rec.penthousePolygon) ? rec.penthousePolygon : undefined,
-      contextFloors: typeof rec.contextFloors === 'number' && rec.contextFloors > 0 ? rec.contextFloors : undefined,
+      id: typeof item.id === 'string' ? item.id : undefined,
+      dong: item.dong,
+      num: isFiniteNumber(item.num) ? item.num : extractDongNumber(item.dong) ?? undefined,
+      zone: item.zone === 2 ? 2 : 1,
+      cx: item.cx,
+      cy: item.cy,
+      polygon: item.polygon,
+      penthousePolygon: isPolygon(item.penthousePolygon) ? item.penthousePolygon : undefined,
+      contextFloors: isPositiveNumber(item.contextFloors) ? item.contextFloors : undefined,
     });
   }
   if (!buildings.length) return null;
+  const roads = Array.isArray(raw.roads)
+    ? raw.roads.map(parseRoad).filter((r): r is Site3DRoad => r !== null)
+    : undefined;
+  const amenities = Array.isArray(raw.amenities)
+    ? raw.amenities.map(parseAmenity).filter((a): a is Site3DAmenity => a !== null)
+    : undefined;
   return {
     version: 1,
-    siteId: obj.siteId,
-    siteName: typeof obj.siteName === 'string' ? obj.siteName : '',
-    siteBoundary: obj.siteBoundary,
-    basementBoundary: isPolygon(obj.basementBoundary) ? obj.basementBoundary : undefined,
-    roads: Array.isArray(obj.roads) ? (obj.roads as Site3DRoad[]) : undefined,
-    park: obj.park && typeof obj.park === 'object' ? (obj.park as Site3DPark) : undefined,
-    zoneDivider: Array.isArray(obj.zoneDivider) && obj.zoneDivider.length === 2 && isPoint2D(obj.zoneDivider[0]) && isPoint2D(obj.zoneDivider[1])
-      ? [obj.zoneDivider[0], obj.zoneDivider[1]]
+    siteId: raw.siteId,
+    siteName: typeof raw.siteName === 'string' ? raw.siteName : '',
+    siteBoundary: raw.siteBoundary,
+    basementBoundary: isPolygon(raw.basementBoundary) ? raw.basementBoundary : undefined,
+    roads,
+    park: parsePark(raw.park) ?? undefined,
+    zoneDivider: Array.isArray(raw.zoneDivider) && raw.zoneDivider.length === 2 && isPoint2D(raw.zoneDivider[0]) && isPoint2D(raw.zoneDivider[1])
+      ? [raw.zoneDivider[0], raw.zoneDivider[1]]
       : undefined,
-    amenities: Array.isArray(obj.amenities)
-      ? (obj.amenities as Site3DAmenity[]).filter(a => a && isPolygon(a.polygon))
-      : undefined,
+    amenities,
     buildings,
   };
 }
 
 /** 실제 타설 기록 뒤에 미타설 층을 7일(옥탑 10일) 주기로 이어 붙인 완공 시뮬레이션 기록을 생성한다. */
-export function buildSimRecords(building: ProgressBuilding, fallbackStart = '2026-12-14'): Record<string, SimFloorRecord> {
+export function buildSimRecords(building: ProgressBuilding, fallbackStart?: string): Record<string, SimFloorRecord> {
   const sorted = [...building.stages].sort((a, c) => a.order - c.order);
-  let lastDays = parseYmdDays(fallbackStart) ?? parseYmdDays('2026-12-14')!;
+  const resolvedFallback = fallbackStart && validDate(fallbackStart) ? fallbackStart : todayYmd();
+  let lastDays = parseYmdDays(resolvedFallback) ?? parseYmdDays(todayYmd())!;
   let hasActual = false;
   for (const s of sorted) {
     const rec = building.records[s.id];
@@ -254,14 +295,43 @@ function findMatchingShape(
   return null;
 }
 
+function computePointBounds(pts: readonly Point2D[]): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  if (!pts.length) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const x = pts[i][0];
+    const y = pts[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
 function computeSceneBounds(boundary: readonly Point2D[], buildings: readonly Resolved3DBuilding[]): { centerX: number; centerZ: number; span: number } {
-  const pts: Point2D[] = [...boundary];
-  for (const b of buildings) pts.push(...b.polygon);
-  if (!pts.length) return { centerX: 0, centerZ: 0, span: 120 };
-  const xs = pts.map(p => p[0]);
-  const ys = pts.map(p => p[1]);
-  const minX = Math.min(...xs), maxX = Math.max(...xs);
-  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let hasPoint = false;
+  const expand = (pts: readonly Point2D[]): void => {
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i][0];
+      const y = pts[i][1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      hasPoint = true;
+    }
+  };
+  expand(boundary);
+  for (const b of buildings) expand(b.polygon);
+  if (!hasPoint) return { centerX: 0, centerZ: 0, span: 120 };
   return {
     centerX: (minX + maxX) / 2,
     centerZ: -((minY + maxY) / 2),
@@ -306,9 +376,8 @@ export function resolve3DScene(
   const rows = Math.ceil(unmatched.length / cols);
   const spacingX = 52;
   const spacingY = 44;
-  const baseOffsetY = layout && matched.length > 0
-    ? Math.min(...layout.siteBoundary.map(p => p[1])) - 42
-    : 0;
+  const layoutBounds = layout && matched.length > 0 ? computePointBounds(layout.siteBoundary) : null;
+  const baseOffsetY = layoutBounds ? layoutBounds.minY - 42 : 0;
 
   unmatched.forEach((b, idx) => {
     const r = Math.floor(idx / cols);
@@ -333,12 +402,12 @@ export function resolve3DScene(
   const siteBoundary = layout
     ? layout.siteBoundary
     : (() => {
-      const allPts = matched.flatMap(b => b.polygon);
-      if (!allPts.length) return rectPolygon(0, 0, 60, 45);
-      const minX = Math.min(...allPts.map(p => p[0])) - 24;
-      const maxX = Math.max(...allPts.map(p => p[0])) + 24;
-      const minY = Math.min(...allPts.map(p => p[1])) - 24;
-      const maxY = Math.max(...allPts.map(p => p[1])) + 24;
+      const b = computePointBounds(matched.flatMap(item => item.polygon));
+      if (!b) return rectPolygon(0, 0, 60, 45);
+      const minX = b.minX - 24;
+      const maxX = b.maxX + 24;
+      const minY = b.minY - 24;
+      const maxY = b.maxY + 24;
       return [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]] as Point2D[];
     })();
 
@@ -373,7 +442,7 @@ export function build3DTimeline(
     }
   }
   dates.sort();
-  if (!dates.length) return [validDate(fallbackDate) ? fallbackDate : '2026-12-14'];
+  if (!dates.length) return [validDate(fallbackDate) ? fallbackDate : todayYmd()];
   const minD = parseYmdDays(dates[0])!;
   const maxD = parseYmdDays(dates[dates.length - 1])!;
   const span = maxD - minD;

@@ -423,6 +423,129 @@ await check('sanitizes 3D PNG filenames, decodes PNG data URLs synchronously, an
   assert.equal(await shareUnsupported.share3DPngFile(fakeFile, '제목'), 'unsupported');
 });
 
+await check('filters malformed CAD subfields without dropping valid layouts, uses local todayYmd, handles large polygons, and falls back in PNG export', () => {
+  const validPoly = [[0, 0], [10, 0], [10, 10]];
+  const mixed = p3d.validateSite3DLayout({
+    version: 1,
+    siteId: 'test-site',
+    siteBoundary: [[0, 0], [100, 0], [100, 100], [0, 100]],
+    park: [],
+    roads: [
+      { cx: 0, cz: 0, width: -5, depth: 10 },
+      { cx: 10, cz: 20, width: 8, depth: 12 },
+    ],
+    amenities: [
+      { polygon: validPoly, area: 'bad', height: -3 },
+      { polygon: [[0, 0]], area: 100 },
+    ],
+    buildings: [
+      { dong: '999동', cx: Infinity, cy: 0, polygon: validPoly },
+      { dong: '101동', cx: 10, cy: 20, polygon: validPoly },
+    ],
+  });
+  assert(mixed !== null);
+  assert.equal(mixed.buildings.length, 1);
+  assert.equal(mixed.buildings[0].dong, '101동');
+  assert.equal(mixed.park, undefined);
+  assert.equal(mixed.roads.length, 1);
+  assert.equal(mixed.roads[0].width, 8);
+  assert.equal(mixed.amenities.length, 1);
+  assert.equal(mixed.amenities[0].area, 0);
+  assert.equal(mixed.amenities[0].height, undefined);
+
+  const badPark = p3d.validateSite3DLayout({
+    version: 1,
+    siteId: 'test-site',
+    siteBoundary: [[0, 0], [100, 0], [100, 100]],
+    park: { cx: Number.NaN, cz: 0, rx: 10, rz: 10 },
+    buildings: [{ dong: '101동', cx: 0, cy: 0, polygon: validPoly }],
+  });
+  assert(badPark !== null && badPark.park === undefined);
+
+  // 로컬 날짜 헬퍼와 빈 fallbackDate 폴백 검증
+  assert.equal(p3d.todayYmd(new Date(2026, 0, 5)), '2026-01-05');
+  const today = p3d.todayYmd();
+  const emptyScene = p3d.resolve3DScene(
+    [{ id: 'b1', name: '101동', stages: [{ id: 'f1', name: '1F', order: 1 }], records: {} }],
+    null,
+    '',
+  );
+  assert.deepEqual(Array.from(p3d.build3DTimeline(emptyScene.buildings, 'actual', '')), [today]);
+
+  // 대형 좌표(6,000점) 경계 계산 시 spread 스택 오버플로우 없이 동작해야 한다.
+  const largePoly = Array.from({ length: 6000 }, (_, i) => [Math.cos(i) * 50, Math.sin(i) * 40]);
+  const bigScene = p3d.resolve3DScene(
+    [{ id: 'b1', name: '101동', stages: [{ id: 'f1', name: '1F', order: 1 }], records: {} }],
+    {
+      version: 1,
+      siteId: 'big',
+      siteName: 'big',
+      siteBoundary: largePoly,
+      buildings: [{ dong: '101동', cx: 0, cy: 0, polygon: largePoly }],
+    },
+    '2026-12-15',
+  );
+  assert(Number.isFinite(bigScene.span) && bigScene.span >= 85);
+
+  // traceRoundedRect 폴백 및 export3DCanvasPng 예외 폴백 검증
+  const exporter = load('lib/progress-3d-export.ts', { three: {}, './progress-3d': p3d }, {
+    document: {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          drawImage: () => { throw new Error('tainted or OOM'); },
+        }),
+      }),
+    },
+  });
+  const nativeCalls = [];
+  exporter.traceRoundedRect({
+    beginPath: () => nativeCalls.push('begin'),
+    moveTo: () => nativeCalls.push('move'),
+    lineTo: () => nativeCalls.push('line'),
+    quadraticCurveTo: () => nativeCalls.push('quad'),
+    closePath: () => nativeCalls.push('close'),
+    roundRect: () => nativeCalls.push('roundRect'),
+  }, 0, 0, 100, 40, 8);
+  assert.deepEqual(nativeCalls, ['begin', 'roundRect']);
+
+  const fallbackCalls = [];
+  exporter.traceRoundedRect({
+    beginPath: () => fallbackCalls.push('begin'),
+    moveTo: () => fallbackCalls.push('move'),
+    lineTo: () => fallbackCalls.push('line'),
+    quadraticCurveTo: () => fallbackCalls.push('quad'),
+    closePath: () => fallbackCalls.push('close'),
+  }, 0, 0, 100, 40, 8);
+  assert.equal(fallbackCalls.filter(c => c === 'quad').length, 4);
+  assert.equal(fallbackCalls[fallbackCalls.length - 1], 'close');
+
+  const firstFallback = exporter.export3DCanvasPng({
+    srcCanvas: { width: 100, height: 100, toDataURL: () => 'data:image/png;base64,RAW' },
+    anchors: [],
+    camera: {},
+    projVec: {},
+    theme: 'dark',
+    showLabels: false,
+    showContext: false,
+    options: { title: 't', subtitle: 's', dark: true },
+  });
+  assert.equal(firstFallback, 'data:image/png;base64,RAW');
+
+  const bothFailed = exporter.export3DCanvasPng({
+    srcCanvas: { width: 100, height: 100, toDataURL: () => { throw new Error('oom'); } },
+    anchors: [],
+    camera: {},
+    projVec: {},
+    theme: 'dark',
+    showLabels: false,
+    showContext: false,
+    options: { title: 't', subtitle: 's', dark: true },
+  });
+  assert.equal(bothFailed, null);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

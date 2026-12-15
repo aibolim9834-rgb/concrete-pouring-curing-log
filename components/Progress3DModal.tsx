@@ -123,6 +123,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const compassDialRef = useRef<HTMLSpanElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
   const keyboardFocusRef = useRef<boolean>(false);
+  const prefsMountedRef = useRef<boolean>(false);
 
   const cachedInitial = getCachedSite3DLayout(site.id);
   const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
@@ -132,6 +133,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [sceneRetryKey, setSceneRetryKey] = useState(0);
   const [canSharePng] = useState<boolean>(detect3DPngShareSupport);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [initialPrefs] = useState(() => loadProgress3DPrefs(typeof window !== 'undefined' ? window.localStorage : null));
   const [mode, setMode] = useState<Progress3DMode>('actual');
   // 저장된 설정이 없을 때는 다크 스튜디오를 기본 테마로 시작한다.
@@ -148,11 +150,22 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
   const [usedMonths, setUsedMonths] = useState<[string, string][]>([]);
 
-  // 사용자가 고른 테마·태양·표시 옵션을 브라우저 저장소에 기억한다.
+  // 사용자가 테마·태양·표시 옵션을 바꿀 때만 브라우저 저장소에 기록한다(초기 마운트 재기록 생략).
   useEffect(() => {
+    if (!prefsMountedRef.current) {
+      prefsMountedRef.current = true;
+      return;
+    }
     if (typeof window === 'undefined') return;
     saveProgress3DPrefs(window.localStorage, { theme, sun, showContext, showWire, showLabels });
   }, [theme, sun, showContext, showWire, showLabels]);
+
+  // PNG 내보내기 실패 경고는 4초 뒤 자동으로 닫는다.
+  useEffect(() => {
+    if (!exportError) return;
+    const timer = window.setTimeout(() => setExportError(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [exportError]);
 
   // 현장 실측 3D JSON을 메모리 캐시 우선으로 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
   useEffect(() => {
@@ -195,6 +208,32 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   const [dateIdx, setDateIdx] = useState<number>(() => Math.max(0, timeline.length - 1));
   const prevTimelineRef = useRef<string[]>(timeline);
+
+  const activeBasis = timeline[Math.min(dateIdx, Math.max(0, timeline.length - 1))] ?? initialBasis;
+  const kpi = useMemo(() => compute3DKpi(sceneData.buildings, activeBasis, mode), [sceneData.buildings, activeBasis, mode]);
+
+  const latestViewRef = useRef<Progress3DViewState>({
+    basis: activeBasis,
+    mode,
+    theme,
+    sun,
+    xray,
+    showContext,
+    showWire,
+    showLabels,
+    playing,
+  });
+
+  useEffect(() => {
+    latestViewRef.current = { basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing };
+  }, [activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing]);
+
+  const togglePlay = useCallback((): void => {
+    if (!latestViewRef.current.playing) {
+      setDateIdx(idx => (idx >= timeline.length - 1 ? 0 : idx));
+    }
+    setPlaying(prev => !prev);
+  }, [timeline.length]);
 
   // 모달 열림 시 키보드 포커스를 내부로 이동하고 닫힐 때 원래 버튼으로 복원한다.
   useEffect(() => {
@@ -269,10 +308,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       if (timeline.length <= 1) return;
       e.preventDefault();
       if (action === 'togglePlay') {
-        if (!latestViewRef.current.playing) {
-          setDateIdx(idx => (idx >= timeline.length - 1 ? 0 : idx));
-        }
-        setPlaying(prev => !prev);
+        togglePlay();
       } else if (action === 'stepPrev') {
         setPlaying(false);
         setDateIdx(idx => Math.max(0, idx - 1));
@@ -287,7 +323,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose, timeline.length]);
+  }, [onClose, timeline.length, togglePlay]);
 
   useEffect(() => {
     if (prevTimelineRef.current === timeline) return;
@@ -295,22 +331,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     setPlaying(false);
     setDateIdx(Math.max(0, timeline.length - 1));
   }, [timeline]);
-
-  const activeBasis = timeline[Math.min(dateIdx, Math.max(0, timeline.length - 1))] ?? initialBasis;
-  const kpi = useMemo(() => compute3DKpi(sceneData.buildings, activeBasis, mode), [sceneData.buildings, activeBasis, mode]);
-
-  const latestViewRef = useRef<Progress3DViewState>({
-    basis: activeBasis,
-    mode,
-    theme,
-    sun,
-    xray,
-    showContext,
-    showWire,
-    showLabels,
-    playing,
-  });
-  latestViewRef.current = { basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing };
 
   // 모달 오버레이·HUD를 1프레임 먼저 페인트한 뒤 Three.js WebGL 씬을 마운트해 클릭 즉각 반응성을 확보한다.
   useEffect(() => {
@@ -407,11 +427,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const toggleWire = useCallback((): void => setShowWire(v => !v), []);
   const toggleLabels = useCallback((): void => setShowLabels(v => !v), []);
 
-  const togglePlay = (): void => {
-    if (!playing && dateIdx >= timeline.length - 1) setDateIdx(0);
-    setPlaying(p => !p);
-  };
-
   const sceneUnavailable = Boolean(webglError) || contextLost;
 
   const handleRetryScene = (): void => {
@@ -423,18 +438,27 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const capturePngData = (): { url: string; filename: string; title: string } | null => {
     const ctrl = controllerRef.current;
     if (!ctrl || sceneUnavailable) return null;
-    const topSuffix = kpi.topLabel && kpi.topLabel !== '-' ? `  |  최고 ${kpi.topLabel}` : '';
-    const title = `${site.name} · 3D 타설현황`;
-    const url = ctrl.exportPng({
-      title,
-      subtitle: `${activeBasis} 기준  |  완료 ${kpi.done}/${kpi.total}층 (${kpi.percent.toFixed(1)}%)${topSuffix}`,
-      dark: theme === 'dark',
-      badge: sceneData.hasCadLayout ? '실측 도면' : '자동 배치',
-      badgeIsCad: sceneData.hasCadLayout,
-      usedMonths,
-    });
-    if (!url) return null;
-    return { url, filename: sanitize3DPngFilename(site.name, activeBasis), title };
+    try {
+      const topSuffix = kpi.topLabel && kpi.topLabel !== '-' ? `  |  최고 ${kpi.topLabel}` : '';
+      const title = `${site.name} · 3D 타설현황`;
+      const url = ctrl.exportPng({
+        title,
+        subtitle: `${activeBasis} 기준  |  완료 ${kpi.done}/${kpi.total}층 (${kpi.percent.toFixed(1)}%)${topSuffix}`,
+        dark: theme === 'dark',
+        badge: sceneData.hasCadLayout ? '실측 도면' : '자동 배치',
+        badgeIsCad: sceneData.hasCadLayout,
+        usedMonths,
+      });
+      if (!url) {
+        setExportError('PNG 이미지를 만들지 못했습니다. 다시 시도해주세요.');
+        return null;
+      }
+      setExportError('');
+      return { url, filename: sanitize3DPngFilename(site.name, activeBasis), title };
+    } catch {
+      setExportError('PNG 이미지를 만들지 못했습니다. 다시 시도해주세요.');
+      return null;
+    }
   };
 
   const triggerPngDownload = (url: string, filename: string): void => {
@@ -564,6 +588,16 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             </button>
           </div>
         </header>
+
+        {exportError && (
+          <div
+            className="p3d-card"
+            role="alert"
+            style={{ alignSelf: 'flex-end', fontSize: '12px', fontWeight: 700, color: '#EA580C' }}
+          >
+            <span>{exportError}</span>
+          </div>
+        )}
 
         {drawerOpen && (
           <div className="p3d-mob-drawer" role="region" aria-label="3D 보기 설정">
