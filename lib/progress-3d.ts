@@ -583,3 +583,10 @@ export function buildPngLegendItems(
     { label: '미타설', color: '', glass: true },
   ];
 }
+
+/** 카메라→타깃 수평 벡터(dx, dz)에서 진북(-Z) 기준 2D 나침반 회전각(도)을 계산한다. */
+export function compute3DCompassDegrees(dx: number, dz: number): number {
+  if (Math.hypot(dx, dz) < 1e-6) return 0;
+  const deg = Math.round((Math.atan2(dx, dz) * 180) / Math.PI);
+  return Object.is(deg, -0) ? 0 : deg;
+}

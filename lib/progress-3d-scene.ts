@@ -4,6 +4,7 @@ import { shortDate } from './date-only';
 import type { ProgressStage } from './pouring-progress';
 import {
   buildPngLegendItems,
+  compute3DCompassDegrees,
   diffPourDays,
   parseYmdDays,
   PngLabelSeed,
@@ -74,6 +75,7 @@ export interface Progress3DExportOptions {
 export interface Progress3DController {
   update: (next: Progress3DViewState) => { usedMonths: [string, string][] };
   setCameraPreset: (preset: CameraPreset) => void;
+  alignNorth: () => void;
   exportPng: (options: Progress3DExportOptions) => string;
   dispose: () => void;
 }
@@ -756,6 +758,7 @@ export function mountProgress3DScene(
     onLabels?: (labels: Progress3DLabelItem[]) => void;
     labelsContainer?: HTMLElement | null;
     tooltipElement?: HTMLElement | null;
+    compassElement?: HTMLElement | null;
   },
 ): Progress3DController {
   const isCompact = container.clientWidth <= 760;
@@ -899,6 +902,20 @@ export function mountProgress3DScene(
   const projVec = new THREE.Vector3();
   const prevCamPos = new THREE.Vector3();
   const prevTarget = new THREE.Vector3();
+  let lastCompassDeg = Number.NaN;
+
+  const syncCompass = (): void => {
+    const el = callbacks.compassElement;
+    if (!el) return;
+    const deg = compute3DCompassDegrees(
+      camera.position.x - controls.target.x,
+      camera.position.z - controls.target.z,
+    );
+    if (deg !== lastCompassDeg) {
+      lastCompassDeg = deg;
+      el.style.transform = `rotate(${deg}deg)`;
+    }
+  };
 
   const syncLabels = (): void => {
     const w = viewW;
@@ -999,6 +1016,7 @@ export function mountProgress3DScene(
       controls.update();
       renderer.render(scene, camera);
       syncLabels();
+      syncCompass();
       moved = camera.position.distanceToSquared(prevCamPos) > 1e-6
         || controls.target.distanceToSquared(prevTarget) > 1e-6;
     } finally {
@@ -1029,6 +1047,23 @@ export function mountProgress3DScene(
       p1: new THREE.Vector3(...next.pos),
       t0v: controls.target.clone(),
       t1v: new THREE.Vector3(...next.target),
+    };
+    scheduleRender();
+  };
+
+  const alignNorth = (): void => {
+    wheelZoomRemaining = 0;
+    const dx = camera.position.x - controls.target.x;
+    const dy = camera.position.y - controls.target.y;
+    const dz = camera.position.z - controls.target.z;
+    const horiz = Math.max(40, Math.hypot(dx, dz));
+    camAnim = {
+      t0: performance.now(),
+      dur: 480,
+      p0: camera.position.clone(),
+      p1: new THREE.Vector3(controls.target.x, controls.target.y + dy, controls.target.z + horiz),
+      t0v: controls.target.clone(),
+      t1v: controls.target.clone(),
     };
     scheduleRender();
   };
@@ -1647,5 +1682,5 @@ export function mountProgress3DScene(
     }
   };
 
-  return { update, setCameraPreset, exportPng, dispose };
+  return { update, setCameraPreset, alignNorth, exportPng, dispose };
 }

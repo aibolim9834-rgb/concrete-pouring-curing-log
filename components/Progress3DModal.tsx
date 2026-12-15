@@ -103,6 +103,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const compassDialRef = useRef<HTMLSpanElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
 
   const cachedInitial = getCachedSite3DLayout(site.id);
@@ -211,6 +212,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         ctrl = mountProgress3DScene(viewportRef.current, sceneData, {
           tooltipElement: tooltipRef.current,
           labelsContainer: labelsRef.current,
+          compassElement: compassDialRef.current,
         });
         controllerRef.current = ctrl;
         const res = ctrl.update(latestViewRef.current);
@@ -264,6 +266,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   const handleCamera = useCallback((preset: CameraPreset): void => {
     controllerRef.current?.setCameraPreset(preset);
+  }, []);
+  const handleAlignNorth = useCallback((): void => {
+    controllerRef.current?.alignNorth();
   }, []);
   const handleMobileCamera = useCallback((preset: CameraPreset): void => {
     controllerRef.current?.setCameraPreset(preset);
@@ -379,6 +384,28 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           </div>
         )}
       </div>
+
+      <button
+        type="button"
+        className="p3d-compass"
+        onClick={handleAlignNorth}
+        hidden={!!webglError}
+        title="정북 정렬"
+        aria-label="방위 나침반 (정북 정렬)"
+      >
+        <span ref={compassDialRef} className="p3d-compass-dial" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1.2" />
+            <line x1="24" y1="3" x2="24" y2="7" stroke="#EA580C" strokeWidth="1.8" />
+            <line x1="24" y1="41" x2="24" y2="45" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.2" />
+            <line x1="3" y1="24" x2="7" y2="24" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.2" />
+            <line x1="41" y1="24" x2="45" y2="24" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.2" />
+            <polygon points="24,10 28.2,24 24,21.5 19.8,24" fill="#EA580C" />
+            <polygon points="24,38 28.2,24 24,26.5 19.8,24" fill="currentColor" fillOpacity="0.28" />
+            <text x="24" y="13.5" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#EA580C" dy="-4.2">N</text>
+          </svg>
+        </span>
+      </button>
 
       <footer className="p3d-bottom-hud">
         <button type="button" className="p3d-btn is-primary" onClick={togglePlay} disabled={timeline.length <= 1}>

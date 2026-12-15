@@ -264,6 +264,12 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   );
   assert.equal(monthLegend[0].color, '#F9A8D4');
   assert.equal(p3d.buildPngLegendItems('month', []).length, 3);
+
+  assert.equal(p3d.compute3DCompassDegrees(0, 120), 0);
+  assert.equal(p3d.compute3DCompassDegrees(120, 0), 90);
+  assert.equal(p3d.compute3DCompassDegrees(0, -120), 180);
+  assert.equal(p3d.compute3DCompassDegrees(-120, 0), -90);
+  assert.equal(p3d.compute3DCompassDegrees(0, 0), 0);
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
