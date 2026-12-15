@@ -15,7 +15,7 @@ import { applyMonthColor, clearProgressColor, fillMonthColors, progressColor, re
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Site } from '@/lib/types';
-import { buildingLabel, completedStages, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
+import { buildingLabel, completedStages, computeProgressRowSnapDelta, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
 import { reorderBuildings } from '@/lib/progress-structure';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
 import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, readCachedProgress, saveProgressWithRebase } from '@/lib/progress-storage';
@@ -170,10 +170,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const stageIdRef = useRef(''); stageIdRef.current = stageId;
   const document = snapshot?.document || emptyProgress();
   const filteredBuildings = document.buildings.filter(b => filter === 'all' || b.id === filter);
-  const activeMobileBuildingId = isPhone && filter === 'all' && document.buildings.length > 1
-    ? (document.buildings.some(b => b.id === buildingId) ? buildingId : document.buildings[0].id)
+  const activeMobileBuildingId = isPhone && document.buildings.length > 1
+    ? (filter !== 'all' && document.buildings.some(b => b.id === filter)
+      ? filter
+      : (document.buildings.some(b => b.id === buildingId) ? buildingId : document.buildings[0].id))
     : undefined;
   const visible = activeMobileBuildingId ? document.buildings.filter(b => b.id === activeMobileBuildingId) : filteredBuildings;
+  const activeMobileLabel = activeMobileBuildingId
+    ? (buildingLabel(visible[0]?.name || '').replace(/\s*[(（].*$/, '') || buildingLabel(visible[0]?.name || ''))
+    : '';
   const [selectedBuildingId, selectedStageId] = selected.length === 1 ? selected[0].split(':') : [];
   const selectedBuilding = document.buildings.find(b => b.id === selectedBuildingId);
   const selectedStage = selectedBuilding?.stages.find(s => s.id === selectedStageId);
@@ -403,9 +408,52 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     const node=revealRef.current && cellNodes.current.get(revealRef.current);
     if(!node)return;
     revealRef.current=null;
+    const bar=stickyRef.current, wrap=tableWrapRef.current;
+    const head=wrap?.querySelector('thead');
+    const preSticky=bar && getComputedStyle(bar).position==='sticky' ? bar.getBoundingClientRect().bottom : 0;
+    const preFloatBottom=preSticky + (head ? head.getBoundingClientRect().height : 0);
     const box=node.getBoundingClientRect();
-    if(box.top<0 || box.bottom>window.innerHeight || box.left<0 || box.right>window.innerWidth)node.scrollIntoView({block:'center',inline:'center'});
+    if(box.top<preFloatBottom || box.bottom>window.innerHeight || box.left<0 || box.right>window.innerWidth) {
+      node.scrollIntoView({block:'center',inline:'center'});
+    }
+    const snapToRowBoundary = () => {
+      if (!bar || !wrap || !head || getComputedStyle(bar).position !== 'sticky') return;
+      const postSticky = bar.getBoundingClientRect().bottom;
+      if (head.getBoundingClientRect().bottom >= postSticky + 1) return;
+      const floatHeader = wrap.parentElement?.querySelector<HTMLElement>('.progress-float-header');
+      const floatBottom = floatHeader ? floatHeader.getBoundingClientRect().bottom : postSticky + head.getBoundingClientRect().height;
+      const rows = Array.from(wrap.querySelectorAll<HTMLTableRowElement>('tbody > tr')).map(tr => {
+        // rowSpan이 걸린 상단 하늘 셀(progress-sky)이 tr 높이를 부풀리지 않도록 단일 행 층 셀(th) 기준으로 측정한다.
+        const r = (tr.querySelector<HTMLElement>('th.progress-floor-cell') ?? tr).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      });
+      const maxDown = Math.max(0, window.document.documentElement.scrollHeight - window.innerHeight - window.scrollY);
+      const delta = computeProgressRowSnapDelta(floatBottom, rows, maxDown);
+      if (delta !== 0) window.scrollBy({ top: delta, behavior: 'auto' });
+    };
+    snapToRowBoundary();
+    // 가로 스크롤바·플로팅 헤더가 ResizeObserver·rAF로 안착한 직후 실제 하단 경계에 맞춰 최종 정렬한다.
+    let cancelled = false;
+    const cancelSnap = () => { cancelled = true; };
+    window.addEventListener('wheel', cancelSnap, { passive: true, once: true });
+    window.addEventListener('pointerdown', cancelSnap, { passive: true, once: true });
+    window.addEventListener('keydown', cancelSnap, { passive: true, once: true });
+    const runSnap = () => { if (!cancelled) snapToRowBoundary(); };
+    requestAnimationFrame(() => requestAnimationFrame(runSnap));
+    const timer = window.setTimeout(() => {
+      runSnap();
+      window.removeEventListener('wheel', cancelSnap);
+      window.removeEventListener('pointerdown', cancelSnap);
+      window.removeEventListener('keydown', cancelSnap);
+    }, 160);
     node.focus({preventScroll:true});
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('wheel', cancelSnap);
+      window.removeEventListener('pointerdown', cancelSnap);
+      window.removeEventListener('keydown', cancelSnap);
+    };
   });
   // Arrow keys move up/down within the building's own stages, and left/right across planned/actual and adjacent buildings.
   function moveCell(e: React.KeyboardEvent<HTMLButtonElement>, bid: string, sid: string, field: 'planned' | 'actual') {
@@ -749,7 +797,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       </div></div>
     {(error || stale) && <div className="progress-error"><p role="alert">{error || '저장된 현황을 다시 불러와주세요.'}</p>{stale && <button type="button" className="ui-button" disabled={saving} onClick={reload}>새로 불러오기</button>}</div>}<p className="sr-only" role="status">{saving ? '저장 중입니다.' : notice}</p>
     <div className="progress-toolbar-row print:hidden">
-      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label>표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setMobileEditorOpen(false); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setMobileEditorOpen(false); }} />여러 칸 선택</label><span className="ui-note">{visible.length}개 동 표시 · {selected.length}칸 선택</span>{!readOnly && <button type="button" className="ui-button progress-fill-months-btn" disabled={!snapshot || saving || stale || !!inlineEdit} title="타설일이 있는데 색이 없는 모든 칸을 그 달의 색으로 일괄 채웁니다." onClick={() => { void fillMonths(); }}>전체 월별 색 채우기</button>}</fieldset>
+      <fieldset disabled={!snapshot || saving || stale || !!inlineEdit} className="progress-controls"><label>기준일<ShortDateInput label="기준일" value={basis} onChange={v=>{if(validDate(v))setBasis(v);}}/></label><label className="progress-building-filter">표시할 동<select value={filter} onChange={e => { setFilter(e.target.value); setSelected([]); setMobileEditorOpen(false); setNotice('표시할 동이 바뀌어 선택을 해제했습니다.'); }}><option value="all">전체 동</option>{document.buildings.map(b => <option key={b.id} value={b.id}>{buildingLabel(b.name)}</option>)}</select></label><label className="progress-check"><input type="checkbox" checked={multiple} onChange={e => { setMultiple(e.target.checked); setSelected([]); setMobileEditorOpen(false); }} />여러 칸 선택</label><span className="ui-note">{activeMobileBuildingId ? `${document.buildings.length}개 동 중 ${activeMobileLabel} · ${selected.length}칸 선택` : `${visible.length}개 동 표시 · ${selected.length}칸 선택`}</span>{!readOnly && <button type="button" className="ui-button progress-fill-months-btn" disabled={!snapshot || saving || stale || !!inlineEdit} title="타설일이 있는데 색이 없는 모든 칸을 그 달의 색으로 일괄 채웁니다." onClick={() => { void fillMonths(); }}>전체 월별 색 채우기</button>}</fieldset>
       <span className="progress-toolbar-divider" aria-hidden="true" />
       <section className={cn('progress-selection-tools', !mobileEditorOpen && 'is-mobile-collapsed')} aria-label="선택 항목 설정"><fieldset disabled={!snapshot || saving || stale || readOnly || !!inlineEdit}>{renderCellEditor()}</fieldset></section>
     </div>
@@ -760,15 +808,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       layoutKey={panel ?? ''}
       canReorder={!activeMobileBuildingId && !!snapshot && !saving && !stale && !readOnly && !inlineEdit && filter === 'all' && visible.length > 1}
       onReorder={(fromId, toIndex) => { void reorderBuilding(fromId, toIndex); }}
-      onPick={id => { if (activeMobileBuildingId) { setBuildingId(id); setStageId(''); setSelected([]); setMobileEditorOpen(false); } else if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
+      onPick={id => { if (activeMobileBuildingId) { if (filter !== 'all') setFilter('all'); setBuildingId(id); setStageId(''); setSelected([]); setMobileEditorOpen(false); } else if (id !== buildingId) { setBuildingId(id); setStageId(''); } }}/>
     </div>
     </div>
     <ProgressPrint buildings={filteredBuildings} siteName={site.name} basis={basis} ink={ink}/>
     <div className={cn('progress-work', panel && 'has-panel')}>
       <div><ProgressFloatingHeader wrapRef={tableWrapRef} buildings={floatBuildings} layoutKey={panel ?? ''}/>{!document.buildings.length ? <div className="progress-empty"><h3 className="ui-section-title">등록된 동이 없습니다</h3><p>동 이름과 지상·지하 층수를 입력하면 버림·기초·PH1·PH2를 포함한 표가 만들어집니다.</p><button className="ui-button ui-primary" disabled={!snapshot || readOnly} onClick={openBuildingForm}>+ 첫 동 추가</button></div> : <div ref={tableWrapRef} className="progress-table-wrap progress-comparison-wrap" tabIndex={0} role="region" aria-label="동별 입면 정렬 예정일 타설일 비교표">
-        <table className="progress-table progress-comparison-table progress-elevation-table" style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
+        <table className="progress-table progress-comparison-table progress-elevation-table" data-mobile-fit={isPhone && visible.length === 1 && actualExtraWidth(visible[0]) === 0 ? 'true' : undefined} style={{ '--progress-building-count': visible.length || 1, '--progress-editor-count': 0, '--progress-extra-width': `${visible.reduce((sum, b) => sum + actualExtraWidth(b), 0)}px` } as React.CSSProperties}>
           <caption>{site.name} 타설현황 · {shortDate(basis)} 기준 · 동별 입면 정렬(층·예정일·타설일·차이)</caption>
-          {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}
+          {visible.map(b => <colgroup key={b.id}><col className="comparison-floor-col"/><col className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'planned' && 'is-editing')}/><col data-col-field="actual" className={cn('comparison-date-col',inlineEdit?.bid === b.id && inlineEdit.field === 'actual' && 'is-editing')} style={actualExtraWidth(b) ? { width: `calc(var(${inlineEdit?.bid === b.id && inlineEdit.field === 'actual' ? '--progress-edit-width' : '--progress-date-width'}) + ${actualExtraWidth(b)}px)` } : undefined}/><col className="comparison-gap-col"/></colgroup>)}
           <thead>
             <tr>{visible.map(b => { const done = completedStages(b, basis); return <th scope="colgroup" colSpan={4} key={b.id} className="comparison-building-header"><span>{buildingLabel(b.name)}</span><small>최고 {done[0]?.name || '미타설'} · {done.length}/{b.stages.length}단계 완료</small></th>; })}</tr>
             <tr>{visible.map(b => <React.Fragment key={b.id}><th scope="col">층</th><th scope="col">예정일</th><th scope="col">타설일</th><th scope="col" className="comparison-group-end">차이</th></React.Fragment>)}</tr>

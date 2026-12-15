@@ -84,3 +84,24 @@ export function downloadFile(name: string, content: BlobPart, type: string) {
   const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** 플로팅 헤더 하단(floatBottom)에 첫 가시 행이 잘려 걸릴 때 정수 행 경계로 맞추는 세로 스크롤 보정량(px)을 계산한다. */
+export function computeProgressRowSnapDelta(
+  floatBottom: number,
+  rows: ReadonlyArray<{ top: number; bottom: number }>,
+  maxDownScroll = Number.POSITIVE_INFINITY,
+): number {
+  if (!Number.isFinite(floatBottom) || rows.length === 0) return 0;
+  for (const row of rows) {
+    if (row.bottom <= floatBottom + 1) continue;
+    const height = row.bottom - row.top;
+    if (height <= 0 || row.top >= floatBottom - 1) return 0;
+    const clipped = floatBottom - row.top;
+    const upDelta = Math.round(row.top - floatBottom);
+    const downDelta = Math.round(row.bottom - floatBottom);
+    if (clipped <= height * 0.5) return upDelta;
+    // 페이지 바닥에 닿아 아래로 더 내릴 수 없으면 위 경계(행 전체 노출)로 스냅한다.
+    return downDelta <= maxDownScroll ? downDelta : upDelta;
+  }
+  return 0;
+}

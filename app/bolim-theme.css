@@ -944,8 +944,14 @@
   .concrete-app .progress-page .progress-selection-row > .progress-mobile-editor-close { grid-column:5 / 7; }
   .concrete-app .progress-page .progress-selection-row > .ui-button:not(.progress-mobile-editor-close) { grid-column:span 3; font-size:13px; min-block-size:40px; }
   .concrete-app .progress-page .progress-swatches button { inline-size:32px; block-size:32px; }
-  .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:54px; --progress-date-width:96px; --progress-gap-width:66px; }
-  .concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:4px 24px; }
+  .concrete-app .progress-page .progress-building-filter { display:none; }
+  .concrete-app .progress-page .progress-elevation-table { --progress-floor-width:48px; --progress-date-width:94px; --progress-gap-width:80px; }
+  .concrete-app .progress-page .progress-elevation-table[data-mobile-fit="true"] { width:100%; min-width:0; table-layout:fixed; }
+  .concrete-app .progress-page .progress-elevation-table[data-mobile-fit="true"] .comparison-floor-col { width:14%; }
+  .concrete-app .progress-page .progress-elevation-table[data-mobile-fit="true"] .comparison-date-col { width:28%; }
+  .concrete-app .progress-page .progress-elevation-table[data-mobile-fit="true"] .comparison-date-col[data-col-field="actual"] { width:33%; }
+  .concrete-app .progress-page .progress-elevation-table[data-mobile-fit="true"] .comparison-gap-col { width:25%; }
+  .concrete-app .progress-comparison-table td[data-date-field=actual]:has(> .progress-cell-add) .progress-cell { padding-inline:2px 22px; }
   .concrete-app .progress-comparison-table .progress-cell-add { inset-inline-end:3px; inline-size:19px; min-inline-size:19px; block-size:19px; border-radius:10px; font-size:12px; }
 }
 

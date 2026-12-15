@@ -5,6 +5,7 @@ import type { ProgressStage } from './pouring-progress';
 import {
   buildPngLegendItems,
   compute3DCompassDegrees,
+  compute3DFogRange,
   computePortraitCameraScale,
   diffPourDays,
   guardCanvasPointerCapture,
@@ -840,7 +841,8 @@ export function mountProgress3DScene(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x11151D);
-  scene.fog = new THREE.FogExp2(0x11151D, 0.00115);
+  const sceneFog = new THREE.Fog(0x11151D, 400, 1200);
+  scene.fog = sceneFog;
 
   const camera = new THREE.PerspectiveCamera(36, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 2400);
   // 비활성 포인터 ID로 OrbitControls.onPointerDown이 NotFoundError를 던지지 않도록 방어한다.
@@ -969,6 +971,25 @@ export function mountProgress3DScene(
   const prevCamPos = new THREE.Vector3();
   const prevTarget = new THREE.Vector3();
   let lastCompassDeg = Number.NaN;
+  let lastFogNear = -1;
+  let lastFogFar = -1;
+
+  /** 카메라 거리·단지 폭·테마에 맞춰 선형 안개 거리를 동기화해 원거리(세로 모바일)에서도 건물 색을 선명하게 유지한다. */
+  const syncFog = (dark = currentView.theme === 'dark'): void => {
+    const camDist = camera.position.distanceTo(controls.target);
+    const { near, far } = compute3DFogRange(camDist, data.span, dark);
+    if (Math.abs(near - lastFogNear) >= 4 || Math.abs(far - lastFogFar) >= 8) {
+      lastFogNear = near;
+      lastFogFar = far;
+      sceneFog.near = near;
+      sceneFog.far = far;
+      if (camera.far < far * 1.35) {
+        camera.far = Math.ceil(far * 1.45);
+        camera.updateProjectionMatrix();
+      }
+    }
+  };
+  syncFog(true);
 
   const syncCompass = (): void => {
     const el = callbacks.compassElement;
@@ -1080,6 +1101,7 @@ export function mountProgress3DScene(
         }
       }
       controls.update();
+      syncFog();
       renderer.render(scene, camera);
       syncLabels();
       syncCompass();
@@ -1147,7 +1169,8 @@ export function mountProgress3DScene(
     const dark = view.theme === 'dark';
     const bg = dark ? 0x11151D : 0xF0EEE7;
     (scene.background as THREE.Color).setHex(bg);
-    (scene.fog as THREE.FogExp2).color.setHex(bg);
+    sceneFog.color.setHex(bg);
+    syncFog(dark);
     env.boardMat.color.setHex(dark ? 0x161B26 : 0xE7E4DC);
     env.roadMat.color.setHex(dark ? 0x1F2636 : 0xD6D3CA);
     env.siteMat.color.setHex(dark ? 0x202736 : 0xF5F3EC);

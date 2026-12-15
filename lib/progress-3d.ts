@@ -800,3 +800,17 @@ export async function share3DPngFile(file: File, title: string): Promise<Share3D
     throw err;
   }
 }
+
+/** 카메라 거리·단지 폭·테마에 맞춰 건물 본체가 안개에 가리지 않는 선형 안개(near, far) 범위를 계산한다. */
+export function compute3DFogRange(
+  camDist: number,
+  span: number,
+  dark: boolean,
+): { near: number; far: number } {
+  const safeDist = Number.isFinite(camDist) ? Math.max(80, camDist) : 240;
+  const safeSpan = Number.isFinite(span) ? Math.max(40, span) : 120;
+  const baseNear = Math.max(safeDist + safeSpan * 0.65, safeSpan * 2.2);
+  const near = Math.round(baseNear * (dark ? 1.0 : 1.15));
+  const far = Math.round(Math.max(near * 2.3, near + safeSpan * 2.8));
+  return { near, far };
+}

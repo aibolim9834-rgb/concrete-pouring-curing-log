@@ -277,6 +277,16 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.compute3DCompassDegrees(-120, 0), -90);
   assert.equal(p3d.compute3DCompassDegrees(0, 0), 0);
 
+  // 세로 모바일 원거리 카메라·밝은 테마에서도 건물 최원단(camDist + span/2)보다 안개 시작 거리가 멀어야 한다.
+  const pcDarkFog = p3d.compute3DFogRange(420, 305, true);
+  const mobileLightFog = p3d.compute3DFogRange(900, 305, false);
+  assert(pcDarkFog.near > 420 + 305 * 0.5, 'PC dark fog near must sit behind buildings');
+  assert(pcDarkFog.far > pcDarkFog.near * 2, 'PC dark fog far must fade cleanly past near');
+  assert(mobileLightFog.near > 900 + 305 * 0.5, 'Mobile light fog near must stay behind distant buildings');
+  assert(mobileLightFog.near > pcDarkFog.near, 'Longer mobile camera distance must push fog farther out');
+  const lightSameDist = p3d.compute3DFogRange(420, 305, false);
+  assert(lightSameDist.near > pcDarkFog.near, 'Light themes must start fog farther than dark theme');
+
   // Portrait camera scale keeps PC unchanged (1.0) and backs off on narrow portrait screens so buildings stay in view
   assert.equal(p3d.computePortraitCameraScale(1440, 900), 1);
   assert.equal(p3d.computePortraitCameraScale(1280, 900), 1);

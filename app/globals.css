@@ -501,8 +501,9 @@ body {
 html.is-reordering-buildings, html.is-reordering-buildings * { cursor: grabbing !important; }
 /* The floating building header: a zero-height sticky anchor right under the toolbar block, so it never moves the page. */
 .progress-page .progress-float-anchor { position: sticky; top: calc(var(--app-header-height, 104px) + var(--selection-bar-height, 0px)); z-index: 24; block-size: 0; }
-.progress-page .progress-float-header { position: absolute; top: 0; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; background: var(--progress-surface); box-shadow: 0 3px 6px rgb(0 0 0 / .12); }
+.progress-page .progress-float-header { position: absolute; top: 0; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; background: var(--progress-surface); border-block-end: 1px solid var(--b-control, var(--progress-line)); box-shadow: 0 2px 6px rgb(24 24 27 / .08); }
 .progress-page .progress-float-header::-webkit-scrollbar { display: none; }
+.progress-page .progress-table tbody :is(td, th) { scroll-margin-top: calc(var(--app-header-height, 0px) + var(--selection-bar-height, 0px) + var(--progress-float-height, 0px) + 4px); }
 /* The always-visible horizontal scrollbar in the toolbar block, lined up with the table and moving it. */
 .progress-page .progress-building-scroll { max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; block-size: 10px; border-radius: 999px; }
 .progress-page .progress-building-scroll > div { block-size: 1px; }

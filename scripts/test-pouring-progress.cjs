@@ -294,5 +294,28 @@ const document = () => ({ version: 1, buildings: [{ id: 'b1', name: '101동', st
     assert.equal(noRebase.stats().updateCalls, 1);
     assert.equal(noRebase.stats().selectCalls, 0);
   });
+  await check('computeProgressRowSnapDelta snaps clipped first row under floating header to nearest row boundary', () => {
+    // 잘린 높이가 행 높이(28px)의 절반 이하(10px)면 위로 올려 행 전체 노출(-10px)
+    assert.equal(
+      model.computeProgressRowSnapDelta(200, [{ top: 162, bottom: 190 }, { top: 190, bottom: 218 }, { top: 218, bottom: 246 }]),
+      -10,
+    );
+    // 잘린 높이가 행 높이(28px)의 절반 초과(20px)면 다음 행 상단에 맞춤(+8px)
+    assert.equal(
+      model.computeProgressRowSnapDelta(200, [{ top: 180, bottom: 208 }, { top: 208, bottom: 236 }]),
+      8,
+    );
+    // 페이지 바닥에 닿아 아래 여유가 부족하면(+8px > 2px) 위 경계로 올려 행 전체 노출(-20px)
+    assert.equal(
+      model.computeProgressRowSnapDelta(200, [{ top: 180, bottom: 208 }, { top: 208, bottom: 236 }], 2),
+      -20,
+    );
+    // 이미 정수 행 경계에 맞으면 0
+    assert.equal(
+      model.computeProgressRowSnapDelta(200, [{ top: 172, bottom: 200 }, { top: 200, bottom: 228 }]),
+      0,
+    );
+    assert.equal(model.computeProgressRowSnapDelta(200, []), 0);
+  });
   console.log(`${count} checks passed; no network calls.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
