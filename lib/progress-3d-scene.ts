@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProgressStage } from './pouring-progress';
 import {
+  CameraPose3D,
   compute3DFogRange,
   computePortraitCameraScale,
   computeXrayExitPose,
@@ -60,17 +61,27 @@ export interface Progress3DController {
   update: (next: Progress3DViewState) => { usedMonths: [string, string][] };
   setCameraPreset: (preset: CameraPreset) => void;
   alignNorth: () => void;
+  getCameraPose: () => CameraPose3D;
   exportPng: (options: Progress3DExportOptions) => string | null;
   dispose: () => void;
 }
 
 export interface Progress3DSceneCallbacks {
+  initialCameraPose?: CameraPose3D | null;
   onManualCamera?: () => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
   labelsContainer?: HTMLElement | null;
   tooltipElement?: HTMLElement | null;
   compassElement?: HTMLElement | null;
+}
+
+function isValidCameraPose(pose: CameraPose3D | null | undefined): pose is CameraPose3D {
+  if (!pose) return false;
+  return pose.pos.length === 3
+    && pose.target.length === 3
+    && pose.pos.every(Number.isFinite)
+    && pose.target.every(Number.isFinite);
 }
 
 const tmpDollyDir = new THREE.Vector3();
@@ -240,8 +251,14 @@ export function mountProgress3DScene(
     return map[preset];
   };
 
-  const initialPose = getPresetPose('hero');
-  camera.far = Math.max(2400, Math.hypot(...initialPose.pos) * 5);
+  const heroPose = getPresetPose('hero');
+  const restoredPose = isValidCameraPose(callbacks.initialCameraPose) ? callbacks.initialCameraPose : null;
+  const initialPose = restoredPose ?? heroPose;
+  if (restoredPose && restoredPose.pos[1] < restoredPose.target[1]) {
+    // 지하 투시 중 재마운트될 때 초기 controls.update()가 지상으로 스냅하지 않도록 상한을 먼저 열어 둔다.
+    controls.maxPolarAngle = XRAY_MAX_POLAR_ANGLE;
+  }
+  camera.far = Math.max(2400, Math.hypot(...heroPose.pos) * 5, Math.hypot(...initialPose.pos) * 5);
   camera.updateProjectionMatrix();
   camera.position.set(...initialPose.pos);
   controls.target.set(...initialPose.target);
@@ -754,6 +771,11 @@ export function mountProgress3DScene(
   resizeObserver?.observe(container);
   scheduleRender();
 
+  const getCameraPose = (): CameraPose3D => ({
+    pos: [camera.position.x, camera.position.y, camera.position.z],
+    target: [controls.target.x, controls.target.y, controls.target.z],
+  });
+
   const exportPng = (options: Progress3DExportOptions): string | null => {
     if (disposed || contextLost) return null;
     if (pendingShadowUpdate) {
@@ -814,5 +836,5 @@ export function mountProgress3DScene(
     }
   };
 
-  return { update, setCameraPreset, alignNorth, exportPng, dispose };
+  return { update, setCameraPreset, alignNorth, getCameraPose, exportPng, dispose };
 }

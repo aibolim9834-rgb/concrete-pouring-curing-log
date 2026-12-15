@@ -7,6 +7,7 @@ import type { ProgressBuilding } from '@/lib/pouring-progress';
 import type { Site } from '@/lib/types';
 import {
   build3DTimeline,
+  CameraPose3D,
   compute3DKpi,
   dataUrlToPngBytes,
   detect3DPngShareSupport,
@@ -19,6 +20,7 @@ import {
   Progress3DTheme,
   resolve3DScene,
   resolve3DShortcutAction,
+  resolvePreservedTimelineIndex,
   sanitize3DPngFilename,
   saveProgress3DPrefs,
   share3DPngFile,
@@ -35,6 +37,14 @@ function sameUsedMonths(a: readonly [string, string][], b: readonly [string, str
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) return false;
+  }
+  return true;
+}
+
+function sameTimeline(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
   }
   return true;
 }
@@ -122,6 +132,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const tooltipRef = useRef<HTMLDivElement>(null);
   const compassDialRef = useRef<HTMLSpanElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
+  const savedCameraPoseRef = useRef<CameraPose3D | null>(null);
   const keyboardFocusRef = useRef<boolean>(false);
   const prefsMountedRef = useRef<boolean>(false);
 
@@ -167,6 +178,12 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     return () => window.clearTimeout(timer);
   }, [exportError]);
 
+  // 현장이 바뀌면 이전 현장의 저장된 카메라 시점을 비운다.
+  useEffect(() => {
+    savedCameraPoseRef.current = null;
+    setActiveCamera('hero');
+  }, [site.id]);
+
   // 현장 실측 3D JSON을 메모리 캐시 우선으로 로드하고, 미등록 현장은 조용히 자동 격자 폴백으로 전환한다.
   useEffect(() => {
     const cached = getCachedSite3DLayout(site.id);
@@ -208,6 +225,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
   const [dateIdx, setDateIdx] = useState<number>(() => Math.max(0, timeline.length - 1));
   const prevTimelineRef = useRef<string[]>(timeline);
+  const prevModeRef = useRef<Progress3DMode>(mode);
+  const dateIdxRef = useRef<number>(dateIdx);
 
   const activeBasis = timeline[Math.min(dateIdx, Math.max(0, timeline.length - 1))] ?? initialBasis;
   const kpi = useMemo(() => compute3DKpi(sceneData.buildings, activeBasis, mode), [sceneData.buildings, activeBasis, mode]);
@@ -223,6 +242,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     showLabels,
     playing,
   });
+
+  useEffect(() => {
+    dateIdxRef.current = dateIdx;
+  }, [dateIdx]);
 
   useEffect(() => {
     latestViewRef.current = { basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing };
@@ -326,11 +349,25 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   }, [onClose, timeline.length, togglePlay]);
 
   useEffect(() => {
-    if (prevTimelineRef.current === timeline) return;
+    const prevTimeline = prevTimelineRef.current;
+    const modeChanged = prevModeRef.current !== mode;
+    if (prevTimeline === timeline && !modeChanged) return;
     prevTimelineRef.current = timeline;
-    setPlaying(false);
-    setDateIdx(Math.max(0, timeline.length - 1));
-  }, [timeline]);
+    prevModeRef.current = mode;
+
+    if (modeChanged) {
+      setPlaying(false);
+      setDateIdx(Math.max(0, timeline.length - 1));
+      return;
+    }
+    if (sameTimeline(prevTimeline, timeline)) return;
+
+    const prevIdx = Math.min(dateIdxRef.current, Math.max(0, prevTimeline.length - 1));
+    const prevBasis = prevTimeline[prevIdx] ?? '';
+    const wasAtEnd = prevTimeline.length <= 1 || prevIdx >= prevTimeline.length - 1;
+    const nextIdx = resolvePreservedTimelineIndex(timeline, prevBasis, wasAtEnd);
+    setDateIdx(nextIdx);
+  }, [timeline, mode]);
 
   // 모달 오버레이·HUD를 1프레임 먼저 페인트한 뒤 Three.js WebGL 씬을 마운트해 클릭 즉각 반응성을 확보한다.
   useEffect(() => {
@@ -342,7 +379,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     const mountRaf = requestAnimationFrame(() => {
       if (cancelled || !viewportRef.current) return;
       try {
+        const restoredPose = savedCameraPoseRef.current;
         ctrl = mountProgress3DScene(viewportRef.current, sceneData, {
+          initialCameraPose: restoredPose,
           tooltipElement: tooltipRef.current,
           labelsContainer: labelsRef.current,
           compassElement: compassDialRef.current,
@@ -355,7 +394,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             setContextLost(false);
           },
         });
-        setActiveCamera('hero');
+        if (!restoredPose) setActiveCamera('hero');
         controllerRef.current = ctrl;
         const res = ctrl.update(latestViewRef.current);
         setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
@@ -367,6 +406,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       cancelled = true;
       cancelAnimationFrame(mountRaf);
       if (ctrl) {
+        savedCameraPoseRef.current = ctrl.getCameraPose();
         ctrl.dispose();
         controllerRef.current = null;
       }

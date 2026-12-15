@@ -544,6 +544,14 @@ await check('filters malformed CAD subfields without dropping valid layouts, use
     options: { title: 't', subtitle: 's', dark: true },
   });
   assert.equal(bothFailed, null);
+
+  // 타임라인 갱신 시 기준일 인덱스 보존 계산 검증
+  const nextTl = ['2026-05-01', '2026-05-05', '2026-05-10', '2026-05-15'];
+  assert.equal(p3d.resolvePreservedTimelineIndex(nextTl, '2026-05-10', true), 3, 'trailing end should follow new end');
+  assert.equal(p3d.resolvePreservedTimelineIndex(nextTl, '2026-05-05', false), 1, 'exact previous basis should be preserved');
+  assert.equal(p3d.resolvePreservedTimelineIndex(nextTl, '2026-05-08', false), 1, 'missing date should clamp to nearest prior date');
+  assert.equal(p3d.resolvePreservedTimelineIndex(nextTl, '2026-04-01', false), 0, 'earlier than start should clamp to 0');
+  assert.equal(p3d.resolvePreservedTimelineIndex(['2026-05-01'], '2026-05-01', false), 0);
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);

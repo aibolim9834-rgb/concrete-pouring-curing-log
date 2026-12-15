@@ -454,6 +454,24 @@ export function build3DTimeline(
   return list;
 }
 
+/** 타임라인이 갱신될 때 이전에 보고 있던 기준일(또는 최신 종료일)을 새 배열의 인덱스로 매핑한다. */
+export function resolvePreservedTimelineIndex(
+  nextTimeline: readonly string[],
+  prevBasis: string,
+  wasAtEnd: boolean,
+): number {
+  if (nextTimeline.length <= 1) return 0;
+  if (wasAtEnd || !validDate(prevBasis)) return nextTimeline.length - 1;
+  const exact = nextTimeline.indexOf(prevBasis);
+  if (exact !== -1) return exact;
+  let candidate = 0;
+  for (let i = 0; i < nextTimeline.length; i++) {
+    if (nextTimeline[i] <= prevBasis) candidate = i;
+    else break;
+  }
+  return candidate;
+}
+
 /** 특정 기준일 시점의 전체 완료 층수·공정률·최고 완료 층을 계산한다. */
 export function compute3DKpi(
   buildings: readonly Resolved3DBuilding[],
