@@ -77,18 +77,18 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
   return (
     <div className="p3d-controls-grid">
       <div className="p3d-seg" role="group" aria-label="공정 모드">
-        <button type="button" className={props.mode === 'actual' ? 'is-active' : undefined} onClick={() => props.onMode('actual')}>실제 현황</button>
-        <button type="button" className={props.mode === 'sim' ? 'is-active' : undefined} onClick={() => props.onMode('sim')}>완공 시뮬레이션</button>
+        <button type="button" className={props.mode === 'actual' ? 'is-active' : undefined} aria-pressed={props.mode === 'actual'} onClick={() => props.onMode('actual')}>실제 현황</button>
+        <button type="button" className={props.mode === 'sim' ? 'is-active' : undefined} aria-pressed={props.mode === 'sim'} onClick={() => props.onMode('sim')}>완공 시뮬레이션</button>
       </div>
       <div className="p3d-seg" role="group" aria-label="3D 테마">
-        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} onClick={() => props.onTheme('dark')}>다크 스튜디오</button>
-        <button type="button" className={props.theme === 'maquette' ? 'is-active' : undefined} onClick={() => props.onTheme('maquette')}>건축 모형</button>
-        <button type="button" className={props.theme === 'month' ? 'is-active' : undefined} onClick={() => props.onTheme('month')}>월별 색</button>
+        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} aria-pressed={props.theme === 'dark'} onClick={() => props.onTheme('dark')}>다크 스튜디오</button>
+        <button type="button" className={props.theme === 'maquette' ? 'is-active' : undefined} aria-pressed={props.theme === 'maquette'} onClick={() => props.onTheme('maquette')}>건축 모형</button>
+        <button type="button" className={props.theme === 'month' ? 'is-active' : undefined} aria-pressed={props.theme === 'month'} onClick={() => props.onTheme('month')}>월별 색</button>
       </div>
       <div className="p3d-seg" role="group" aria-label="태양 각도">
-        <button type="button" className={props.sun === 'morning' ? 'is-active' : undefined} onClick={() => props.onSun('morning')}>오전</button>
-        <button type="button" className={props.sun === 'noon' ? 'is-active' : undefined} onClick={() => props.onSun('noon')}>오후</button>
-        <button type="button" className={props.sun === 'golden' ? 'is-active' : undefined} onClick={() => props.onSun('golden')}>노을</button>
+        <button type="button" className={props.sun === 'morning' ? 'is-active' : undefined} aria-pressed={props.sun === 'morning'} onClick={() => props.onSun('morning')}>오전</button>
+        <button type="button" className={props.sun === 'noon' ? 'is-active' : undefined} aria-pressed={props.sun === 'noon'} onClick={() => props.onSun('noon')}>오후</button>
+        <button type="button" className={props.sun === 'golden' ? 'is-active' : undefined} aria-pressed={props.sun === 'golden'} onClick={() => props.onSun('golden')}>노을</button>
       </div>
       <div className="p3d-preset-row" role="group" aria-label="카메라 시점">
         {CAMERA_PRESETS.map(p => (
@@ -104,18 +104,19 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
         ))}
       </div>
       <div className="p3d-toggle-row" role="group" aria-label="표시 옵션">
-        <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} onClick={props.onToggleXray}>지하 투시</button>
+        <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} aria-pressed={props.xray} onClick={props.onToggleXray}>지하 투시</button>
         {props.hasContext && (
-          <button type="button" className={`p3d-btn${props.showContext ? ' is-on' : ''}`} onClick={props.onToggleContext}>인접 동</button>
+          <button type="button" className={`p3d-btn${props.showContext ? ' is-on' : ''}`} aria-pressed={props.showContext} onClick={props.onToggleContext}>인접 동</button>
         )}
-        <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} onClick={props.onToggleWire}>미타설 유리</button>
-        <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} onClick={props.onToggleLabels}>동 라벨</button>
+        <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 유리</button>
+        <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 라벨</button>
       </div>
     </div>
   );
 });
 
 export function Progress3DModal({ site, buildings, initialBasis, onClose }: Progress3DModalProps): React.ReactElement {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -194,9 +195,42 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [dateIdx, setDateIdx] = useState<number>(() => Math.max(0, timeline.length - 1));
   const prevTimelineRef = useRef<string[]>(timeline);
 
-  // 키보드 단축키: Esc(닫기), Space(재생·일시정지), ←/→(기준일 한 칸 이동), N(정북 정렬)
+  // 모달 열림 시 키보드 포커스를 내부로 이동하고 닫힐 때 원래 버튼으로 복원한다.
+  useEffect(() => {
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    overlayRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (prevFocused && prevFocused.isConnected) {
+        prevFocused.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  // 키보드 단축키 및 모달 내부 Tab 포커스 순환: Esc(닫기), Space(재생·일시정지), ←/→(기준일 이동), N(정북 정렬)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab' && overlayRef.current) {
+        const focusables = Array.from(
+          overlayRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        ).filter(el => el.offsetParent !== null && !el.hidden);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          overlayRef.current.focus({ preventScroll: true });
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        if (e.shiftKey) {
+          if (idx <= 0) {
+            e.preventDefault();
+            focusables[focusables.length - 1].focus();
+          }
+        } else if (idx === -1 || idx >= focusables.length - 1) {
+          e.preventDefault();
+          focusables[0].focus();
+        }
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const action = resolve3DShortcutAction({
         key: e.key,
@@ -426,7 +460,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const isDark = theme === 'dark';
 
   const content = (
-    <div className={`p3d-overlay${isDark ? ' is-dark' : ''}`} role="dialog" aria-modal="true" aria-label={`${site.name} 3D 타설현황`}>
+    <div ref={overlayRef} tabIndex={-1} className={`p3d-overlay${isDark ? ' is-dark' : ''}`} role="dialog" aria-modal="true" aria-label={`${site.name} 3D 타설현황`}>
       <div ref={viewportRef} className="p3d-viewport" />
 
       {sceneUnavailable && (
@@ -579,6 +613,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           className="p3d-btn is-primary"
           onClick={togglePlay}
           disabled={timeline.length <= 1}
+          aria-pressed={playing}
+          aria-label={playing ? '일시정지' : '재생'}
           title={playing ? '일시정지 (Space)' : '재생 (Space)'}
         >
           {playing ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -586,7 +622,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         </button>
         <div className="p3d-seg p3d-pc-only" role="group" aria-label="재생 속도">
           {([1, 2, 4] as const).map(s => (
-            <button key={s} type="button" className={speed === s ? 'is-active' : undefined} onClick={() => setSpeed(s)}>{`${s}x`}</button>
+            <button key={s} type="button" className={speed === s ? 'is-active' : undefined} aria-pressed={speed === s} onClick={() => setSpeed(s)}>{`${s}x`}</button>
           ))}
         </div>
         <span className="p3d-date-pill">{activeBasis}</span>
@@ -598,6 +634,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             value={Math.min(dateIdx, Math.max(0, timeline.length - 1))}
             disabled={timeline.length <= 1}
             aria-label="3D 기준일"
+            aria-valuetext={activeBasis}
             onChange={e => { setPlaying(false); setDateIdx(Number(e.target.value)); }}
           />
           <div className="p3d-slider-meta">
@@ -629,9 +666,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
             </>
           )}
         </div>
-        <button type="button" className="p3d-btn is-accent p3d-mob-only" onClick={handleExportPng} disabled={!!webglError} aria-label="PNG 저장">
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
       </footer>
     </div>
   );

@@ -592,6 +592,13 @@ export function compute3DCompassDegrees(dx: number, dz: number): number {
   return Object.is(deg, -0) ? 0 : deg;
 }
 
+/** 세로 화면(스마트폰 등)에서 가로 화각 축소로 주동이 좌우로 잘리지 않도록 카메라 거리 배수를 계산한다. */
+export function computePortraitCameraScale(width: number, height: number): number {
+  const aspect = Math.max(1, width) / Math.max(1, height);
+  if (aspect >= 1.12) return 1;
+  return Math.min(2.45, 1.12 / Math.max(0.42, aspect));
+}
+
 export type Progress3DShortcutAction = 'close' | 'togglePlay' | 'stepPrev' | 'stepNext' | 'alignNorth';
 
 export interface Progress3DShortcutInput {

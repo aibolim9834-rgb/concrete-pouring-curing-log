@@ -5,6 +5,7 @@ import type { ProgressStage } from './pouring-progress';
 import {
   buildPngLegendItems,
   compute3DCompassDegrees,
+  computePortraitCameraScale,
   diffPourDays,
   guardCanvasPointerCapture,
   parseYmdDays,
@@ -916,7 +917,8 @@ export function mountProgress3DScene(
   sunLight.shadow.camera.top = sBoundsFinal;
   sunLight.shadow.camera.bottom = -sBoundsFinal;
   sunLight.shadow.camera.updateProjectionMatrix();
-  controls.maxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 6.0);
+  const baseMaxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 6.0);
+  controls.maxDistance = baseMaxDistance * computePortraitCameraScale(container.clientWidth, container.clientHeight);
 
   const focusX = data.buildings.length
     ? data.buildings.reduce((s, b) => s + b.cx, 0) / data.buildings.length
@@ -926,8 +928,7 @@ export function mountProgress3DScene(
     : data.centerZ;
   const midY = Math.max(14, built.maxHeight * 0.52);
   const getPresetPose = (preset: CameraPreset): { pos: [number, number, number]; target: [number, number, number] } => {
-    const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
-    const portraitScale = aspect < 1 ? Math.min(1.85, (1 / Math.max(0.5, aspect)) * 0.92) : 1;
+    const portraitScale = computePortraitCameraScale(container.clientWidth, container.clientHeight);
     const dist = Math.max(155, data.span * 1.15, built.maxHeight * 3.05) * portraitScale;
     const cx = data.centerX;
     const cz = data.centerZ;
@@ -1484,6 +1485,7 @@ export function mountProgress3DScene(
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      controls.maxDistance = baseMaxDistance * computePortraitCameraScale(w, h);
       renderer.setSize(w, h);
       syncViewportMetrics();
       scheduleRender();
