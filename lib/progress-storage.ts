@@ -15,6 +15,17 @@ export class ProgressConflictError extends Error {
 export function isProgressConflictError(error: unknown): boolean {
   return error instanceof ProgressConflictError || (error instanceof Error && (error as { isProgressConflict?: boolean }).isProgressConflict === true);
 }
+/** 서버와 브라우저 타설현황이 서로 달라 자동 덮어쓰기를 막은 정상 보호 오류. event-log 분류('warn')를 유지하기 위해 name은 'Error'로 둔다. */
+export class ProgressMismatchError extends Error {
+  readonly isProgressMismatch = true;
+  constructor(message: string) {
+    super(message);
+    this.name = 'Error';
+  }
+}
+export function isProgressMismatchError(error: unknown): boolean {
+  return error instanceof ProgressMismatchError || (error instanceof Error && (error as { isProgressMismatch?: boolean }).isProgressMismatch === true);
+}
 const storageKey = (site: string) => `cp_pouring_progress_v1:${site}`;
 const PROGRESS_CACHE_TTL_MS = 10 * 60 * 1000;
 const progressTabCache = new Map<string, { snapshot: ProgressSnapshot; at: number }>();
@@ -45,7 +56,7 @@ export async function loadProgress(site: string, connected: boolean): Promise<Pr
     const local = await loadProgress(site, false);
     const markerKey = `cp_progress_cloud_import:${site}`, source = canonical(local.document);
     const marker = localStorage.getItem(markerKey);
-    if (marker && marker !== source) throw new Error('서버 이전 후 브라우저 자료가 변경되었습니다. 원본을 보존했으니 두 자료를 비교해주세요.');
+    if (marker && marker !== source) throw new ProgressMismatchError('서버 이전 후 브라우저 자료가 변경되었습니다. 원본을 보존했으니 두 자료를 비교해주세요.');
     const initial = await timed(signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(), READ_TIMEOUT_MESSAGE);
     if (initial.error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', initial.error);
     let data = initial.data;
@@ -57,7 +68,7 @@ export async function loadProgress(site: string, connected: boolean): Promise<Pr
     }
     if (data) {
       validateProgress(data.document);
-      if (!marker && local.revision > 0 && canonical(data.document)!==source) throw new Error('서버와 브라우저에 서로 다른 타설현황이 있습니다. 덮어쓰지 않았습니다. 자료를 비교해주세요.');
+      if (!marker && local.revision > 0 && canonical(data.document)!==source) throw new ProgressMismatchError('서버와 브라우저에 서로 다른 타설현황이 있습니다. 덮어쓰지 않았습니다. 자료를 비교해주세요.');
       localStorage.setItem(markerKey,source);
     }
     const snapshot: ProgressSnapshot = {document:data?.document || emptyProgress(),revision:data?.revision || 0,mode:'cloud'};

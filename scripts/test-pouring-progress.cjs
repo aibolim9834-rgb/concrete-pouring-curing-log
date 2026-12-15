@@ -317,5 +317,63 @@ const document = () => ({ version: 1, buildings: [{ id: 'b1', name: '101동', st
     );
     assert.equal(model.computeProgressRowSnapDelta(200, []), 0);
   });
+  await check('loadProgress throws ProgressMismatchError only for server/local divergence guards while keeping corrupt data as plain error', async () => {
+    const cloud = load('lib/cloud-storage.ts');
+    const timeout = load('lib/request-timeout.ts');
+    const dbErrMod = load('lib/db-error.ts');
+    const makeLoadMod = serverDoc => load('lib/progress-storage.ts', {
+      './supabase': {
+        supabase: {
+          from() {
+            return {
+              select() { return this; },
+              eq() { return this; },
+              abortSignal() { return this; },
+              maybeSingle: async () => ({ data: serverDoc ? { document: serverDoc, revision: 2 } : null, error: null }),
+            };
+          },
+        },
+      },
+      './pouring-progress': model,
+      './cloud-storage': cloud,
+      './request-timeout': timeout,
+      './db-error': dbErrMod,
+    });
+
+    const localDoc = document();
+    const serverDoc = document();
+    serverDoc.buildings[0].records.f2.date = '2026-09-09';
+    const dataKey = 'cp_pouring_progress_v1:site-m';
+    const markerKey = 'cp_progress_cloud_import:site-m';
+    const mod = makeLoadMod(serverDoc);
+
+    try {
+      // 1) 마커 없이 서버·브라우저 불일치 -> ProgressMismatchError (name === 'Error', isProgressMismatch === true)
+      entries.delete(markerKey);
+      entries.set(dataKey, JSON.stringify({ document: localDoc, revision: 1 }));
+      await assert.rejects(
+        mod.loadProgress('site-m', true),
+        e => /서로 다른 타설현황/.test(e.message) && mod.isProgressMismatchError(e) && e.name === 'Error' && e.dbCode === undefined,
+      );
+
+      // 2) 마커 이후 로컬 변경 -> ProgressMismatchError
+      entries.set(markerKey, cloud.canonical(serverDoc));
+      await assert.rejects(
+        mod.loadProgress('site-m', true),
+        e => /브라우저 자료가 변경/.test(e.message) && mod.isProgressMismatchError(e) && e.name === 'Error' && e.dbCode === undefined,
+      );
+
+      // 3) 로컬 저장 형식 손상(revision: 0) -> ProgressMismatchError가 아니어야 함 (error 유지)
+      entries.delete(markerKey);
+      entries.set(dataKey, JSON.stringify({ document: localDoc, revision: 0 }));
+      await assert.rejects(
+        mod.loadProgress('site-m', true),
+        e => /저장 형식/.test(e.message) && !mod.isProgressMismatchError(e),
+      );
+    } finally {
+      entries.delete(dataKey);
+      entries.delete(markerKey);
+    }
+  });
   console.log(`${count} checks passed; no network calls.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

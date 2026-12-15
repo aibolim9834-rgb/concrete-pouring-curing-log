@@ -18,7 +18,7 @@ import { Site } from '@/lib/types';
 import { buildingLabel, completedStages, computeProgressRowSnapDelta, downloadFile, emptyProgress, ProgressDocument, validDate } from '@/lib/pouring-progress';
 import { reorderBuildings } from '@/lib/progress-structure';
 import { parsePourDateList, pourDates, pourDatesLabel, PROGRESS_COLUMNS, progressSheetOptions, progressSheetRows, setPourDates } from '@/lib/progress-entries';
-import { fetchCloudProgress, isProgressConflictError, loadProgress, ProgressSnapshot, readCachedProgress, saveProgressWithRebase } from '@/lib/progress-storage';
+import { fetchCloudProgress, isProgressConflictError, isProgressMismatchError, loadProgress, ProgressSnapshot, readCachedProgress, saveProgressWithRebase } from '@/lib/progress-storage';
 import { rebaseCellChanges } from '@/lib/progress-rebase';
 import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
@@ -272,7 +272,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       setSnapshot(value); setStale(false); resetEditorRef.current(value.document);
       const first = value.document.buildings[0];
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(value.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
-    } }).catch(e => { if (!active || isPageLeaving()) return; const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 불러오기', outcome: 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '현황을 불러오지 못했습니다. 원본은 유지됩니다. 새로 불러오기를 눌러주세요.'); });
+    } }).catch(e => { if (!active || isPageLeaving()) return; const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 불러오기', outcome: isProgressMismatchError(e) ? 'warn' : 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '현황을 불러오지 못했습니다. 원본은 유지됩니다. 새로 불러오기를 눌러주세요.'); });
     const changed = (e: StorageEvent) => { if (e.key === null || e.key === `cp_pouring_progress_v1:${site.id}`) { setStale(true); setError('다른 탭에서 현황을 변경했습니다. 새로 불러온 뒤 다시 입력해주세요.'); } };
     window.addEventListener('storage', changed);
     return () => { active = false; clearInlineAutoSave(); inlineKeyRef.current=null; window.removeEventListener('storage', changed); };
@@ -360,7 +360,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   async function reload() {
     if (lock.current) return;
     try { const value = await (snapshot?.mode === 'cloud' ? fetchCloudProgress(site.id) : loadProgress(site.id, cloudStorageEnabled())); lastSyncAtRef.current = Date.now(); setSnapshot(value); setStale(false); setHistory([]); setSelected([]); setFilter('all'); resetEditor(value.document); setError(''); setNotice('최신 현황을 불러왔습니다.'); }
-    catch(e) { const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 새로 불러오기', outcome: 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '불러오기에 실패했습니다. 연결 또는 저장 데이터를 확인해주세요.'); }
+    catch(e) { const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 새로 불러오기', outcome: isProgressMismatchError(e) ? 'warn' : 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '불러오기에 실패했습니다. 연결 또는 저장 데이터를 확인해주세요.'); }
   }
   function selectRecord(next: ProgressDocument, bid: string, sid: string) {
     setBuildingId(bid); setStageId(sid);
