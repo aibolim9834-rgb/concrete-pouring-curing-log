@@ -6,7 +6,7 @@
 //     /api/archive-site-photo to point the photo at that copy and remove the original.
 // Settings and the secret live in %LOCALAPPDATA%\con1-photo-archive\config.json (never in the repository);
 // the log is archive.log in the same folder.
-// Each run first saves the 현장 자료 백업 (site-backup.mjs) next to the photo folder: <SSD>\이도형\con1 현장 자료 백업.
+// Each run first saves the 현장 자료 백업 (site-backup.mjs) next to the photo folder: <SSD>\이도형\con1 보관\con1 현장 자료 백업.
 // Options: --dry-run lists what would be archived without changing anything (no backup either); --limit N handles at most
 // N photos; --backup-only saves the 현장 자료 백업 and stops.
 import fs from 'node:fs';

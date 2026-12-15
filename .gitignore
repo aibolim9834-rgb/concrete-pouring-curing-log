@@ -31,3 +31,6 @@ Thumbs.db
 
 # Supabase CLI local cache
 /supabase/.temp/
+
+# Antigravity local workspace memory rule
+.agents/rules/project-memory.md
