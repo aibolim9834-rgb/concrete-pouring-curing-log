@@ -151,8 +151,8 @@ const tmpColor = new THREE.Color();
 const tmpDollyDir = new THREE.Vector3();
 const tmpCamForward = new THREE.Vector3();
 
-const WHEEL_ZOOM_STEP_PER_100PX = 0.14;
-const WHEEL_ZOOM_DECAY_RATE = 12;
+const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
+const WHEEL_ZOOM_DECAY_RATE = 14;
 const WHEEL_ZOOM_EPSILON = 0.0008;
 
 /** 커서 NDC 좌표를 향해 카메라와 OrbitControls 타깃을 지수 감쇠 한 스텝만큼 부드럽게 이동시킨다. */
@@ -767,7 +767,7 @@ export function mountProgress3DScene(
   const camera = new THREE.PerspectiveCamera(36, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 2400);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.06;
+  controls.dampingFactor = 0.1;
   controls.zoomToCursor = true;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
   controls.minDistance = 42;
