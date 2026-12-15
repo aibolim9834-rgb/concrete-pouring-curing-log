@@ -440,6 +440,7 @@ export const CAD_SITE_IDS: ReadonlySet<string> = new Set([
   '4c3ae6a5-5d25-4abb-be04-cc7d53863242',
   '50e878f3-6ed0-4a2a-9d71-bf084a4933b0',
   '8b27a12b-baf8-48f8-8663-d8b00339b8b9',
+  '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2',
   '95b5a74c-0d18-447f-b4b8-f41791bf0cc1',
   'db20c5cd-9781-4b50-84bb-ef6f3e5154c4',
   'e2b64a54-5b36-4c88-aff8-9f9cae65dcab',

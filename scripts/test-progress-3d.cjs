@@ -55,6 +55,12 @@ await check('validates all official site CAD JSON files in public/site-3d and re
   );
   assert.equal(godeok.buildings.length, 12);
   assert(godeok.basementBoundary && godeok.basementBoundary.length >= 20);
+  const tangjeong = p3d.validateSite3DLayout(
+    JSON.parse(fs.readFileSync(path.join(dir, '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2.json'), 'utf8')),
+  );
+  assert.equal(tangjeong.buildings.length, 6);
+  assert(tangjeong.basementBoundary && tangjeong.basementBoundary.length >= 20);
+  assert(tangjeong.amenities && tangjeong.amenities.length >= 5);
   assert.equal(p3d.validateSite3DLayout(null), null);
   assert.equal(p3d.validateSite3DLayout({ version: 2 }), null);
   assert.equal(p3d.validateSite3DLayout({ version: 1, siteId: 'x', siteBoundary: [[0, 0]], buildings: [] }), null);
@@ -160,7 +166,7 @@ await check('skips fetch for unregistered sites, caches CAD layouts, coalesces i
   const okId = '1e51ea86-5e2b-4c4c-976a-f4f36eae7468';
   const missing404Id = '049a3f6b-bdbc-477e-8908-fc58ecaa55cb';
   const flakyId = '2e8810f2-1f3e-490f-9812-86e8fa0a9962';
-  const unregisteredId = '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2';
+  const unregisteredId = '00000000-0000-4000-8000-000000000000';
   const calls = [];
   let failOnce = true;
   let releasePending;
