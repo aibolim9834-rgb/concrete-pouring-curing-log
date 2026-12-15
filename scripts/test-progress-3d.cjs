@@ -554,6 +554,126 @@ await check('filters malformed CAD subfields without dropping valid layouts, use
   assert.equal(p3d.resolvePreservedTimelineIndex(['2026-05-01'], '2026-05-01', false), 0);
 });
 
+await check('computes safe high-res export pixel ratios, spreads top-clamped labels, and renders B-plan report bands with Pretendard', async () => {
+  // PC 100% 배율(1280x720) -> 최소 2x(2560x1440) 목표
+  const pcRatio = p3d.compute3DExportPixelRatio(1280, 720, 1, 4096, false);
+  assert.equal(pcRatio, 2);
+
+  // 모바일(390x844, dpr 1.5) -> 2.5x 이상이면서 장변 2400px·총 픽셀 6M 이하
+  const mobRatio = p3d.compute3DExportPixelRatio(390, 844, 1.5, 4096, true);
+  assert(mobRatio >= 2.5, `expected mobile export ratio >= 2.5, got ${mobRatio}`);
+  assert(Math.round(844 * mobRatio) <= 2400, 'mobile long edge must not exceed 2400px');
+  assert(390 * mobRatio * 844 * mobRatio <= 6_000_000, 'mobile pixel count must stay within 6M');
+
+  // GPU 텍스처 상한(2048px) 준수
+  const cappedRatio = p3d.compute3DExportPixelRatio(1600, 900, 1, 2048, false);
+  assert(1600 * cappedRatio <= 2048 + 1e-6, 'export ratio must respect GPU maxTextureSize');
+
+  // 상단 경계에 몰린 라벨 2개가 좌우로 분산되어 겹치지 않아야 한다.
+  const crowded = p3d.resolvePngLabelBoxes(
+    [
+      { text: '101동', sub: '29F · 95%', done: false, context: false, ax: 500, ay: 80, z: 0.2, bw: 90, bh: 36 },
+      { text: '102동', sub: '28F · 92%', done: false, context: false, ax: 505, ay: 82, z: 0.3, bw: 90, bh: 36 },
+    ],
+    1440,
+    810,
+    1,
+    60,
+    20,
+  );
+  assert.equal(crowded.length, 2);
+  const [c1, c2] = crowded;
+  const overlapX = Math.abs(c1.bx - c2.bx) < (c1.bw + c2.bw) * 0.5 + 8;
+  const overlapY = !(c1.by + 6 <= c2.by - c2.bh || c2.by + 6 <= c1.by - c1.bh);
+  assert(!(overlapX && overlapY), 'top-clamped labels should spread horizontally without overlap');
+  assert(c1.by >= 60 + c1.bh && c2.by >= 60 + c2.bh, 'labels must stay below top safe margin');
+
+  // B안 상하단 보고서 밴드 합성 + Pretendard Variable 폰트 + 나침반 출력 검증
+  const drawnTexts = [];
+  const usedFonts = new Set();
+  const drawImages = [];
+  const createdCanvas = { width: 0, height: 0 };
+  const fakeCtx = {
+    _font: '',
+    get font() { return this._font; },
+    set font(v) { this._font = v; usedFonts.add(v); },
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    roundRect() {},
+    arc() {},
+    fill() {},
+    stroke() {},
+    fillRect() {},
+    measureText(text) { return { width: String(text).length * 7.37 + 0.13 }; },
+    fillText(text) { drawnTexts.push(String(text)); },
+    drawImage(_src, x, y) { drawImages.push({ x, y }); },
+  };
+  createdCanvas.getContext = () => fakeCtx;
+  createdCanvas.toDataURL = () => 'data:image/png;base64,REPORT_B';
+
+  const loadedFonts = [];
+  const reportExporter = load('lib/progress-3d-export.ts', { three: {}, './progress-3d': p3d }, {
+    document: {
+      createElement: () => createdCanvas,
+      fonts: {
+        load: async (spec, text) => { loadedFonts.push({ spec, text }); return []; },
+      },
+    },
+  });
+
+  await reportExporter.preloadProgress3DPngFonts('아산 탕정 GS');
+  assert.equal(loadedFonts.length, 3);
+  assert(loadedFonts.every(f => f.spec.includes('Pretendard Variable') && f.text.includes('아산 탕정 GS')));
+
+  const url = reportExporter.export3DCanvasPng({
+    srcCanvas: { width: 2560, height: 1440, toDataURL: () => 'data:image/png;base64,FALLBACK' },
+    anchors: [],
+    camera: {},
+    projVec: { set() { return this; }, project() { return this; }, x: 0, y: 0, z: 0 },
+    theme: 'dark',
+    showLabels: true,
+    showContext: true,
+    options: {
+      title: '아산 탕정 GS · 3D 타설현황',
+      subtitle: '2026-12-15 기준',
+      dark: true,
+      badge: '실측 도면',
+      badgeIsCad: true,
+      basis: '2026-12-15',
+      done: 142,
+      total: 174,
+      percent: 81.6,
+      topLabel: '101동 29F',
+      compassDeg: -28,
+    },
+  });
+
+  assert.equal(url, 'data:image/png;base64,REPORT_B');
+  assert.equal(createdCanvas.width, 2560);
+  assert(createdCanvas.height > 1440, 'B-plan must add top/bottom bands outside 3D canvas');
+  assert.equal(drawImages.length, 1);
+  assert(drawImages[0].y > 0, '3D scene must be drawn below the report header band');
+  assert(Array.from(usedFonts).every(f => f.includes('Pretendard Variable')), 'all PNG text must use Pretendard Variable');
+  assert(drawnTexts.includes('기준일') && drawnTexts.includes('완료') && drawnTexts.includes('최고'));
+  assert(drawnTexts.includes('2026-12-15'), 'basis date chip must not truncate under fractional text widths');
+  assert(drawnTexts.includes('N') && drawnTexts.includes('방위 (진북 N)'));
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

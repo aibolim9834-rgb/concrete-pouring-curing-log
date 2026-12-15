@@ -27,6 +27,9 @@ import {
   Site3DLayout,
 } from '@/lib/progress-3d';
 import {
+  preloadProgress3DPngFonts,
+} from '@/lib/progress-3d-export';
+import {
   CameraPreset,
   mountProgress3DScene,
   Progress3DController,
@@ -217,6 +220,16 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     () => resolve3DScene(buildings, layout, initialBasis),
     [buildings, layout, initialBasis],
   );
+
+  // PNG 저장·공유 클릭 시 사용자 제스처 만료 없이 Pretendard Variable을 바로 쓰도록 모달 진입 시 백그라운드 예열한다.
+  useEffect(() => {
+    const sample = [
+      site.name,
+      ...sceneData.buildings.map(b => b.pinLabel),
+      ...sceneData.contextBuildings.map(c => c.dong),
+    ].join('');
+    void preloadProgress3DPngFonts(sample);
+  }, [site.name, sceneData]);
 
   const timeline = useMemo(
     () => build3DTimeline(sceneData.buildings, mode, initialBasis),
@@ -488,6 +501,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         badge: sceneData.hasCadLayout ? '실측 도면' : '자동 배치',
         badgeIsCad: sceneData.hasCadLayout,
         usedMonths,
+        basis: activeBasis,
+        done: kpi.done,
+        total: kpi.total,
+        percent: kpi.percent,
+        topLabel: kpi.topLabel,
       });
       if (!url) {
         setExportError('PNG 이미지를 만들지 못했습니다. 다시 시도해주세요.');

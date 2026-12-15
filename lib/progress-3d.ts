@@ -612,42 +612,120 @@ export interface PngLegendItem {
   glass: boolean;
 }
 
-/** PNG 캡처 시 겹치는 동 라벨을 뒤쪽 동부터 위로 미세 이동해 가독성을 확보한다. */
+function labelBoxCollides(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  placed: readonly PngLabelBox[],
+  gapX: number,
+  gapY: number,
+): boolean {
+  for (const prev of placed) {
+    const dx = Math.abs(ax - prev.bx);
+    const aTop = ay - ah;
+    const pTop = prev.by - prev.bh;
+    const overlapY = !(ay + gapY <= pTop || prev.by + gapY <= aTop);
+    if (dx < (aw + prev.bw) * 0.5 + gapX && overlapY) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** PNG 캡처 시 겹치는 동 라벨을 뒤쪽 동부터 위로 이동하고, 상단 경계에 걸리면 좌우로 분산해 가독성을 확보한다. */
 export function resolvePngLabelBoxes(
   seeds: readonly PngLabelSeed[],
   canvasW: number,
   canvasH: number,
   scale: number,
   safeTop: number,
+  safeBottom = 14 * scale,
 ): PngLabelBox[] {
-  const stem = 24 * scale;
+  const stem = 22 * scale;
   const gapX = 8 * scale;
   const gapY = 6 * scale;
   const pad = 14 * scale;
+  const maxBy = Math.max(safeTop + 1, canvasH - safeBottom);
   const items: PngLabelBox[] = seeds
     .map(s => ({ ...s, bx: s.ax, by: s.ay - stem }))
     .sort((a, b) => a.z - b.z);
 
   const placed: PngLabelBox[] = [];
   for (const item of items) {
+    const halfW = item.bw * 0.5;
+    const minBx = halfW + pad;
+    const maxBx = Math.max(minBx, canvasW - halfW - pad);
+    const minBy = safeTop + item.bh;
+    item.bx = Math.max(minBx, Math.min(maxBx, item.bx));
+    item.by = Math.max(minBy, Math.min(maxBy, item.by));
+
     for (let iter = 0; iter < 6; iter++) {
       let collided = false;
       for (const prev of placed) {
         const dx = Math.abs(item.bx - prev.bx);
-        const dy = Math.abs(item.by - prev.by);
-        if (dx < (item.bw + prev.bw) * 0.5 + gapX && dy < (item.bh + prev.bh) * 0.5 + gapY) {
+        const aTop = item.by - item.bh;
+        const pTop = prev.by - prev.bh;
+        if (dx < (item.bw + prev.bw) * 0.5 + gapX && !(item.by + gapY <= pTop || prev.by + gapY <= aTop)) {
           item.by = prev.by - prev.bh - gapY;
           collided = true;
         }
       }
       if (!collided) break;
     }
-    const halfW = item.bw * 0.5;
-    item.bx = Math.max(halfW + pad, Math.min(canvasW - halfW - pad, item.bx));
-    item.by = Math.max(safeTop + item.bh, Math.min(canvasH - pad, item.by));
+
+    item.by = Math.max(minBy, Math.min(maxBy, item.by));
+    // 상단 경계에 막혀 여전히 겹치면 좌·우·하단 후보 위치를 탐색해 겹침을 해소한다.
+    if (labelBoxCollides(item.bx, item.by, item.bw, item.bh, placed, gapX, gapY)) {
+      const stepX = item.bw * 0.65 + gapX;
+      const stepY = item.bh + gapY;
+      const offsets: readonly [number, number][] = [
+        [-stepX, 0], [stepX, 0], [-stepX, -stepY * 0.5], [stepX, -stepY * 0.5],
+        [-stepX * 1.6, 0], [stepX * 1.6, 0], [0, stepY], [-stepX, stepY], [stepX, stepY],
+      ];
+      for (const [ox, oy] of offsets) {
+        const cx = Math.max(minBx, Math.min(maxBx, item.bx + ox));
+        const cy = Math.max(minBy, Math.min(maxBy, item.by + oy));
+        if (!labelBoxCollides(cx, cy, item.bw, item.bh, placed, gapX, gapY)) {
+          item.bx = cx;
+          item.by = cy;
+          break;
+        }
+      }
+    }
     placed.push(item);
   }
   return placed;
+}
+
+/** 고해상도 3D PNG 캡처 시 기기 GPU 한계와 메모리 안전 범위 안에서 목표 픽셀 배율을 산출한다. */
+export function compute3DExportPixelRatio(
+  viewW: number,
+  viewH: number,
+  currentDpr: number,
+  maxTextureSize: number,
+  isCompact: boolean,
+): number {
+  const safeW = Math.max(1, viewW);
+  const safeH = Math.max(1, viewH);
+  const safeDpr = Number.isFinite(currentDpr) && currentDpr > 0 ? currentDpr : 1;
+  const safeMaxTex = Number.isFinite(maxTextureSize) && maxTextureSize >= 512 ? maxTextureSize : 4096;
+
+  const longEdge = Math.max(safeW, safeH);
+  const targetLongEdge = isCompact ? 1920 : 2560;
+  const maxLongEdge = Math.min(safeMaxTex, isCompact ? 2400 : 3200);
+  const maxPixels = isCompact ? 6_000_000 : 10_000_000;
+  const minRatio = isCompact ? Math.max(safeDpr, 2.5) : Math.max(safeDpr, 2);
+
+  const desired = Math.max(minRatio, targetLongEdge / longEdge);
+  const capByEdge = maxLongEdge / longEdge;
+  const capByArea = Math.sqrt(maxPixels / (safeW * safeH));
+  const capByTex = safeMaxTex / longEdge;
+  const safeMax = Math.min(capByEdge, capByArea, capByTex);
+
+  if (safeMax <= 0) return safeDpr;
+  const resolved = Math.min(desired, safeMax);
+  return Math.max(Math.min(safeDpr, capByTex), Math.round(resolved * 100) / 100);
 }
 
 /** 3D 테마와 실제 사용 월 목록에 맞는 PNG 범례 항목 배열을 생성한다. */

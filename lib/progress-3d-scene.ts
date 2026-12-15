@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProgressStage } from './pouring-progress';
 import {
   CameraPose3D,
+  compute3DCompassDegrees,
+  compute3DExportPixelRatio,
   compute3DFogRange,
   computePortraitCameraScale,
   computeXrayExitPose,
@@ -776,13 +778,7 @@ export function mountProgress3DScene(
     target: [controls.target.x, controls.target.y, controls.target.z],
   });
 
-  const exportPng = (options: Progress3DExportOptions): string | null => {
-    if (disposed || contextLost) return null;
-    if (pendingShadowUpdate) {
-      renderer.shadowMap.needsUpdate = true;
-      lastShadowUpdateAt = performance.now();
-      pendingShadowUpdate = false;
-    }
+  const captureCurrentCanvas = (options: Progress3DExportOptions, compassDeg: number): string | null => {
     renderer.render(scene, camera);
     return export3DCanvasPng({
       srcCanvas: renderer.domElement,
@@ -792,8 +788,55 @@ export function mountProgress3DScene(
       theme: currentView.theme,
       showLabels: currentView.showLabels,
       showContext: currentView.showContext,
-      options,
+      options: { ...options, compassDeg: options.compassDeg ?? compassDeg },
     });
+  };
+
+  const exportPng = (options: Progress3DExportOptions): string | null => {
+    if (disposed || contextLost) return null;
+    if (pendingShadowUpdate) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowUpdateAt = performance.now();
+      pendingShadowUpdate = false;
+    }
+    const compassDeg = compute3DCompassDegrees(
+      camera.position.x - controls.target.x,
+      camera.position.z - controls.target.z,
+    );
+    const prevDpr = renderer.getPixelRatio();
+    const gl = renderer.getContext();
+    const maxRb = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
+    const maxBuffer = Math.min(renderer.capabilities.maxTextureSize || 4096, maxRb);
+    const exportDpr = compute3DExportPixelRatio(viewW, viewH, prevDpr, maxBuffer, viewW <= 760);
+
+    if (exportDpr <= prevDpr + 0.05) {
+      return captureCurrentCanvas(options, compassDeg);
+    }
+
+    const prevWireOpacity = wireEdgeMat.opacity;
+    const prevCtxEdgeOpacity = contextEdgeMat.opacity;
+    const lineBoost = Math.min(1.55, exportDpr / Math.max(1, prevDpr));
+    let result: string | null = null;
+    try {
+      renderer.setPixelRatio(exportDpr);
+      renderer.setSize(viewW, viewH, false);
+      wireEdgeMat.opacity = Math.min(0.62, prevWireOpacity * lineBoost);
+      contextEdgeMat.opacity = Math.min(0.68, prevCtxEdgeOpacity * lineBoost);
+      result = captureCurrentCanvas(options, compassDeg);
+    } catch {
+      result = null;
+    } finally {
+      wireEdgeMat.opacity = prevWireOpacity;
+      contextEdgeMat.opacity = prevCtxEdgeOpacity;
+      renderer.setPixelRatio(prevDpr);
+      renderer.setSize(viewW, viewH, false);
+      if (result && !disposed && !contextLost) {
+        renderer.render(scene, camera);
+      }
+    }
+    if (result) return result;
+    if (disposed || contextLost) return null;
+    return captureCurrentCanvas(options, compassDeg);
   };
 
   const dispose = (): void => {
