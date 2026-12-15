@@ -468,7 +468,8 @@ export async function loadSite3DLayout(siteId: string): Promise<Site3DLayout | n
 
   const task = (async (): Promise<Site3DLayout | null> => {
     try {
-      const res = await fetch(`/site-3d/${encodeURIComponent(siteId)}.json`, { cache: 'force-cache' });
+      // 세션 내 중복 호출은 siteLayoutCache가 막고, 재방문 시에는 ETag 검증으로 최신 CAD JSON을 즉시 반영한다.
+      const res = await fetch(`/site-3d/${encodeURIComponent(siteId)}.json`, { cache: 'no-cache' });
       if (!res.ok) {
         if (res.status === 404) siteLayoutCache.set(siteId, null);
         return null;
