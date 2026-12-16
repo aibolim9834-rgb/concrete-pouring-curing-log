@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { emptyLogFilters, findLogInputIssue, LogValidationField, newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, volumeText } from '@/lib/log-data';
+import { emptyLogFilters, findLogInputIssue, isTempRangeInverted, LogValidationField, newLog, filterLogs, localToday, logFieldSuggestions, LogFilters, LogSort, LogSortKey, PERIOD_PRESETS, PeriodPresetKey, periodPresetRange, TEMP_RANGE_ERROR_MESSAGE, volumeText } from '@/lib/log-data';
 import { remiconTrucks, volumeTruckPreview } from '@/lib/remicon';
 import { shortDate, shortDateDay } from '@/lib/date-only';
 import { WateringSelect } from './WateringSelect';
@@ -185,6 +185,14 @@ function resolveNumericDraft(base: PouringLogInput, draft: NumericFieldDraft): P
     }
   }
   return { ...base, min_temp, max_temp, volume };
+}
+
+function parseOptionalTemp(base: number | null, draft: string | undefined): number | null {
+  if (draft === undefined) return base;
+  const trimmed = draft.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
 }
 
 function clearTempDraft(draft: NumericFieldDraft): NumericFieldDraft {
@@ -496,6 +504,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   }, [editingRowData, editNumDraft, onQuickUpdateLog, logs]);
   const cancelInlineEdit = (id: string) => {
     setEditingRowId(null); setEditingRowData(null); setEditNumDraft({});
+    if (error === TEMP_RANGE_ERROR_MESSAGE) setError('');
     focusNext.current = () => editButtonOf(tableRef.current, id);
   };
 
@@ -512,6 +521,15 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
   const showDesktopTable = viewportMode !== 'mobile';
   const showMobileCards = viewportMode !== 'desktop';
+  const quickTempInverted = isTempRangeInverted(
+    parseOptionalTemp(newRowData.min_temp, newNumDraft.min_temp),
+    parseOptionalTemp(newRowData.max_temp, newNumDraft.max_temp),
+  );
+  const editTempInverted = editingRowData !== null && isTempRangeInverted(
+    parseOptionalTemp(editingRowData.min_temp, editNumDraft.min_temp),
+    parseOptionalTemp(editingRowData.max_temp, editNumDraft.max_temp),
+  );
+  const liveTempInverted = quickTempInverted || editTempInverted;
   const rowActionsRef = useRef({
     busy,
     pending,
@@ -901,6 +919,7 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         </div>
       </div>
       {filters.from && filters.to && filters.from > filters.to && <p className="progress-error log-filter-date-error" role="alert">시작일이 종료일보다 늦습니다.</p>}
+      {!readOnly && showDesktopTable && liveTempInverted && error !== TEMP_RANGE_ERROR_MESSAGE && <p className="progress-error log-temp-range-error" role="alert">{TEMP_RANGE_ERROR_MESSAGE}</p>}
       {/* Main Excel-styled Responsive Table */}
       {showDesktopTable && <div className="record-log-wrap overflow-x-auto" role="region" aria-label="타설일지 표" tabIndex={0}>
         <table ref={tableRef} style={{ '--log-truck-digits': truckDigits } as React.CSSProperties} className="record-log-table w-full text-xs text-left text-slate-300 border-collapse">
@@ -1054,16 +1073,18 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최저온도"
-                  aria-invalid={quickInvalidFields.includes('min_temp') || undefined}
+                  aria-invalid={(quickInvalidFields.includes('min_temp') || quickTempInverted) || undefined}
+                  title={quickTempInverted ? TEMP_RANGE_ERROR_MESSAGE : undefined}
                   value={newNumDraft.min_temp ?? (newRowData.min_temp ?? '')}
                   onChange={(e) => {
                     clearQuickInvalid('min_temp', 'max_temp');
+                    if (error === TEMP_RANGE_ERROR_MESSAGE) setError('');
                     const raw = e.target.value;
                     setNewNumDraft(d => ({ ...d, min_temp: raw }));
                     const n = raw.trim() === '' ? null : Number(raw);
                     setNewRowData(c => ({ ...c, min_temp: n !== null && Number.isFinite(n) ? n : null }));
                   }}
-                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('min_temp') ? ' is-quick-invalid' : ''}`}
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('min_temp') || quickTempInverted ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
@@ -1075,16 +1096,18 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                   inputMode="decimal"
                   placeholder="온도"
                   aria-label="새 일지 최고온도"
-                  aria-invalid={quickInvalidFields.includes('max_temp') || undefined}
+                  aria-invalid={(quickInvalidFields.includes('max_temp') || quickTempInverted) || undefined}
+                  title={quickTempInverted ? TEMP_RANGE_ERROR_MESSAGE : undefined}
                   value={newNumDraft.max_temp ?? (newRowData.max_temp ?? '')}
                   onChange={(e) => {
                     clearQuickInvalid('min_temp', 'max_temp');
+                    if (error === TEMP_RANGE_ERROR_MESSAGE) setError('');
                     const raw = e.target.value;
                     setNewNumDraft(d => ({ ...d, max_temp: raw }));
                     const n = raw.trim() === '' ? null : Number(raw);
                     setNewRowData(c => ({ ...c, max_temp: n !== null && Number.isFinite(n) ? n : null }));
                   }}
-                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('max_temp') ? ' is-quick-invalid' : ''}`}
+                  className={`w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold placeholder-slate-600 focus:ring-1 focus:ring-amber-500${quickInvalidFields.includes('max_temp') || quickTempInverted ? ' is-quick-invalid' : ''}`}
                 />
               </td>
 
@@ -1265,14 +1288,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         type="text"
                         inputMode="decimal"
                         aria-label="수정 일지 최저온도"
+                        aria-invalid={editTempInverted || undefined}
+                        title={editTempInverted ? TEMP_RANGE_ERROR_MESSAGE : undefined}
                         value={editNumDraft.min_temp ?? (editingRowData.min_temp ?? '')}
                         onChange={(e) => {
+                          if (error === TEMP_RANGE_ERROR_MESSAGE) setError('');
                           const raw = e.target.value;
                           setEditNumDraft(d => ({ ...d, min_temp: raw }));
                           const n = raw.trim() === '' ? null : Number(raw);
                           setEditingRowData(c => c ? { ...c, min_temp: n !== null && Number.isFinite(n) ? n : null } : c);
                         }}
-                        className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold"
+                        className={`w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-blue-400 font-semibold${editTempInverted ? ' is-temp-invalid' : ''}`}
                       />
                     </td>
                     <td className="p-1 border-r border-slate-800">
@@ -1280,14 +1306,17 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                         type="text"
                         inputMode="decimal"
                         aria-label="수정 일지 최고온도"
+                        aria-invalid={editTempInverted || undefined}
+                        title={editTempInverted ? TEMP_RANGE_ERROR_MESSAGE : undefined}
                         value={editNumDraft.max_temp ?? (editingRowData.max_temp ?? '')}
                         onChange={(e) => {
+                          if (error === TEMP_RANGE_ERROR_MESSAGE) setError('');
                           const raw = e.target.value;
                           setEditNumDraft(d => ({ ...d, max_temp: raw }));
                           const n = raw.trim() === '' ? null : Number(raw);
                           setEditingRowData(c => c ? { ...c, max_temp: n !== null && Number.isFinite(n) ? n : null } : c);
                         }}
-                        className="w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold"
+                        className={`w-full bg-slate-800 border border-amber-500 rounded px-1 py-1 text-xs text-center text-red-400 font-semibold${editTempInverted ? ' is-temp-invalid' : ''}`}
                       />
                     </td>
                     <td className="p-1 border-r border-slate-800">

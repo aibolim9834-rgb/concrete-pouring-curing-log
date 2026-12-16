@@ -1321,7 +1321,8 @@
   .concrete-app .log-period-preset-select {
     inline-size:90px;
   }
-  .concrete-app .log-quick-add-row .is-quick-invalid {
+  .concrete-app .log-quick-add-row .is-quick-invalid,
+  .concrete-app .record-log-table input.is-temp-invalid {
     border-color:var(--b-danger)!important;
     background:var(--b-danger-soft)!important;
     box-shadow:0 0 0 2px rgb(167 38 47 / .18);

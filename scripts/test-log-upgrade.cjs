@@ -3375,6 +3375,100 @@ function uiHarness(file, name, props, extra = {}) {
       firstChip.props.onPointerDown({pointerType:'mouse',button:0,pointerId:7,clientX:50,target:{closest:()=>null},currentTarget:{setPointerCapture(){throw notFound;}}});
     });
   });
+  await check('temperature range inversion highlights inputs and warns immediately in PC quick-add, PC inline-edit, and MobileLogSheet',()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    // 1) Shared helper edge cases
+    assert.equal(data.isTempRangeInverted(-5,-10),true);
+    assert.equal(data.isTempRangeInverted(-10,-5),false);
+    assert.equal(data.isTempRangeInverted(0,0),false);
+    assert.equal(data.isTempRangeInverted(-0,0),false);
+    assert.equal(data.isTempRangeInverted(10.1,10.0),true);
+    assert.equal(data.isTempRangeInverted(15,null),false);
+    assert.equal(data.isTempRangeInverted(null,-3),false);
+    assert.equal(data.isTempRangeInverted(Number.NaN,5),false);
+    assert.equal(data.isTempRangeInverted(5,Number.NaN),false);
+
+    // 2) PC quick-add row
+    const h=uiHarness('components/RecordTable.tsx','RecordTable',{
+      logs:[{...log,id:'row-1',min_temp:5,max_temp:15}],
+      site,
+      filters:data.emptyLogFilters(),
+      sort:data.defaultLogSort,
+    });
+    const byLabel=(tree,label)=>all(tree,n=>n.type==='input'&&n.props?.['aria-label']===label)[0];
+    const tempAlert=(tree)=>all(tree,n=>n.type==='p'&&String(n.props?.className||'').includes('log-temp-range-error'));
+    let tree=h.render();
+    assert.equal(tempAlert(tree).length,0);
+    byLabel(tree,'새 일지 최저온도').props.onChange({target:{value:'10'}});
+    byLabel(tree,'새 일지 최고온도').props.onChange({target:{value:'5'}});
+    tree=h.render();
+    assert.equal(byLabel(tree,'새 일지 최저온도').props['aria-invalid'],true);
+    assert.equal(byLabel(tree,'새 일지 최고온도').props['aria-invalid'],true);
+    assert(String(byLabel(tree,'새 일지 최저온도').props.className).includes('is-quick-invalid'));
+    assert(String(byLabel(tree,'새 일지 최고온도').props.className).includes('is-quick-invalid'));
+    assert.equal(tempAlert(tree).length,1);
+    assert.equal(tempAlert(tree)[0].props.role,'alert');
+    // Partial '-' draft clears warning; negative inversion (-5 > -10) warns; fixing clears.
+    byLabel(tree,'새 일지 최저온도').props.onChange({target:{value:'-'}});
+    byLabel(tree,'새 일지 최고온도').props.onChange({target:{value:'-5'}});
+    tree=h.render();
+    assert.equal(byLabel(tree,'새 일지 최저온도').props['aria-invalid'],undefined);
+    assert.equal(tempAlert(tree).length,0);
+    byLabel(tree,'새 일지 최저온도').props.onChange({target:{value:'-5'}});
+    byLabel(tree,'새 일지 최고온도').props.onChange({target:{value:'-10'}});
+    tree=h.render();
+    assert.equal(byLabel(tree,'새 일지 최저온도').props['aria-invalid'],true);
+    assert.equal(tempAlert(tree).length,1);
+    byLabel(tree,'새 일지 최고온도').props.onChange({target:{value:'15'}});
+    tree=h.render();
+    assert.equal(byLabel(tree,'새 일지 최저온도').props['aria-invalid'],undefined);
+    assert.equal(tempAlert(tree).length,0);
+
+    // 3) PC inline-edit row
+    const editBtn=all(tree,n=>n.type==='button'&&n.props?.['data-log-edit']==='row-1')[0];
+    editBtn.props.onClick();
+    tree=h.render();
+    byLabel(tree,'수정 일지 최저온도').props.onChange({target:{value:'20'}});
+    byLabel(tree,'수정 일지 최고온도').props.onChange({target:{value:'10'}});
+    tree=h.render();
+    assert.equal(byLabel(tree,'수정 일지 최저온도').props['aria-invalid'],true);
+    assert.equal(byLabel(tree,'수정 일지 최고온도').props['aria-invalid'],true);
+    assert(String(byLabel(tree,'수정 일지 최저온도').props.className).includes('is-temp-invalid'));
+    assert(String(byLabel(tree,'수정 일지 최고온도').props.className).includes('is-temp-invalid'));
+    assert.equal(tempAlert(tree).length,1);
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='취소')[0].props.onClick();
+    tree=h.render();
+    assert.equal(tempAlert(tree).length,0);
+
+    // 4) MobileLogSheet
+    const mob=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{
+      log:null,
+      logs:[],
+      site,
+      onAdd:async()=>{},
+      onUpdate:async()=>{},
+      onDelete:async()=>{},
+      onClose(){},
+    });
+    const byId=(t,id)=>all(t,n=>n.props?.id===id)[0];
+    let mTree=mob.render();
+    assert.equal(byId(mTree,'mobile-log-temp-error'),undefined);
+    byId(mTree,'mobile-log-min').props.onChange({target:{value:'12'}});
+    byId(mTree,'mobile-log-max').props.onChange({target:{value:'8'}});
+    mTree=mob.render();
+    assert.equal(byId(mTree,'mobile-log-min').props['aria-invalid'],true);
+    assert.equal(byId(mTree,'mobile-log-max').props['aria-invalid'],true);
+    assert.equal(byId(mTree,'mobile-log-min').props['aria-describedby'],'mobile-log-temp-error');
+    assert.equal(byId(mTree,'mobile-log-max').props['aria-describedby'],'mobile-log-temp-error');
+    assert.equal(byId(mTree,'mobile-log-temp-error').props.children,data.TEMP_RANGE_ERROR_MESSAGE);
+    byId(mTree,'mobile-log-min').props.onChange({target:{value:'-'}});
+    mTree=mob.render();
+    assert.equal(byId(mTree,'mobile-log-temp-error'),undefined);
+    byId(mTree,'mobile-log-min').props.onChange({target:{value:'8'}});
+    mTree=mob.render();
+    assert.equal(byId(mTree,'mobile-log-temp-error'),undefined);
+    assert.equal(byId(mTree,'mobile-log-min').props['aria-invalid'],undefined);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

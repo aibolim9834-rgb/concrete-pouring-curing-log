@@ -53,6 +53,13 @@ const REQUIRED_LOG_FIELDS: readonly [Exclude<LogValidationField, 'site_id' | 'mi
   ['member_type', '부위'],
 ];
 
+export const TEMP_RANGE_ERROR_MESSAGE = '최저온도는 최고온도보다 높을 수 없습니다.';
+
+/** 최저온도와 최고온도가 모두 유효한 숫자이고 역전(최저 > 최고)되었는지 판별한다. */
+export function isTempRangeInverted(minTemp: number | null, maxTemp: number | null): boolean {
+  return minTemp !== null && maxTemp !== null && Number.isFinite(minTemp) && Number.isFinite(maxTemp) && minTemp > maxTemp;
+}
+
 /** 타설일지 입력의 누락 항목과 온도·물량 오류를 항목 단위로 진단한다. */
 export function findLogInputIssue(input: PouringLogInput): LogValidationIssue | null {
   if (!input.site_id) {
@@ -74,11 +81,11 @@ export function findLogInputIssue(input: PouringLogInput): LogValidationIssue | 
       message: `${labels.join('·')}${particle} 입력해주세요.`,
     };
   }
-  if (input.min_temp !== null && input.max_temp !== null && input.min_temp > input.max_temp) {
+  if (isTempRangeInverted(input.min_temp, input.max_temp)) {
     return {
       fields: ['min_temp', 'max_temp'],
       focusField: 'min_temp',
-      message: '최저온도는 최고온도보다 높을 수 없습니다.',
+      message: TEMP_RANGE_ERROR_MESSAGE,
     };
   }
   if (input.volume != null && input.volume !== '' && Number(input.volume) < 0) {

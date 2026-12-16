@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { PouringLog, PouringLogInput, Site } from '@/lib/types';
-import { localToday, logFieldSuggestions, newLog } from '@/lib/log-data';
+import { isTempRangeInverted, localToday, logFieldSuggestions, newLog, TEMP_RANGE_ERROR_MESSAGE } from '@/lib/log-data';
 import { normalizeStrength } from '@/lib/strength';
 import { volumeTruckPreview } from '@/lib/remicon';
 import { nextFloorLabel } from '@/lib/floor';
@@ -155,6 +155,7 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
       : mobileDateLabel
         ? (weatherSummary ? `${mobileDateLabel} 날씨 채우기 (${weatherSummary})` : `${mobileDateLabel} 날씨 채우기`)
         : '날씨 채우기';
+  const tempInverted = isTempRangeInverted(temperature(minText), temperature(maxText));
   const curingGuide = evaluateCuringGuide({
     date: draft.date,
     minTemp: temperature(minText),
@@ -335,9 +336,10 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
             </label>)}</div>
             {/* type=number keeps the minus key on phone keyboards for sub-zero readings. */}
             <div className="mobile-log-pair">
-              <label htmlFor="mobile-log-min">최저온도<span className="mobile-log-unit"><input id="mobile-log-min" type="number" step="0.1" value={minText} onChange={e => { setMinText(e.target.value); setNotice(''); }} /><span aria-hidden="true">°C</span></span></label>
-              <label htmlFor="mobile-log-max">최고온도<span className="mobile-log-unit"><input id="mobile-log-max" type="number" step="0.1" value={maxText} onChange={e => { setMaxText(e.target.value); setNotice(''); }} /><span aria-hidden="true">°C</span></span></label>
+              <label htmlFor="mobile-log-min">최저온도<span className="mobile-log-unit"><input id="mobile-log-min" type="number" step="0.1" value={minText} aria-invalid={tempInverted || undefined} aria-describedby={tempInverted ? 'mobile-log-temp-error' : undefined} onChange={e => { setMinText(e.target.value); setNotice(''); if (error === TEMP_RANGE_ERROR_MESSAGE) setError(''); }} /><span aria-hidden="true">°C</span></span></label>
+              <label htmlFor="mobile-log-max">최고온도<span className="mobile-log-unit"><input id="mobile-log-max" type="number" step="0.1" value={maxText} aria-invalid={tempInverted || undefined} aria-describedby={tempInverted ? 'mobile-log-temp-error' : undefined} onChange={e => { setMaxText(e.target.value); setNotice(''); if (error === TEMP_RANGE_ERROR_MESSAGE) setError(''); }} /><span aria-hidden="true">°C</span></span></label>
             </div>
+            {tempInverted && <span id="mobile-log-temp-error" className="mobile-log-error" role="alert">{TEMP_RANGE_ERROR_MESSAGE}</span>}
           </fieldset>
 
           <fieldset className="mobile-log-group"><legend>콘크리트</legend>
