@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProgressStage } from './pouring-progress';
 import {
+  accumulateWheelZoomRemaining,
   CameraPose3D,
   compute3DCompassDegrees,
   compute3DExportPixelRatio,
@@ -93,9 +94,9 @@ const tmpDollyDir = new THREE.Vector3();
 const tmpCamForward = new THREE.Vector3();
 
 const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
-const WHEEL_ZOOM_DECAY_RATE = 6.0;
+const WHEEL_ZOOM_DECAY_RATE = 9.5;
 const WHEEL_ZOOM_EPSILON = 0.0003;
-const WHEEL_ZOOM_MAX_REMAINING = 1.6;
+const WHEEL_ZOOM_MAX_REMAINING = 1.4;
 const ORBIT_DAMPING_RATE = 2.7;
 const ORBIT_ROTATE_SPEED = 1.1;
 const DEFAULT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.04;
@@ -727,9 +728,10 @@ export function mountProgress3DScene(
     camAnim = null;
     controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     callbacks.onManualCamera?.();
-    wheelZoomRemaining = Math.max(
-      -WHEEL_ZOOM_MAX_REMAINING,
-      Math.min(WHEEL_ZOOM_MAX_REMAINING, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX),
+    wheelZoomRemaining = accumulateWheelZoomRemaining(
+      wheelZoomRemaining,
+      (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX,
+      WHEEL_ZOOM_MAX_REMAINING,
     );
     scheduleRender();
   };

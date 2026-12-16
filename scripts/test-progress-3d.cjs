@@ -291,10 +291,16 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   const z120a = p3d.computeWheelZoomStep(0.175, 1 / 120);
   const z120b = p3d.computeWheelZoomStep(z120a.nextRemaining, 1 / 120);
   assert(Math.abs((z120a.step + z120b.step) - z60.step) < 1e-12, '120Hz two-frame zoom must match 60Hz one-frame zoom');
-  assert(z60.step > 0.01 && z60.step < 0.025, '60Hz single zoom frame must glide smoothly instead of jumping');
+  assert(z60.step > 0.02 && z60.step < 0.032, '60Hz single zoom frame must stay responsive and smooth');
   const zTiny = p3d.computeWheelZoomStep(0.0002, 1 / 60);
   assert.equal(zTiny.nextRemaining, 0);
   assert.equal(zTiny.step, 0.0002);
+
+  // 반대 방향 휠 입력은 직전 잔여 관성을 상쇄시키지 않고 즉시 새 방향으로 전환해야 한다.
+  assert(Math.abs(p3d.accumulateWheelZoomRemaining(-0.4, -0.2, 1.4) - (-0.6)) < 1e-12);
+  assert.equal(p3d.accumulateWheelZoomRemaining(-1.2, -0.5, 1.4), -1.4);
+  assert.equal(p3d.accumulateWheelZoomRemaining(-0.6, 0.2, 1.4), 0.2);
+  assert.equal(p3d.accumulateWheelZoomRemaining(0.5, -0.175, 1.4), -0.175);
 
   // 구면 원호 보간: 180도 반대편에서 정북 정렬 시 건물 중앙(반경 0)을 관통하지 않고 외곽 원호를 유지해야 한다.
   const halfArc = p3d.interpolateOrbitArc([0, 100, -200], [0, 20, 0], [0, 100, 200], [0, 20, 0], 0.5);

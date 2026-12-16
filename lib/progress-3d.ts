@@ -768,7 +768,7 @@ export function computeOrbitDampingFactor(dtSec: number, rate = 2.7): number {
 export function computeWheelZoomStep(
   remaining: number,
   dtSec: number,
-  rate = 6.0,
+  rate = 9.5,
   epsilon = 0.0003,
 ): { step: number; nextRemaining: number } {
   if (!Number.isFinite(remaining) || remaining === 0) {
@@ -782,6 +782,19 @@ export function computeWheelZoomStep(
     nextRemaining = 0;
   }
   return { step, nextRemaining };
+}
+
+/** 휠 입력을 누적하되 반대 방향 입력이 들어오면 이전 방향 잔여 관성을 비워 즉시 방향을 전환한다. */
+export function accumulateWheelZoomRemaining(
+  current: number,
+  delta: number,
+  maxRemaining = 1.4,
+): number {
+  if (!Number.isFinite(delta) || delta === 0) {
+    return Number.isFinite(current) ? current : 0;
+  }
+  const base = Number.isFinite(current) && Math.sign(current) === Math.sign(delta) ? current : 0;
+  return Math.max(-maxRemaining, Math.min(maxRemaining, base + delta));
 }
 
 /** 시작·도착 카메라 포즈 사이를 직선 관통 대신 최단 방위각 구면 원호로 보간한다. */
