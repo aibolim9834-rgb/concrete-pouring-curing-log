@@ -8,6 +8,23 @@ const PHOTO_ZIP_NAMING_STORAGE_KEY = 'cp_photo_zip_naming_v1';
 export const photoBuildingCollator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
 const vaultOrderMap = new Map<PhotoCategory, number>(PHOTO_VAULTS.map((v, idx) => [v.id, idx]));
 
+/** 현장 사진 층 표기(B2F < B1F < 1F < 2F < 15F < 옥상/PH1)를 층순으로 비교합니다. */
+export function comparePhotoFloors(a: string, b: string): number {
+  const rank = (raw: string): [number, number] => {
+    const s = raw.trim();
+    const below = /^B(\d+)F?$/i.exec(s);
+    if (below) return [0, -Number(below[1])];
+    const above = /^(\d+)F?$/i.exec(s);
+    if (above) return [1, Number(above[1])];
+    return [2, 0];
+  };
+  const [ga, va] = rank(a);
+  const [gb, vb] = rank(b);
+  if (ga !== gb) return ga - gb;
+  if (va !== vb) return va - vb;
+  return photoBuildingCollator.compare(a, b);
+}
+
 /** "11.07(토) 08:30" 형식의 원본 보관 지연 툴팁 시각을 만든다. */
 export function uploadedAt(ms: number): string {
   const d = new Date(ms);

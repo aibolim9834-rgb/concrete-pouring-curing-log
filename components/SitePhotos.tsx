@@ -53,6 +53,7 @@ import {
 import {
   canScrollInsideDialog,
   clampViewerZoom,
+  comparePhotoFloors,
   mergeFailedQueue,
   photoBuildingCollator,
   photoGroupKey,
@@ -70,6 +71,7 @@ import {
 import { downloadPhotoFiles, downloadPhotoZip, prepareShareFiles } from '@/lib/photo-transfer';
 import { askConfirm } from './ConfirmDialog';
 import { PhotoDuplicateModal } from './PhotoDuplicateModal';
+import { PhotoFilmstrip } from './PhotoFilmstrip';
 import { PhotoImage } from './PhotoImage';
 import { PhotoLocationEditor } from './PhotoLocationEditor';
 import { renderPhotoVaultGuide } from './PhotoVaultGuide';
@@ -86,7 +88,7 @@ import {
   saveQueuedUploads,
 } from '@/lib/site-photos-queue';
 
-export { clampViewerZoom, PhotoImage, VIEWER_MAX_ZOOM, VIEWER_MIN_ZOOM, zoomViewerAtPoint };
+export { clampViewerZoom, PhotoFilmstrip, PhotoImage, VIEWER_MAX_ZOOM, VIEWER_MIN_ZOOM, zoomViewerAtPoint };
 export type { ViewerZoomState };
 
 // 서버 모드 전용: 사무실 PC 보관 드라이브로 원본이 이동됐는지 상태 칩을 반환합니다.
@@ -187,6 +189,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online',
   );
+  // 기존 테스트의 state 인덱스 호환을 위해 층 필터 상태는 맨 뒤에 둡니다.
+  const [floorFilter, setFloorFilter] = useState('');
 
   const photoBusy = busy || locationSaving || downloading;
   const alive = useRef(true);
@@ -383,7 +387,10 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const ownLive = own.filter(p => !p.deletedAt);
   const vaultOwn = own.filter(p => photoCategoryOf(p) === vault);
   const live = vaultOwn.filter(p => !p.deletedAt);
-  const filtered = live.filter(p => (!month || p.date.startsWith(month)) && (!filter || p.building === filter));
+  const floorCandidates = live.filter(p => (!month || p.date.startsWith(month)) && (!filter || p.building === filter));
+  const availableFloors = Array.from(new Set(floorCandidates.map(p => p.floor).filter(Boolean))).sort(comparePhotoFloors);
+  const effectiveFloorFilter = floorFilter && availableFloors.includes(floorFilter) ? floorFilter : '';
+  const filtered = floorCandidates.filter(p => !effectiveFloorFilter || p.floor === effectiveFloorFilter);
   const vaultCounts = own.reduce((acc, p) => {
     if (!p.deletedAt) {
       const c = photoCategoryOf(p);
@@ -458,6 +465,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setDetail(info.extraField?.options[0] || '');
     setBulkDetail(info.extraField?.options[0] || '');
     setFilter('');
+    setFloorFilter('');
     setDay('');
     setSelected([]);
     setBulkError('');
@@ -547,6 +555,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     if (saved > 0 && lastSaved) {
       setMonth(m => m && lastSaved.iso.slice(0, 7));
       setFilter('');
+      setFloorFilter('');
       setDay(photoGroupKey({ date: lastSaved.iso, building: lastSaved.building }));
     }
     const skippedNote = skippedDuplicates > 0 ? ` · 중복 ${skippedDuplicates}장 제외` : '';
@@ -731,6 +740,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         if (!deleting) {
           setMonth(m => m && targets[0].date.slice(0, 7));
           setFilter('');
+          setFloorFilter('');
           setDay(photoGroupKey(targets[0]));
         }
       }
@@ -766,6 +776,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         setPhotos(rows);
         setSelected([]);
         setFilter('');
+        setFloorFilter('');
         setDay(photoGroupKey({ date: targetDate, building: nextBuilding }));
         setMessage(`${selectedPhotos.length}장의 정보를 수정했습니다.`);
       }
@@ -781,13 +792,15 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     setSelected([]);
     setBulkError('');
     setMonth(value);
+    setFloorFilter('');
     setDay('');
   }
 
-  const hasPhotoFilters = Boolean(month || filter);
+  const hasPhotoFilters = Boolean(month || filter || effectiveFloorFilter);
   function resetPhotoFilters(): void {
     changeMonth('');
     setFilter('');
+    setFloorFilter('');
   }
 
   const isViewerZoomed = viewerZoom.scale > 1.01;
@@ -829,6 +842,12 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     if (!target) return;
     resetViewerZoom();
     setViewId(target.id);
+  }
+
+  function selectViewerPhoto(photoId: string): void {
+    if (photoId === viewId) return;
+    resetViewerZoom();
+    setViewId(photoId);
   }
 
   function handleViewerKeyDown(e: React.KeyboardEvent<HTMLDialogElement>): void {
@@ -1082,7 +1101,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
 
   function openZipDialog(): void {
     if (!ownLive.length) return;
-    if ((month || filter) && filtered.length > 0) setZipScope('filtered');
+    if ((month || filter || effectiveFloorFilter) && filtered.length > 0) setZipScope('filtered');
     else if (live.length > 0) setZipScope('vault');
     else setZipScope('all');
   }
@@ -1126,7 +1145,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     ? uniqueZipTreePaths([toZipTreeInput(zipOrderedTargets[0])], 'structured')[0]?.split('/').pop() || '261125_101동_5F_01.jpg'
     : '261125_101동_5F_01.jpg';
   const zipSubLabel = zipScope === 'filtered'
-    ? [month ? `${month.slice(2, 4)}년 ${Number(month.slice(5))}월` : '', filter].filter(Boolean).join(' · ')
+    ? [month ? `${month.slice(2, 4)}년 ${Number(month.slice(5))}월` : '', filter, effectiveFloorFilter].filter(Boolean).join(' · ')
     : zipScope === 'vault'
       ? activeVault.title
       : zipScope === 'all'
@@ -1441,6 +1460,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 value={filter}
                 onChange={e => {
                   setFilter(e.target.value);
+                  setFloorFilter('');
                   setDay('');
                   setSelected([]);
                 }}
@@ -1448,6 +1468,23 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 <option value="">전체 동·구역</option>
                 {Array.from(new Set(live.map(p => p.building))).sort().map(b => (
                   <option key={b}>{b}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {activeVault.floorLabel}
+              <select
+                aria-label={`${activeVault.floorLabel} 필터`}
+                value={effectiveFloorFilter}
+                onChange={e => {
+                  setFloorFilter(e.target.value);
+                  setDay('');
+                  setSelected([]);
+                }}
+              >
+                <option value="">전체 {activeVault.floorLabel}</option>
+                {availableFloors.map(f => (
+                  <option key={f} value={f}>{f}</option>
                 ))}
               </select>
             </label>
@@ -1645,6 +1682,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                                 if (alive.current) {
                                   setPhotos(rows);
                                   setFilter('');
+                                  setFloorFilter('');
                                   setMessage('사진 정보를 수정했습니다.');
                                 }
                               }}
@@ -1675,6 +1713,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         outsideDownRef: outsideDown,
         isOutside: outside,
         view,
+        photos: dayPhotos,
         viewIndex,
         totalCount: dayPhotos.length,
         vaultTitle: activeVault.title,
@@ -1711,6 +1750,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         onResetZoom: resetViewerZoom,
         onToggleZoom: () => toggleViewerZoomAt(undefined, undefined, 2),
         onStepViewer: stepViewer,
+        onSelectPhoto: selectViewerPhoto,
         onShare: photo => { void sharePhotos([photo], viewerShareKey); },
         onDownload: () => { void download(); },
       })}

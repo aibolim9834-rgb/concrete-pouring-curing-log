@@ -3234,6 +3234,94 @@ function uiHarness(file, name, props, extra = {}) {
     zipCleanup();
     assert.equal(listeners.has('wheel'),false,'ZIP wheel listener removed on cleanup');
   });
+  await check('SitePhotos floor filter sorts floors naturally, narrows list by building/floor, and viewer renders PhotoFilmstrip only for 2+ photos',async()=>{
+    const viewerUtil=load('lib/photo-viewer.ts',{
+      './photo-vaults':load('lib/photo-vaults.ts'),
+      './site-photos-queue':load('lib/site-photos-queue.ts'),
+    });
+    same(
+      ['15F','2F','B1F','B2F','1F','옥상','PH1'].sort(viewerUtil.comparePhotoFloors),
+      ['B2F','B1F','1F','2F','15F','옥상','PH1'],
+    );
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(v){return bucket.refs[refCursor++] ||= {current:v};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const list=[
+      {id:'f1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'15F',name:'a.jpg',size:100,createdAt:1000},
+      {id:'f2',siteId:site.id,date:'2026-12-16',building:'101동',floor:'2F',name:'b.jpg',size:100,createdAt:2000},
+      {id:'f3',siteId:site.id,date:'2026-12-16',building:'102동',floor:'B1F',name:'c.jpg',size:100,createdAt:3000},
+    ];
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        listPhotos:async()=>list,photoBlob:async()=>({size:10}),readCachedPhotoThumbnailBlob:()=>({size:5}),
+        photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+      },
+    },{URL:{createObjectURL:()=>'blob:film',revokeObjectURL(){}},window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}}});
+    const render=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    render();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    let tree=render();
+    const floorSelect=()=>all(tree,n=>n.type==='select'&&n.props?.['aria-label']==='층 필터')[0];
+    const floorOpts=()=>all(floorSelect(),n=>n.type==='option').map(o=>o.props.value);
+    same(floorOpts(),['','B1F','2F','15F']);
+    // Selecting 101동 narrows floor options to 2F, 15F.
+    const buildingSelect=()=>all(tree,n=>n.type==='select')[1];
+    buildingSelect().props.onChange({target:{value:'101동'}});
+    tree=render();
+    same(floorOpts(),['','2F','15F']);
+    // Open 101동 group (2 photos) -> viewer renders PhotoFilmstrip and jumps to f2 on select.
+    all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
+    tree=render();
+    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='f1')[0].props.onOpen();
+    tree=render();
+    const isFilmstrip=n=>typeof n.type==='function'&&n.type.name==='PhotoFilmstrip';
+    const stripNode=all(tree,isFilmstrip)[0];
+    assert(stripNode,'viewer renders PhotoFilmstrip when 2+ photos');
+    assert.equal(stripNode.props.activeId,'f1');
+    stripNode.props.onSelect('f2');
+    tree=render();
+    assert.equal(all(tree,isFilmstrip)[0].props.activeId,'f2');
+    // Direct PhotoFilmstrip render exposes active/inactive thumb items and invokes onSelect.
+    let picked='';
+    bucket={states:[],refs:[],effects:[]};cursor=0;refCursor=0;
+    const stripTree=api.PhotoFilmstrip({photos:list.slice(0,2),activeId:'f1',onSelect:id=>{picked=id;}});
+    const thumbItems=all(stripTree,n=>typeof n.type==='function'&&n.type.name==='PhotoFilmThumb');
+    assert.equal(thumbItems.length,2);
+    assert.equal(thumbItems[0].props.active,true);
+    assert.equal(thumbItems[1].props.active,false);
+    thumbItems[1].props.onSelect('f2');
+    assert.equal(picked,'f2');
+    // Narrow to 15F (1 photo) -> PhotoFilmstrip hidden when only 1 photo in view.
+    bucket={states:[],refs:[],effects:[]};
+    render();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    tree=render();
+    floorSelect().props.onChange({target:{value:'15F'}});
+    tree=render();
+    assert.equal(all(tree,n=>n.type==='div'&&n.props?.className==='photo-date-row').length,1);
+    all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
+    tree=render();
+    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='f1')[0].props.onOpen();
+    tree=render();
+    assert.equal(all(tree,isFilmstrip).length,0,'viewer hides PhotoFilmstrip for single photo');
+    // Reset filters restores all 3 floors.
+    all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화')[0].props.onClick();
+    tree=render();
+    same(floorOpts(),['','B1F','2F','15F']);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

@@ -4,6 +4,7 @@ import React from 'react';
 import { shortDate } from '@/lib/date-only';
 import { SitePhoto } from '@/lib/site-photos-cloud';
 import { photoLocation, VIEWER_MAX_ZOOM, VIEWER_MIN_ZOOM, ViewerZoomState } from '@/lib/photo-viewer';
+import { PhotoFilmstrip } from './PhotoFilmstrip';
 
 export interface PhotoViewerDialogProps {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
@@ -11,6 +12,7 @@ export interface PhotoViewerDialogProps {
   outsideDownRef: React.MutableRefObject<boolean>;
   isOutside: (e: React.PointerEvent<HTMLDialogElement> | React.MouseEvent<HTMLDialogElement>) => boolean;
   view: SitePhoto | undefined;
+  photos: SitePhoto[];
   viewIndex: number;
   totalCount: number;
   vaultTitle: string;
@@ -36,6 +38,7 @@ export interface PhotoViewerDialogProps {
   onResetZoom: () => void;
   onToggleZoom: () => void;
   onStepViewer: (delta: -1 | 1) => void;
+  onSelectPhoto: (photoId: string) => void;
   onShare: (photo: SitePhoto) => void;
   onDownload: () => void;
 }
@@ -48,6 +51,7 @@ export function renderPhotoViewerDialog(props: PhotoViewerDialogProps): React.Re
     outsideDownRef,
     isOutside,
     view,
+    photos,
     viewIndex,
     totalCount,
     vaultTitle,
@@ -73,6 +77,7 @@ export function renderPhotoViewerDialog(props: PhotoViewerDialogProps): React.Re
     onResetZoom,
     onToggleZoom,
     onStepViewer,
+    onSelectPhoto,
     onShare,
     onDownload,
   } = props;
@@ -134,6 +139,13 @@ export function renderPhotoViewerDialog(props: PhotoViewerDialogProps): React.Re
               </span>
             )}
           </div>
+          {photos.length > 1 && (
+            <PhotoFilmstrip
+              photos={photos}
+              activeId={view.id}
+              onSelect={onSelectPhoto}
+            />
+          )}
           <div className="photo-viewer-footer">
             <div className="photo-viewer-meta">
               <span>{viewIndex + 1} / {totalCount}</span>
