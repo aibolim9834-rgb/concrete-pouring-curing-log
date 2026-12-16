@@ -149,16 +149,44 @@ async function main() {
       if (!fs.existsSync(target)) { fs.writeFileSync(`${target}.part`, original); fs.renameSync(`${target}.part`, target); }
       if (sha(fs.readFileSync(target)) !== row.original_hash) throw Error('보관 폴더에 저장한 파일이 원본과 다릅니다');
 
-      const reduced = await sharp(original).autoOrient()
-        .resize(c.maxLongSide, c.maxLongSide, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: c.jpegQuality }).toBuffer();
-      const reducedHash = sha(reduced), reducedPath = `${row.site_id}/${row.id}/reduced-2048-${reducedHash}`;
-      await uploadToNeonStorage(appUrl, reducedPath, reduced, 'image/jpeg');
+      // 업로드 시 브라우저가 이미 2048px 표시용 사본을 함께 올렸다면 서버 검증 후 그대로 승계합니다.
+      let result = null;
+      let reusedViewerCopy = false;
+      if (typeof row.reduced_hash === 'string' && /^[0-9a-f]{64}$/i.test(row.reduced_hash)) {
+        const prebuiltPath = `${row.site_id}/${row.id}/reduced-2048-${row.reduced_hash}`;
+        const reuseRes = await callArchive({
+          action: 'archive',
+          id: row.id,
+          original_path: row.original_path,
+          original_hash: row.original_hash,
+          reduced_path: prebuiltPath,
+          reduced_hash: row.reduced_hash,
+          archive_name: target,
+        });
+        if (reuseRes.status === 200) {
+          result = reuseRes;
+          reusedViewerCopy = true;
+        } else if (reuseRes.status !== 400) {
+          throw Error(`서버에서 바꾸지 못했습니다 ${reuseRes.status} ${reuseRes.error}`);
+        }
+      }
 
-      const result = await callArchive({ action: 'archive', id: row.id, original_path: row.original_path, original_hash: row.original_hash, reduced_path: reducedPath, reduced_hash: reducedHash, archive_name: target });
-      if (result.status !== 200) throw Error(`서버에서 바꾸지 못했습니다 ${result.status} ${result.error}`);
-      done++; saved += original.length - reduced.length;
-      log(`보관 ${target} (원본 ${mb(original.length)}MB → 서버 ${mb(reduced.length)}MB${result.removed ? '' : ' · 서버 원본은 다음 실행 때 지웁니다'})`);
+      if (!result) {
+        const reduced = await sharp(original).autoOrient()
+          .resize(c.maxLongSide, c.maxLongSide, { fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: c.jpegQuality }).toBuffer();
+        const reducedHash = sha(reduced), reducedPath = `${row.site_id}/${row.id}/reduced-2048-${reducedHash}`;
+        await uploadToNeonStorage(appUrl, reducedPath, reduced, 'image/jpeg');
+
+        result = await callArchive({ action: 'archive', id: row.id, original_path: row.original_path, original_hash: row.original_hash, reduced_path: reducedPath, reduced_hash: reducedHash, archive_name: target });
+        if (result.status !== 200) throw Error(`서버에서 바꾸지 못했습니다 ${result.status} ${result.error}`);
+        saved += original.length - reduced.length;
+        log(`보관 ${target} (원본 ${mb(original.length)}MB → 서버 ${mb(reduced.length)}MB${result.removed ? '' : ' · 서버 원본은 다음 실행 때 지웁니다'})`);
+      } else if (reusedViewerCopy) {
+        saved += original.length;
+        log(`보관 ${target} (원본 ${mb(original.length)}MB 제거 · 기존 2048px 사본 유지${result.removed ? '' : ' · 서버 원본은 다음 실행 때 지웁니다'})`);
+      }
+      done++;
     } catch (e) {
       failed++;
       log(`실패 ${path.join(dir, parts.file)} (${row.id}): ${e?.message ?? e}. 서버 원본은 그대로 두었습니다.`);

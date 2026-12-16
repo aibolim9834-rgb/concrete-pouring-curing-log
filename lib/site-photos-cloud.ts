@@ -7,7 +7,7 @@ import { dbError } from './db-error';
 import { md5Hex } from './md5';
 import type { SitePhoto } from './site-photos';
 export type { SitePhoto } from './site-photos';
-export { makePhotoThumbnail, latestDeletedBatch } from './site-photos';
+export { makePhotoThumbnail, makePhotoUploads, latestDeletedBatch } from './site-photos';
 // purge-deleted-photos runs at the top of every hour and removes photos deleted more than two days earlier,
 // so a photo is gone at the first hour mark once two days have passed.
 export function photoPurgeTime(deletedAt:number){const hour=3600000;return new Date(Math.ceil((deletedAt+2*86400000)/hour)*hour);}
@@ -80,7 +80,17 @@ export function storageUsageLabel(bytes:number,limit=PHOTO_STORAGE_LIMIT,limitLa
 const bucket = () => supabase.storage.from('site-photos');
 // archived_at/archive_name: set once the office PC (tools/photo-archive) has moved the original to its own drive;
 // original_path then holds the 2048px copy and original_hash still describes the original.
-type PhotoRow = {id:string;site_id:string;metadata:SitePhoto;original_path:string;thumbnail_path:string;original_hash:string;archived_at?:string|null;archive_name?:string|null};
+// reduced_hash: SHA-256 of the 2048px copy; may also be populated at upload time for fast viewer loading.
+type PhotoRow = {id:string;site_id:string;metadata:SitePhoto;original_path:string;thumbnail_path:string;original_hash:string;archived_at?:string|null;archive_name?:string|null;reduced_hash?:string|null};
+const REDUCED_HASH_PATTERN = /^[0-9a-f]{64}$/i;
+
+function viewerPathOf(row: PhotoRow): string {
+ if (row.archived_at) return row.original_path;
+ if (row.reduced_hash && REDUCED_HASH_PATTERN.test(row.reduced_hash)) {
+  return `${row.site_id}/${row.id}/reduced-2048-${row.reduced_hash}`;
+ }
+ return row.original_path;
+}
 const rows = new Map<string,PhotoRow>();
 const migrating = new Map<string,Promise<void>>();
 const PHOTO_LIST_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -273,6 +283,28 @@ export async function prefetchPhotoOriginals(photos: SitePhoto[]): Promise<void>
  }
 }
 
+/** 날짜 그룹을 펼칠 때 뷰어 표시 경로(2048px 사본 우선, 없으면 원본)의 Presigned URL을 배치 선발급합니다. */
+export async function prefetchPhotoViewerUrls(photos: SitePhoto[]): Promise<void> {
+ if (!cloudStorageEnabled() || !photos.length) return;
+ const paths = Array.from(new Set(
+  photos
+   .map(p => {
+    const row = rows.get(p.id);
+    return row ? viewerPathOf(row) : undefined;
+   })
+   .filter((p): p is string => Boolean(p)),
+ ));
+ if (!paths.length) return;
+ try {
+  const storageBucket = bucket() as { presignDownloads?: (p: string[], opts?: { signal?: AbortSignal }) => Promise<{ data: Record<string, string> | null; error: unknown }> };
+  if (typeof storageBucket.presignDownloads === 'function') {
+   await timed(signal => storageBucket.presignDownloads!(paths, { signal }), READ_TIMEOUT_MESSAGE);
+  }
+ } catch {
+  // 배치 프리페치 실패 시 뷰어 진입 시점의 단건 발급으로 폴백한다.
+ }
+}
+
 async function download(path:string){
  const cached=blobCache.get(path) ?? getRecentOriginalBlob(path);
  if(cached)return cached;
@@ -315,8 +347,9 @@ async function uploadVerified(path:string,blob:Blob,hash:string){
  // ETag가 없거나 특수 형식이면 기존처럼 내려받아 SHA-256으로 이중 검증합니다.
  if(await blobHash(await download(path))!==hash)throw Error('서버 사진과 원본이 일치하지 않습니다. 원본을 유지했습니다.');
 }
-async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<void>{
+async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob,viewer?:Blob):Promise<void>{
  const hash=await blobHash(original),thumbHash=await blobHash(thumbnail);
+ const viewerHash=viewer?await blobHash(viewer):null;
  const {data:existing,error:readError}=await timed(signal=>supabase.from('site_photos').select('*').eq('id',photo.id).abortSignal(signal).maybeSingle(),WRITE_TIMEOUT_MESSAGE);
  if(readError)throw dbError('서버의 사진 정보를 확인하지 못했습니다.',readError);
  if(existing){
@@ -326,17 +359,23 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
   rows.set(photo.id,existing);return;
  }
  const path=`${photo.siteId}/${photo.id}`;
- const row:PhotoRow={id:photo.id,site_id:photo.siteId,metadata:photo,original_path:`${path}/original-${hash}`,thumbnail_path:`${path}/thumbnail-${thumbHash}`,original_hash:hash};
- await Promise.all([
+ const viewerPath=viewerHash?`${path}/reduced-2048-${viewerHash}`:null;
+ const row:PhotoRow={id:photo.id,site_id:photo.siteId,metadata:photo,original_path:`${path}/original-${hash}`,thumbnail_path:`${path}/thumbnail-${thumbHash}`,original_hash:hash,...(viewerHash?{reduced_hash:viewerHash}:{})};
+ const uploads: Promise<void>[] = [
   uploadVerified(row.original_path,original,hash),
   uploadVerified(row.thumbnail_path,thumbnail,thumbHash),
- ]);
+ ];
+ if(viewer && viewerHash && viewerPath){
+  uploads.push(uploadVerified(viewerPath,viewer,viewerHash));
+ }
+ await Promise.all(uploads);
  const {error}=await timed(signal=>supabase.from('site_photos').insert(row).abortSignal(signal),WRITE_TIMEOUT_MESSAGE);
- if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
+ if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail,viewer);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
  rows.set(photo.id,row);
  setMemBlob(row.thumbnail_path,thumbnail);
  void writeDiskThumb(row.thumbnail_path,thumbnail);
  setRecentOriginalBlob(row.original_path,original);
+ if(viewer && viewerPath) setRecentOriginalBlob(viewerPath,viewer);
  clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
 }
@@ -373,9 +412,9 @@ export async function listPhotos(site:string, options?: { shouldCancel?: () => b
  writeCachedPhotoList(site,list);
  return list;
 }
-export async function savePhoto(photo:SitePhoto,original:Blob,thumbnail:Blob){
+export async function savePhoto(photo:SitePhoto,original:Blob,thumbnail:Blob,viewer?:Blob){
  if(!cloudStorageEnabled())return local.savePhoto(photo,original,thumbnail);
- await cloudSave(photo,original,thumbnail);
+ await cloudSave(photo,original,thumbnail,viewer);
 }
 export async function photoBlob(photo:SitePhoto,original=false){
  if(!cloudStorageEnabled())return local.photoBlob(photo,original);
@@ -414,17 +453,18 @@ async function resolvePhotoRow(photo: SitePhoto, refreshRow: boolean): Promise<P
  return row;
 }
 
-/** 뷰어 표시용 원본 주소를 반환합니다. 방금 업로드한 원본은 로컬 Blob URL, 서버 원본은 Presigned URL을 직접 제공합니다. */
+/** 뷰어 표시용 주소를 반환합니다. 2048px 표시용 사본이 있으면 우선 사용하고, 방금 업로드한 파일은 로컬 Blob URL로 즉시 반환합니다. */
 export async function photoOriginalUrl(
  photo: SitePhoto,
- options?: { refreshRow?: boolean },
+ options?: { refreshRow?: boolean; forceOriginal?: boolean },
 ): Promise<PhotoOriginalUrlResult> {
  if (!cloudStorageEnabled()) {
   const blob = await local.photoBlob(photo, true);
   return { url: URL.createObjectURL(blob), revoke: true };
  }
  const row = await resolvePhotoRow(photo, Boolean(options?.refreshRow));
- const recent = getRecentOriginalBlob(row.original_path);
+ const targetPath = options?.forceOriginal ? row.original_path : viewerPathOf(row);
+ const recent = getRecentOriginalBlob(targetPath) ?? getRecentOriginalBlob(row.original_path);
  if (recent) {
   return { url: URL.createObjectURL(recent), revoke: true };
  }
@@ -433,7 +473,7 @@ export async function photoOriginalUrl(
  };
  if (typeof storageBucket.presignDownload === 'function') {
   const { data, error } = await timed(
-   signal => storageBucket.presignDownload!(row.original_path, { signal, force: Boolean(options?.refreshRow) }),
+   signal => storageBucket.presignDownload!(targetPath, { signal, force: Boolean(options?.refreshRow) }),
    READ_TIMEOUT_MESSAGE,
   );
   if (error || !data) throw dbError('서버 사진 주소를 불러오지 못했습니다.', error);
@@ -443,15 +483,17 @@ export async function photoOriginalUrl(
  return { url: URL.createObjectURL(blob), revoke: true };
 }
 
-/** 뷰어 인접 사진(다음·이전 1장)의 원본을 브라우저 HTTP 캐시에 미리 적재합니다. */
+/** 호버 또는 뷰어 인접 사진(최대 2장)의 표시용 이미지를 브라우저 HTTP 캐시에 미리 적재합니다. */
 export async function preloadPhotoOriginals(photos: SitePhoto[]): Promise<void> {
  if (!cloudStorageEnabled() || !photos.length || typeof Image === 'undefined') return;
  const targets = photos.slice(0, 2);
  try {
-  await prefetchPhotoOriginals(targets);
+  await prefetchPhotoViewerUrls(targets);
   await Promise.all(targets.map(async photo => {
    const row = rows.get(photo.id);
-   if (!row || getRecentOriginalBlob(row.original_path)) return;
+   if (!row) return;
+   const targetPath = viewerPathOf(row);
+   if (getRecentOriginalBlob(targetPath) || getRecentOriginalBlob(row.original_path)) return;
    const result = await photoOriginalUrl(photo);
    if (result.revoke) {
     URL.revokeObjectURL(result.url);

@@ -2999,7 +2999,7 @@ function uiHarness(file, name, props, extra = {}) {
     tree=render();
     assert.equal(all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-retry-bar')).length,0);
   });
-  await check('SitePhotos viewer shows cached thumbnail immediately, swaps to direct presigned URL on load, recovers on error, and preloads neighbors',async()=>{
+  await check('SitePhotos viewer loads direct presigned URL without thumbnail preview, recovers on error, and preloads neighbors',async()=>{
     const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
     let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
     const react={
@@ -3022,16 +3022,15 @@ function uiHarness(file, name, props, extra = {}) {
       '@/lib/site-photos-cloud':{
         listPhotos:async()=>[p1,p2],
         photoBlob:async()=>({size:10}),
-        readCachedPhotoThumbnailBlob:()=>({size:5}),
         photoOriginalUrl:async(_p,opts)=>{origUrlCalls++;return {url:opts?.refreshRow?'https://s3.test/reduced-2048.jpg':'https://s3.test/original.jpg',revoke:false};},
         prefetchPhotoThumbnails:async()=>{},
-        prefetchPhotoOriginals:async list=>{prefetchedOriginals.push(list.map(p=>p.id));},
+        prefetchPhotoViewerUrls:async list=>{prefetchedOriginals.push(list.map(p=>p.id));},
         preloadPhotoOriginals:async list=>{preloadedNeighbors.push(list.map(p=>p.id));},
         photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
       },
-    },{URL:{createObjectURL:()=>'blob:thumb-fast',revokeObjectURL(){}},window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}}});
+    },{URL:{createObjectURL:()=>'blob:thumb-fast',revokeObjectURL(){}},window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}},setTimeout,clearTimeout});
 
-    // 1) Group expand triggers prefetchPhotoOriginals, and viewer open triggers preloadPhotoOriginals for next photo.
+    // 1) Group expand triggers prefetchPhotoViewerUrls, and viewer open triggers preloadPhotoOriginals for next photo.
     const renderSite=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
     renderSite();
     bucket.effects[0]();
@@ -3045,7 +3044,23 @@ function uiHarness(file, name, props, extra = {}) {
     bucket.effects[bucket.effects.length-2]();
     same(preloadedNeighbors,[['vp2']]);
 
-    // 2) PhotoImage viewer shows cached thumbnail immediately, preloads presigned URL hidden, swaps onLoad, and recovers once onError.
+    // 2) Thumbnail hover debounces preload (150ms), cancels on quick leave, and touchStart preloads immediately.
+    preloadedNeighbors.length=0;
+    bucket={states:[],refs:[],effects:[]};
+    const renderThumbBtn=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.PhotoImage({photo:p1,onOpen(){}});};
+    let thumbTree=renderThumbBtn();
+    const thumbBtn=all(thumbTree,n=>n.type==='button'&&n.props?.className==='photo-thumb')[0];
+    thumbBtn.props.onPointerEnter({pointerType:'mouse'});
+    thumbBtn.props.onPointerLeave();
+    await new Promise(r=>setTimeout(r,170));
+    assert.equal(preloadedNeighbors.length,0,'quick hover leave cancels preload');
+    thumbBtn.props.onPointerEnter({pointerType:'mouse'});
+    await new Promise(r=>setTimeout(r,170));
+    same(preloadedNeighbors,[['vp1']]);
+    thumbBtn.props.onTouchStart();
+    same(preloadedNeighbors,[['vp1'],['vp1']]);
+
+    // 3) PhotoImage viewer shows loading text while presigned URL loads hidden, recovers once onError, and exposes original onLoad.
     bucket={states:[],refs:[],effects:[]};
     const renderViewerImg=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.PhotoImage({photo:p1,original:true,onToggleZoom(){}});};
     renderViewerImg();
@@ -3053,22 +3068,23 @@ function uiHarness(file, name, props, extra = {}) {
     await new Promise(r=>setImmediate(r));
     let imgTree=renderViewerImg();
     let imgs=all(imgTree,n=>n.type==='img');
-    assert.equal(imgs.length,2,'cached thumbnail + hidden presigned original coexist until loaded');
-    assert.equal(imgs[0].props.src,'blob:thumb-fast');
-    assert.equal(imgs[1].props.src,'https://s3.test/original.jpg');
-    assert.equal(imgs[1].props.className,'photo-well-preload');
+    assert.equal(imgs.length,1,'does not render blurred thumbnail preview');
+    assert.equal(all(imgTree,n=>n.type==='span'&&n.props?.children==='불러오는 중…').length,1);
+    assert.equal(imgs[0].props.src,'https://s3.test/original.jpg');
+    assert.equal(imgs[0].props.className,'photo-well-preload');
     // Error triggers 1 automatic refreshRow recovery.
-    imgs[1].props.onError();
+    imgs[0].props.onError();
     await new Promise(r=>setImmediate(r));
     imgTree=renderViewerImg();
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(origUrlCalls,2);
-    assert.equal(imgs[1].props.src,'https://s3.test/reduced-2048.jpg');
-    // onLoad removes thumbnail overlay and exposes high-res original.
-    imgs[1].props.onLoad();
+    assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
+    // onLoad hides loading text and exposes high-res original.
+    imgs[0].props.onLoad();
     imgTree=renderViewerImg();
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(imgs.length,1);
+    assert.equal(all(imgTree,n=>n.type==='span').length,0);
     assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
     assert.equal(imgs[0].props.className,'is-zoom-in');
   });

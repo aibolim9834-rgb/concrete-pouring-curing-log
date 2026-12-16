@@ -592,5 +592,111 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(freshUrl.revoke,true);
   assert.equal(presignCalls.length,presignCountBefore);
  });
+ await check('upload-time 2048px viewer copy is saved with reduced_hash, preferred by viewer URLs, reused/cleaned on archive, and purged on hard delete',async()=>{
+  // 1) savePhoto uploads 3 files (original, thumbnail, reduced-2048) and records reduced_hash; viewer prefers reduced-2048 while download stays original.
+  const uploadedPaths=[], insertedRows=[], presignViewerCalls=[], presignSingleCalls=[];
+  const viewerHash='v'.repeat(64).replace(/v/g,'e');
+  const origHash='a'.repeat(64);
+  const thumbHash='b'.repeat(64);
+  const mod=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    async loadSitePhotos(){
+     return {data:[{
+      id:'pV',site_id:site.id,metadata:{id:'pV',siteId:site.id,name:'v.jpg'},
+      original_path:`${site.id}/pV/original-${origHash}`,
+      thumbnail_path:`${site.id}/pV/thumbnail-${thumbHash}`,
+      original_hash:origHash,reduced_hash:viewerHash,archived_at:null,
+     }],error:null};
+    },
+    from(){
+     const q={
+      select(){return q;},insert(row){insertedRows.push(row);return q;},eq(){return q;},abortSignal(){return q;},
+      async maybeSingle(){return {data:null,error:null};},
+      then(resolve){return Promise.resolve({data:{id:'pNew'},error:null}).then(resolve);}
+     };
+     return q;
+    },
+    storage:{from(){return {
+     async upload(p,blob){uploadedPaths.push(p);return {data:{path:p,etag:md5.md5Hex(new Uint8Array(await blob.arrayBuffer()))},error:null};},
+     async presignDownloads(paths){presignViewerCalls.push(paths);return {data:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`])),error:null};},
+     async presignDownload(p){presignSingleCalls.push(p);return {data:`https://s3.test/${p}`,error:null};},
+     async download(p){return {data:new Blob([p],{type:'image/jpeg'}),error:null};}
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true,blobHash:async b=>({orig:origHash,thumb:thumbHash,viewer:viewerHash})[await b.text()],canonical:JSON.stringify},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{Blob});
+  const photo={id:'pNew',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'new.jpg',size:1000,createdAt:1};
+  await mod.savePhoto(photo,new Blob(['orig'],{type:'image/jpeg'}),new Blob(['thumb'],{type:'image/jpeg'}),new Blob(['viewer'],{type:'image/jpeg'}));
+  assert.equal(uploadedPaths.length,3);
+  assert(uploadedPaths.some(p=>p.endsWith(`/reduced-2048-${viewerHash}`)));
+  assert.equal(insertedRows[0].reduced_hash,viewerHash);
+  const loaded=await mod.listPhotos(site.id);
+  await mod.prefetchPhotoViewerUrls(loaded);
+  assert.equal(presignViewerCalls[0][0],`${site.id}/pV/reduced-2048-${viewerHash}`);
+  const viewerUrl=await mod.photoOriginalUrl(loaded[0]);
+  assert.equal(viewerUrl.url,`https://s3.test/${site.id}/pV/reduced-2048-${viewerHash}`);
+  const forcedOrigUrl=await mod.photoOriginalUrl(loaded[0],{forceOriginal:true});
+  assert.equal(forcedOrigUrl.url,`https://s3.test/${site.id}/pV/original-${origHash}`);
+  assert.equal(await (await mod.photoBlob(loaded[0],true)).text(),`${site.id}/pV/original-${origHash}`);
+
+  // 2) archive-site-photo removes stale browser 2048px when replaced by a different reduced_hash, and keeps it when reused.
+  const crypto=require('node:crypto');
+  const newBuf=Buffer.from('sharp-2048-copy');
+  const newHash=crypto.createHash('sha256').update(newBuf).digest('hex');
+  const oldViewerHash='c'.repeat(64);
+  const removedBatches=[];
+  const makeArchiveRoute=(prevReducedHash,reducedBuf)=>load('app/api/archive-site-photo/route.ts',{
+   'node:crypto':{default:crypto,...crypto},
+   '@/lib/neon':{
+    noStoreJson:(body,status=200)=>({status,body}),
+    getNeonSql:()=>({async query(sql){
+     if(sql.includes('photo_archive_secret_matches'))return [{ok:true}];
+     if(sql.includes('SELECT id, site_id'))return [{id:'p1',site_id:site.id,metadata:{},original_path:`${site.id}/p1/original-${origHash}`,original_hash:origHash,archived_at:null,reduced_hash:prevReducedHash}];
+     return [{id:'p1'}];
+    }})
+   },
+   '@/lib/storage-admin':{
+    downloadSitePhotoObject:async()=>reducedBuf.buffer.slice(reducedBuf.byteOffset,reducedBuf.byteOffset+reducedBuf.byteLength),
+    removeSitePhotoObjects:async paths=>{removedBatches.push(paths);return {removed:paths.length,failed:[]};}
+   }
+  },{Buffer});
+  const archReplaced=makeArchiveRoute(oldViewerHash,newBuf);
+  const res1=await archReplaced.POST({
+   headers:{get:()=>'sec'},
+   json:async()=>({action:'archive',id:'p1',original_path:`${site.id}/p1/original-${origHash}`,original_hash:origHash,reduced_path:`${site.id}/p1/reduced-2048-${newHash}`,reduced_hash:newHash,archive_name:'D:\\a.jpg'})
+  });
+  assert.equal(res1.status,200);
+  assert.equal(JSON.stringify(removedBatches),JSON.stringify([[`${site.id}/p1/original-${origHash}`],[`${site.id}/p1/reduced-2048-${oldViewerHash}`]]));
+  removedBatches.length=0;
+  const archReused=makeArchiveRoute(newHash,newBuf);
+  const res2=await archReused.POST({
+   headers:{get:()=>'sec'},
+   json:async()=>({action:'archive',id:'p1',original_path:`${site.id}/p1/original-${origHash}`,original_hash:origHash,reduced_path:`${site.id}/p1/reduced-2048-${newHash}`,reduced_hash:newHash,archive_name:'D:\\a.jpg'})
+  });
+  assert.equal(res2.status,200);
+  assert.equal(JSON.stringify(removedBatches),JSON.stringify([[`${site.id}/p1/original-${origHash}`]]));
+
+  // 3) purge-deleted-photos removes original, thumbnail, and upload-time reduced-2048 without duplicates.
+  let purgedPaths=[];
+  const purgeRoute=load('app/api/cron/purge-deleted-photos/route.ts',{
+   '@/lib/neon':{
+    noStoreJson:(body,status=200)=>({status,body}),
+    getNeonSql:()=>({async query(sql){
+     if(sql.includes('reduced_hash IS NOT NULL'))return [{id:'p1',site_id:site.id,reduced_hash:oldViewerHash},{id:'p2',site_id:site.id,reduced_hash:newHash}];
+     return [
+      {id:'p1',original_path:`${site.id}/p1/original-${origHash}`,thumbnail_path:`${site.id}/p1/thumbnail-${thumbHash}`},
+      {id:'p2',original_path:`${site.id}/p2/reduced-2048-${newHash}`,thumbnail_path:`${site.id}/p2/thumbnail-${thumbHash}`},
+     ];
+    }})
+   },
+   '@/lib/storage-admin':{removeSitePhotoObjects:async paths=>{purgedPaths=paths;return {removed:paths.length,failed:[]};}}
+  },{URL,process:{env:{CRON_SECRET:'cron-test'}}});
+  const pRes=await purgeRoute.GET({url:'https://app.test/api/cron/purge-deleted-photos',headers:{get:()=>'Bearer cron-test'}});
+  assert.equal(pRes.status,200);
+  assert.equal(purgedPaths.length,5);
+  assert(purgedPaths.includes(`${site.id}/p1/reduced-2048-${oldViewerHash}`));
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

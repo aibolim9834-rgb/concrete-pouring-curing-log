@@ -7,6 +7,7 @@ import { normalizeShortDate, shortDate } from '@/lib/date-only';
 import {
   listPhotos,
   makePhotoThumbnail,
+  makePhotoUploads,
   markPhotosDeleted,
   latestDeletedBatch,
   photoBlob,
@@ -20,9 +21,9 @@ import {
   photoStorageUsage,
   prefetchPhotoOriginals,
   prefetchPhotoThumbnails,
+  prefetchPhotoViewerUrls,
   preloadPhotoOriginals,
   readCachedPhotoList,
-  readCachedPhotoThumbnailBlob,
   savePhoto,
   storageUsageLabel,
   updatePhotoLocation,
@@ -448,12 +449,14 @@ interface PhotoImageProps {
   onToggleZoom?: () => void;
 }
 
+const HOVER_PRELOAD_DELAY_MS = 150;
+
 async function resolveViewerOriginal(
   photo: SitePhoto,
-  refreshRow = false,
+  options?: { refreshRow?: boolean; forceOriginal?: boolean },
 ): Promise<{ url: string; revoke: boolean }> {
   if (typeof photoOriginalUrl === 'function') {
-    return photoOriginalUrl(photo, refreshRow ? { refreshRow: true } : undefined);
+    return photoOriginalUrl(photo, options);
   }
   const blob = await photoBlob(photo, true);
   return { url: URL.createObjectURL(blob), revoke: true };
@@ -461,7 +464,6 @@ async function resolveViewerOriginal(
 
 interface PhotoLoadCallbacks {
   isActive: () => boolean;
-  onPreview: (url: string) => void;
   onOriginal: (url: string, revoke: boolean) => void;
   onError: () => void;
 }
@@ -476,16 +478,6 @@ function startPhotoLoad(photo: SitePhoto, original: boolean, cb: PhotoLoadCallba
         if (cb.isActive()) cb.onError();
       });
     return;
-  }
-  const cachedThumb = typeof readCachedPhotoThumbnailBlob === 'function' ? readCachedPhotoThumbnailBlob(photo) : null;
-  if (cachedThumb) {
-    cb.onPreview(URL.createObjectURL(cachedThumb));
-  } else {
-    photoBlob(photo, false)
-      .then(blob => {
-        if (cb.isActive()) cb.onPreview(URL.createObjectURL(blob));
-      })
-      .catch(() => { /* 선표시 썸네일 실패는 원본 로딩에 영향을 주지 않음 */ });
   }
   resolveViewerOriginal(photo)
     .then(res => {
@@ -502,7 +494,6 @@ function startPhotoLoad(photo: SitePhoto, original: boolean, cb: PhotoLoadCallba
 
 export function PhotoImage({ photo, original = false, onOpen, zoom = false, onToggleZoom }: PhotoImageProps) {
   const [url, setUrl] = useState('');
-  const [previewUrl, setPreviewUrl] = useState('');
   const [originalLoaded, setOriginalLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -511,22 +502,32 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
   const activeRef = useRef(false);
   const errorRetriedRef = useRef(false);
   const revokeOriginalRef = useRef('');
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelHoverPreload = (): void => {
+    if (hoverTimerRef.current !== null) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
+  const scheduleHoverPreload = (): void => {
+    cancelHoverPreload();
+    hoverTimerRef.current = setTimeout(() => {
+      hoverTimerRef.current = null;
+      void preloadPhotoOriginals?.([photoRef.current]);
+    }, HOVER_PRELOAD_DELAY_MS);
+  };
 
   useEffect(() => {
     let active = true;
     activeRef.current = true;
     errorRetriedRef.current = false;
-    let previewObjectUrl = '';
     setUrl('');
-    setPreviewUrl('');
     setOriginalLoaded(false);
     setFailed(false);
     startPhotoLoad(photoRef.current, original, {
       isActive: () => active,
-      onPreview: nextPreview => {
-        previewObjectUrl = nextPreview;
-        setPreviewUrl(nextPreview);
-      },
       onOriginal: (nextUrl, revoke) => {
         if (revoke) revokeOriginalRef.current = nextUrl;
         setUrl(nextUrl);
@@ -537,7 +538,7 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
     return () => {
       active = false;
       activeRef.current = false;
-      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      cancelHoverPreload();
       if (revokeOriginalRef.current) {
         URL.revokeObjectURL(revokeOriginalRef.current);
         revokeOriginalRef.current = '';
@@ -553,7 +554,12 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
     }
     errorRetriedRef.current = true;
     const prevUrl = url;
-    resolveViewerOriginal(photoRef.current, true)
+    resolveViewerOriginal(photoRef.current, { refreshRow: true })
+      .then(res => (
+        res.url === prevUrl
+          ? resolveViewerOriginal(photoRef.current, { refreshRow: true, forceOriginal: true })
+          : res
+      ))
       .then(res => {
         if (!activeRef.current) {
           if (res.revoke) URL.revokeObjectURL(res.url);
@@ -597,7 +603,20 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
         className="photo-thumb"
         aria-label={`${photo.name} 크게 보기`}
         title="눌러서 크게 보기"
-        onClick={onOpen}
+        onClick={() => {
+          cancelHoverPreload();
+          onOpen();
+        }}
+        onPointerEnter={e => {
+          if (e.pointerType === 'mouse') scheduleHoverPreload();
+        }}
+        onPointerLeave={cancelHoverPreload}
+        onFocus={scheduleHoverPreload}
+        onBlur={cancelHoverPreload}
+        onTouchStart={() => {
+          cancelHoverPreload();
+          void preloadPhotoOriginals?.([photoRef.current]);
+        }}
       >
         {url ? <img src={url} alt={photo.name} loading="lazy" decoding="async" /> : <span>불러오는 중…</span>}
       </button>
@@ -605,37 +624,24 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
   }
   const zoomClass = onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined;
   const zoomTitle = onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined;
-  const waitingOriginal = Boolean(original && previewUrl && !originalLoaded);
-  if (!url && !previewUrl) return <span>불러오는 중…</span>;
+  const waitingOriginal = Boolean(original && !originalLoaded);
+  if (!url) return <span>불러오는 중…</span>;
   return (
     <>
-      {waitingOriginal && (
-        <img
-          src={previewUrl}
-          alt={photo.name}
-          draggable={false}
-          loading="eager"
-          decoding="async"
-          className={zoomClass}
-          title={zoomTitle}
-          onClick={onToggleZoom}
-        />
-      )}
-      {url && (
-        <img
-          src={url}
-          alt={waitingOriginal ? '' : photo.name}
-          aria-hidden={waitingOriginal || undefined}
-          draggable={false}
-          loading={original ? 'eager' : 'lazy'}
-          decoding="async"
-          className={waitingOriginal ? 'photo-well-preload' : zoomClass}
-          title={waitingOriginal ? undefined : zoomTitle}
-          onClick={waitingOriginal ? undefined : onToggleZoom}
-          onLoad={original ? () => setOriginalLoaded(true) : undefined}
-          onError={original ? handleOriginalError : undefined}
-        />
-      )}
+      {waitingOriginal && <span>불러오는 중…</span>}
+      <img
+        src={url}
+        alt={waitingOriginal ? '' : photo.name}
+        aria-hidden={waitingOriginal || undefined}
+        draggable={false}
+        loading={original ? 'eager' : 'lazy'}
+        decoding="async"
+        className={waitingOriginal ? 'photo-well-preload' : zoomClass}
+        title={waitingOriginal ? undefined : zoomTitle}
+        onClick={waitingOriginal ? undefined : onToggleZoom}
+        onLoad={original ? () => setOriginalLoaded(true) : undefined}
+        onError={original ? handleOriginalError : undefined}
+      />
     </>
   );
 }
@@ -1131,7 +1137,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         target: `${id} · ${vaultTitle} · ${place} · ${Math.round(file.size / 1024)}KB ${file.type || '형식 모름'} · ${index + 1}/${total}`,
       },
       async () => {
-        const thumbnail = await makePhotoThumbnail(file);
+        const { thumbnail, viewer } = typeof makePhotoUploads === 'function'
+          ? await makePhotoUploads(file)
+          : { thumbnail: await makePhotoThumbnail(file), viewer: undefined };
         const photo: SitePhoto = {
           id,
           siteId: site.id,
@@ -1144,7 +1152,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           size: file.size,
           createdAt: Date.now(),
         };
-        await savePhoto(photo, file, thumbnail);
+        await savePhoto(photo, file, thumbnail, viewer);
         return photo;
       },
     );
@@ -2147,7 +2155,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                     const nextDay = day === g.key ? '' : g.key;
                     if (nextDay) {
                       void prefetchPhotoThumbnails?.(g.photos);
-                      void prefetchPhotoOriginals?.(g.photos);
+                      void (prefetchPhotoViewerUrls ?? prefetchPhotoOriginals)?.(g.photos);
                     }
                     setDay(nextDay);
                     setSelected([]);

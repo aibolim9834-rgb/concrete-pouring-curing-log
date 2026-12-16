@@ -11,11 +11,34 @@ function isAuthorizedCron(request: Request): boolean {
 
 async function runPurge(dryRun: boolean): Promise<Response> {
   const sql = getNeonSql();
+  const extraReducedById = new Map<string, string>();
+  if (!dryRun) {
+    // 보관 전 삭제된 사진의 2048px 표시용 사본도 함께 정리할 수 있도록 삭제 전에 reduced_hash를 조회합니다.
+    const candidates = await sql.query(
+      `SELECT id, site_id, reduced_hash
+         FROM public.site_photos
+        WHERE jsonb_typeof(metadata->'deletedAt') = 'number'
+          AND (metadata->>'deletedAt')::bigint < (extract(epoch from now() - interval '2 days') * 1000)::bigint
+          AND reduced_hash IS NOT NULL`,
+    );
+    for (const c of candidates) {
+      const hash = typeof c.reduced_hash === 'string' ? c.reduced_hash : '';
+      if (/^[0-9a-f]{64}$/i.test(hash)) {
+        extraReducedById.set(String(c.id), `${String(c.site_id)}/${String(c.id)}/reduced-2048-${hash}`);
+      }
+    }
+  }
   const rows = await sql.query('SELECT id, original_path, thumbnail_path FROM public.purge_deleted_site_photos($1)', [dryRun]);
   if (dryRun) {
     return noStoreJson({ dry_run: true, photos: rows.map(r => String(r.id)) });
   }
-  const paths = rows.flatMap(r => [String(r.original_path), String(r.thumbnail_path)]);
+  const paths = Array.from(new Set(rows.flatMap(r => {
+    const id = String(r.id);
+    const list = [String(r.original_path), String(r.thumbnail_path)];
+    const extra = extraReducedById.get(id);
+    if (extra) list.push(extra);
+    return list;
+  })));
   const { removed, failed } = await removeSitePhotoObjects(paths);
   return noStoreJson({ purgedPhotos: rows.length, removedFiles: removed, failedFiles: failed });
 }

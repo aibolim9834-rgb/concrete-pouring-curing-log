@@ -48,7 +48,7 @@ async function handleArchive(body: Record<string, unknown>): Promise<Response> {
   }
   const sql = getNeonSql();
   const found = await sql.query(
-    `SELECT id, site_id, metadata, original_path, original_hash, archived_at
+    `SELECT id, site_id, metadata, original_path, original_hash, archived_at, reduced_hash
        FROM public.site_photos WHERE id = $1`,
     [id],
   );
@@ -68,6 +68,9 @@ async function handleArchive(body: Record<string, unknown>): Promise<Response> {
   if (reducedBuf.byteLength === 0 || sha256Hex(reducedBuf) !== reduced_hash) {
     return noStoreJson({ error: 'reduced copy does not match' }, 400);
   }
+  const prevReducedHash = typeof row.reduced_hash === 'string' && /^[0-9a-f]{64}$/i.test(row.reduced_hash)
+    ? row.reduced_hash
+    : null;
   const switched = await sql.query(
     `UPDATE public.site_photos
         SET original_path = $2, reduced_hash = $3, archived_at = NOW(),
@@ -78,6 +81,13 @@ async function handleArchive(body: Record<string, unknown>): Promise<Response> {
   );
   if (!switched.length) return noStoreJson({ error: 'photo changed' }, 409);
   const removed = await removeOriginalAndClearPending(String(row.id), String(row.original_path));
+  // 업로드 시 생성해 둔 기존 2048px 사본이 다른 해시의 사본으로 교체된 경우 구 사본도 함께 정리합니다.
+  if (prevReducedHash && prevReducedHash !== reduced_hash) {
+    const staleReducedPath = `${String(row.site_id)}/${String(row.id)}/reduced-2048-${prevReducedHash}`;
+    if (staleReducedPath !== String(row.original_path) && staleReducedPath !== String(reduced_path)) {
+      await removeSitePhotoObjects([staleReducedPath]).catch(() => {});
+    }
+  }
   return noStoreJson({ archived: true, removed });
 }
 

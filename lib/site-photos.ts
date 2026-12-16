@@ -81,13 +81,60 @@ export async function updatePhotoLocations(photos: SitePhoto[], building: string
     }
   });
 }
-export async function makePhotoThumbnail(file: File) {
-  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size>20*1024*1024) throw Error('JPG·PNG·WebP, 한 장당 20MB 이하만 첨부할 수 있습니다.');
-  const bitmap=await createImageBitmap(file);
+const THUMB_MAX_SIDE = 640;
+const THUMB_JPEG_QUALITY = 0.78;
+const VIEWER_MAX_SIDE = 2048;
+const VIEWER_JPEG_QUALITY = 0.85;
+const VIEWER_MIN_SOURCE_BYTES = 500 * 1024;
+
+function renderBitmapJpeg(bitmap: ImageBitmap, maxSide: number, quality: number, errorMessage: string): Promise<Blob> {
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => {
+      canvas.width = 0;
+      canvas.height = 0;
+      if (blob) resolve(blob);
+      else reject(Error(errorMessage));
+    }, 'image/jpeg', quality);
+  });
+}
+
+function assertUploadImage(file: File): void {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
+    throw Error('JPG·PNG·WebP, 한 장당 20MB 이하만 첨부할 수 있습니다.');
+  }
+}
+
+export async function makePhotoThumbnail(file: File): Promise<Blob> {
+  assertUploadImage(file);
+  const bitmap = await createImageBitmap(file);
   try {
-    const scale=Math.min(1,640/Math.max(bitmap.width,bitmap.height)), canvas=document.createElement('canvas');
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-    canvas.getContext('2d')!.drawImage(bitmap,0,0,canvas.width,canvas.height);
-    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('미리보기 생성 실패')),'image/jpeg',.78));
-  } finally {bitmap.close();}
+    return await renderBitmapJpeg(bitmap, THUMB_MAX_SIDE, THUMB_JPEG_QUALITY, '미리보기 생성 실패');
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** 원본 1회 디코딩으로 640px 썸네일과 (대용량·고해상도 사진에 한해) 2048px 뷰어용 사본을 함께 생성합니다. */
+export async function makePhotoUploads(file: File): Promise<{ thumbnail: Blob; viewer?: Blob }> {
+  assertUploadImage(file);
+  const bitmap = await createImageBitmap(file);
+  try {
+    const thumbnail = await renderBitmapJpeg(bitmap, THUMB_MAX_SIDE, THUMB_JPEG_QUALITY, '미리보기 생성 실패');
+    const needsViewer = Math.max(bitmap.width, bitmap.height) > VIEWER_MAX_SIDE || file.size > VIEWER_MIN_SOURCE_BYTES;
+    if (!needsViewer) return { thumbnail };
+    try {
+      const candidate = await renderBitmapJpeg(bitmap, VIEWER_MAX_SIDE, VIEWER_JPEG_QUALITY, '표시용 사본 생성 실패');
+      // 2048px 사본이 원본보다 충분히 작을 때만 별도 저장해 불필요한 중복 업로드를 피합니다.
+      return candidate.size < file.size * 0.85 ? { thumbnail, viewer: candidate } : { thumbnail };
+    } catch {
+      return { thumbnail };
+    }
+  } finally {
+    bitmap.close();
+  }
 }

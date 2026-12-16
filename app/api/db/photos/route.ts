@@ -85,11 +85,14 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const body = (await request.json()) as Record<string, unknown>;
+    const reducedHash = typeof body.reduced_hash === 'string' && /^[0-9a-f]{64}$/i.test(body.reduced_hash)
+      ? body.reduced_hash.toLowerCase()
+      : null;
     const sql = getNeonSql();
     await sql.query(
-      `INSERT INTO public.site_photos (id, site_id, metadata, original_path, thumbnail_path, original_hash)
-       VALUES ($1, $2::uuid, $3::jsonb, $4, $5, $6)`,
-      [body.id, body.site_id, JSON.stringify(body.metadata), body.original_path, body.thumbnail_path, body.original_hash],
+      `INSERT INTO public.site_photos (id, site_id, metadata, original_path, thumbnail_path, original_hash, reduced_hash)
+       VALUES ($1, $2::uuid, $3::jsonb, $4, $5, $6, $7)`,
+      [body.id, body.site_id, JSON.stringify(body.metadata), body.original_path, body.thumbnail_path, body.original_hash, reducedHash],
     );
     invalidateNeonBucketUsageCache();
     return noStoreJson({ data: { id: body.id }, error: null });
