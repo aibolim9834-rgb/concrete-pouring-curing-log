@@ -286,6 +286,16 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.computeOrbitDampingFactor(0), damp60);
   assert.equal(p3d.computeOrbitDampingFactor(1), p3d.computeOrbitDampingFactor(0.05));
 
+  // 휠 확대·축소 감속: 120Hz 두 프레임 누적 이동량은 60Hz 한 프레임과 동일해야 하며, epsilon 이하는 즉시 종료된다.
+  const z60 = p3d.computeWheelZoomStep(0.175, 1 / 60);
+  const z120a = p3d.computeWheelZoomStep(0.175, 1 / 120);
+  const z120b = p3d.computeWheelZoomStep(z120a.nextRemaining, 1 / 120);
+  assert(Math.abs((z120a.step + z120b.step) - z60.step) < 1e-12, '120Hz two-frame zoom must match 60Hz one-frame zoom');
+  assert(z60.step > 0.01 && z60.step < 0.025, '60Hz single zoom frame must glide smoothly instead of jumping');
+  const zTiny = p3d.computeWheelZoomStep(0.0002, 1 / 60);
+  assert.equal(zTiny.nextRemaining, 0);
+  assert.equal(zTiny.step, 0.0002);
+
   // 구면 원호 보간: 180도 반대편에서 정북 정렬 시 건물 중앙(반경 0)을 관통하지 않고 외곽 원호를 유지해야 한다.
   const halfArc = p3d.interpolateOrbitArc([0, 100, -200], [0, 20, 0], [0, 100, 200], [0, 20, 0], 0.5);
   const halfRadius = Math.hypot(halfArc.pos[0], halfArc.pos[1] - 20, halfArc.pos[2]);

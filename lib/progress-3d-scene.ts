@@ -8,6 +8,7 @@ import {
   compute3DFogRange,
   computeOrbitDampingFactor,
   computePortraitCameraScale,
+  computeWheelZoomStep,
   computeXrayExitPose,
   guardCanvasPointerCapture,
   interpolateOrbitArc,
@@ -92,8 +93,9 @@ const tmpDollyDir = new THREE.Vector3();
 const tmpCamForward = new THREE.Vector3();
 
 const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
-const WHEEL_ZOOM_DECAY_RATE = 14;
-const WHEEL_ZOOM_EPSILON = 0.0008;
+const WHEEL_ZOOM_DECAY_RATE = 6.0;
+const WHEEL_ZOOM_EPSILON = 0.0003;
+const WHEEL_ZOOM_MAX_REMAINING = 1.6;
 const ORBIT_DAMPING_RATE = 2.7;
 const ORBIT_ROTATE_SPEED = 1.1;
 const DEFAULT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.04;
@@ -368,13 +370,13 @@ export function mountProgress3DScene(
           controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
         }
       } else if (wheelZoomRemaining !== 0) {
-        const factor = 1 - Math.exp(-WHEEL_ZOOM_DECAY_RATE * dt);
-        let step = wheelZoomRemaining * factor;
-        wheelZoomRemaining -= step;
-        if (Math.abs(wheelZoomRemaining) < WHEEL_ZOOM_EPSILON) {
-          step += wheelZoomRemaining;
-          wheelZoomRemaining = 0;
-        }
+        const { step, nextRemaining } = computeWheelZoomStep(
+          wheelZoomRemaining,
+          dt,
+          WHEEL_ZOOM_DECAY_RATE,
+          WHEEL_ZOOM_EPSILON,
+        );
+        wheelZoomRemaining = nextRemaining;
         const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
         if (!applySmoothCursorZoom(camera, controls, step, wheelZoomNdcX, wheelZoomNdcY, minCamY)) {
           wheelZoomRemaining = 0;
@@ -725,7 +727,10 @@ export function mountProgress3DScene(
     camAnim = null;
     controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     callbacks.onManualCamera?.();
-    wheelZoomRemaining = Math.max(-1.4, Math.min(1.4, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX));
+    wheelZoomRemaining = Math.max(
+      -WHEEL_ZOOM_MAX_REMAINING,
+      Math.min(WHEEL_ZOOM_MAX_REMAINING, wheelZoomRemaining + (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX),
+    );
     scheduleRender();
   };
   const onPointerMove = (e: PointerEvent): void => {

@@ -764,6 +764,26 @@ export function computeOrbitDampingFactor(dtSec: number, rate = 2.7): number {
   return 1 - Math.exp(-rate * clampedDt);
 }
 
+/** 휠 확대·축소 잔여량에서 프레임률 독립 지수 감쇠 한 스텝과 남은 잔여량을 계산한다. */
+export function computeWheelZoomStep(
+  remaining: number,
+  dtSec: number,
+  rate = 6.0,
+  epsilon = 0.0003,
+): { step: number; nextRemaining: number } {
+  if (!Number.isFinite(remaining) || remaining === 0) {
+    return { step: 0, nextRemaining: 0 };
+  }
+  const factor = computeOrbitDampingFactor(dtSec, rate);
+  let step = remaining * factor;
+  let nextRemaining = remaining - step;
+  if (Math.abs(nextRemaining) < epsilon) {
+    step += nextRemaining;
+    nextRemaining = 0;
+  }
+  return { step, nextRemaining };
+}
+
 /** 시작·도착 카메라 포즈 사이를 직선 관통 대신 최단 방위각 구면 원호로 보간한다. */
 export function interpolateOrbitArc(
   p0: readonly [number, number, number],
