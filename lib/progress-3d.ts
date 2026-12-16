@@ -1206,7 +1206,7 @@ export interface Progress3DStoredPrefs {
 
 export const DEFAULT_PROGRESS_3D_PREFS: Progress3DStoredPrefs = {
   theme: 'dark',
-  sun: 'noon',
+  sun: 'golden',
   showContext: true,
   showWire: true,
   showLabels: true,
@@ -1215,7 +1215,7 @@ export const DEFAULT_PROGRESS_3D_PREFS: Progress3DStoredPrefs = {
 const VALID_THEMES: ReadonlySet<string> = new Set(['dark', 'maquette', 'month']);
 const VALID_SUNS: ReadonlySet<string> = new Set(['morning', 'noon', 'golden']);
 
-/** 저장된 3D 보기 설정을 검증해 불러오고, 없거나 손상된 경우 기본값(다크 스튜디오)을 반환한다. */
+/** 저장된 3D 보기 설정을 검증해 불러오고, 없거나 손상된 경우 기본값(다크 스튜디오·노을)을 반환한다. */
 export function loadProgress3DPrefs(storage: Pick<Storage, 'getItem'> | null | undefined): Progress3DStoredPrefs {
   if (!storage) return { ...DEFAULT_PROGRESS_3D_PREFS };
   try {

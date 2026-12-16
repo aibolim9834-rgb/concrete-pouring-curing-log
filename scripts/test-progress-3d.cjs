@@ -434,13 +434,15 @@ await check('resolves PNG dong label collisions without overlap and builds theme
     getItem: k => (mem.has(k) ? mem.get(k) : null),
     setItem: (k, v) => { mem.set(k, v); },
   };
-  assert.equal(p3d.loadProgress3DPrefs(mockStorage).theme, 'dark');
+  const defaultPrefs = p3d.loadProgress3DPrefs(mockStorage);
+  assert.equal(defaultPrefs.theme, 'dark');
+  assert.equal(defaultPrefs.sun, 'golden');
   p3d.saveProgress3DPrefs(mockStorage, {
-    theme: 'maquette', sun: 'golden', showContext: false, showWire: false, showLabels: true,
+    theme: 'maquette', sun: 'noon', showContext: false, showWire: false, showLabels: true,
   });
   const loadedPrefs = p3d.loadProgress3DPrefs(mockStorage);
   assert.equal(loadedPrefs.theme, 'maquette');
-  assert.equal(loadedPrefs.sun, 'golden');
+  assert.equal(loadedPrefs.sun, 'noon');
   assert.equal(loadedPrefs.showContext, false);
   assert.equal(loadedPrefs.showWire, false);
   assert.equal(loadedPrefs.showLabels, true);
@@ -452,7 +454,9 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(sanitized.showLabels, true);
 
   mem.set(p3d.PROGRESS_3D_PREFS_KEY, '{broken');
-  assert.equal(p3d.loadProgress3DPrefs(mockStorage).theme, 'dark');
+  const brokenFallback = p3d.loadProgress3DPrefs(mockStorage);
+  assert.equal(brokenFallback.theme, 'dark');
+  assert.equal(brokenFallback.sun, 'golden');
   const brokenStorage = {
     getItem: () => { throw new Error('blocked'); },
     setItem: () => { throw new Error('quota'); },

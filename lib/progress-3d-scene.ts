@@ -318,7 +318,7 @@ export function mountProgress3DScene(
   controls.update();
 
   let currentView: Progress3DViewState = {
-    basis: todayYmd(), mode: 'actual', theme: 'dark', sun: 'noon',
+    basis: todayYmd(), mode: 'actual', theme: 'dark', sun: 'golden',
     xray: false, showContext: true, showWire: true, showLabels: true,
   };
   let planMode = false;
