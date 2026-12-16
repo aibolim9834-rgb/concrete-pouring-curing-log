@@ -5,6 +5,7 @@
 //   npm run check:events -- --days 14 --limit 30    -> 최근 14일, 상세 행 최대 30건
 //   npm run check:events -- --version 47988e9       -> 특정 app_version 접두어 필터
 //   npm run check:events -- --outcome warn          -> 막힘(warn)만 상세 조회
+//   npm run check:events -- --include-local         -> local 개발 기록 포함 조회
 //   npm run check:events -- --json                  -> JSON 출력
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,12 +20,15 @@ function parseArgs(argv) {
   let outcome = 'error';
   let limit = 15;
   let json = false;
+  let includeLocal = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = argv[i + 1];
     if (arg === '--json') {
       json = true;
+    } else if (arg === '--include-local') {
+      includeLocal = true;
     } else if (arg === '--days' && next !== undefined) {
       const n = Number(next);
       if (Number.isFinite(n) && n >= 1) days = Math.min(90, Math.round(n));
@@ -48,7 +52,7 @@ function parseArgs(argv) {
 
   const windowHours = hours !== null ? hours : days * 24;
   const windowLabel = hours !== null ? `최근 ${hours}시간` : `최근 ${days}일`;
-  return { days, hours, windowHours, windowLabel, version, outcome, limit, json };
+  return { days, hours, windowHours, windowLabel, version, outcome, limit, json, includeLocal };
 }
 
 /** .env.local 또는 프로세스 환경변수에서 DATABASE_URL을 읽는다. */
@@ -95,10 +99,13 @@ function formatKst(iso) {
   return `${p(d.getUTCMonth() + 1)}.${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
 
+const isLocalVersion = ver => ((ver || '').trim() || 'unknown') === 'local';
+
 /** app_version별 성공·막힘·오류 건수와 기기 수를 집계한다. */
-function buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix) {
+function buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix, includeLocal) {
   const byVersionMap = new Map();
   const totals = { ok: 0, warn: 0, error: 0 };
+  const excludedLocal = { ok: 0, warn: 0, error: 0, total: 0, devices: 0 };
   const ensure = ver => {
     const key = (ver || '').trim() || 'unknown';
     if (!byVersionMap.has(key)) {
@@ -106,16 +113,21 @@ function buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix) {
     }
     return byVersionMap.get(key);
   };
-  const applyCount = (bucket, outcome, count) => {
-    if (outcome === 'ok') { bucket.ok += count; totals.ok += count; }
-    else if (outcome === 'warn') { bucket.warn += count; totals.warn += count; }
-    else if (outcome === 'error') { bucket.error += count; totals.error += count; }
+  const applyCount = (bucket, outcome, count, addToTotals = true) => {
+    if (outcome === 'ok') { bucket.ok += count; if (addToTotals) totals.ok += count; }
+    else if (outcome === 'warn') { bucket.warn += count; if (addToTotals) totals.warn += count; }
+    else if (outcome === 'error') { bucket.error += count; if (addToTotals) totals.error += count; }
     bucket.total += count;
   };
   if (versionOutcomeRows.length > 0) {
     for (const row of versionOutcomeRows) {
       const ver = (row.app_version || '').trim() || 'unknown';
       if (versionPrefix && !ver.startsWith(versionPrefix)) continue;
+      if (!includeLocal && isLocalVersion(ver)) {
+        applyCount(excludedLocal, row.outcome, Number(row.cnt || 0), false);
+        excludedLocal.devices = Math.max(excludedLocal.devices, Number(row.devices || 0));
+        continue;
+      }
       const bucket = ensure(ver);
       applyCount(bucket, row.outcome, Number(row.cnt || 0));
       bucket.devices = Math.max(bucket.devices, Number(row.devices || 0));
@@ -124,9 +136,16 @@ function buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix) {
     }
   } else {
     const devSets = new Map();
+    const localDevSet = new Set();
     for (const row of problemRows) {
       const ver = (row.app_version || '').trim() || 'unknown';
       if (versionPrefix && !ver.startsWith(versionPrefix)) continue;
+      if (!includeLocal && isLocalVersion(ver)) {
+        applyCount(excludedLocal, row.outcome, 1, false);
+        if (row.device) localDevSet.add(row.device);
+        excludedLocal.devices = localDevSet.size;
+        continue;
+      }
       const bucket = ensure(ver);
       applyCount(bucket, row.outcome, 1);
       if (!devSets.has(ver)) devSets.set(ver, new Set());
@@ -138,7 +157,7 @@ function buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix) {
   }
   const byVersion = Array.from(byVersionMap.values())
     .sort((a, b) => b.latestAt.localeCompare(a.latestAt) || b.error - a.error || a.version.localeCompare(b.version));
-  return { byVersion, totals: { ...totals, total: totals.ok + totals.warn + totals.error } };
+  return { byVersion, totals: { ...totals, total: totals.ok + totals.warn + totals.error }, excludedLocal };
 }
 
 /** 문제 행을 app_version·화면·작업·원인 조합으로 그룹화한다. */
@@ -173,11 +192,13 @@ function buildCauseSummary(filteredProblems) {
 function summarizeEvents(problemRows, versionOutcomeRows = [], options = {}) {
   const outcomeFilter = options.outcome || 'error';
   const versionPrefix = (options.version || '').trim();
+  const includeLocal = Boolean(options.includeLocal) || (Boolean(versionPrefix) && 'local'.startsWith(versionPrefix));
   const limit = options.limit || 15;
-  const { byVersion, totals } = buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix);
+  const { byVersion, totals, excludedLocal } = buildVersionSummary(problemRows, versionOutcomeRows, versionPrefix, includeLocal);
   const filteredProblems = problemRows.filter(row => {
     const ver = (row.app_version || '').trim() || 'unknown';
     if (versionPrefix && !ver.startsWith(versionPrefix)) return false;
+    if (!includeLocal && isLocalVersion(ver)) return false;
     if (outcomeFilter === 'error') return row.outcome === 'error';
     if (outcomeFilter === 'warn') return row.outcome === 'warn';
     return row.outcome === 'error' || row.outcome === 'warn';
@@ -205,6 +226,8 @@ function summarizeEvents(problemRows, versionOutcomeRows = [], options = {}) {
     windowLabel: options.windowLabel || '조회 구간',
     outcomeFilter,
     versionFilter: versionPrefix || null,
+    includeLocal,
+    excludedLocal,
     totals,
     matchedProblems: filteredProblems.length,
     truncated: problemRows.length >= MAX_PROBLEM_ROWS,
@@ -220,6 +243,10 @@ function formatReport(summary) {
   const scope = [summary.windowLabel, `대상=${summary.outcomeFilter}`, summary.versionFilter ? `버전=${summary.versionFilter}*` : ''].filter(Boolean).join(' · ');
   lines.push(`=== client_events 점검 요약 (${scope}) ===`);
   lines.push(`전체 ${summary.totals.total}건 (성공 ${summary.totals.ok} · 막힘 ${summary.totals.warn} · 오류 ${summary.totals.error})`);
+  if (summary.excludedLocal && summary.excludedLocal.total > 0) {
+    const ex = summary.excludedLocal;
+    lines.push(`제외된 local 개발 기록 ${ex.total}건 (오류 ${ex.error} · 막힘 ${ex.warn} · 성공 ${ex.ok} · 포함하려면 --include-local)`);
+  }
   if (summary.truncated) {
     lines.push(`주의: 문제 행이 ${MAX_PROBLEM_ROWS}건 상한에 도달해 최신 ${MAX_PROBLEM_ROWS}건 기준으로 집계했습니다.`);
   }
@@ -269,6 +296,8 @@ async function runCli() {
   const { neon } = require('@neondatabase/serverless');
   const sql = neon(dbUrl);
 
+  const includeLocal = opts.includeLocal || (Boolean(opts.version) && 'local'.startsWith(opts.version));
+  const localClause = includeLocal ? '' : `\n          AND COALESCE(NULLIF(BTRIM(app_version), ''), 'unknown') <> 'local'`;
   const [versionOutcomeRows, problemRows] = await Promise.all([
     sql.query(
       `SELECT COALESCE(NULLIF(BTRIM(app_version), ''), 'unknown') AS app_version,
@@ -286,7 +315,7 @@ async function runCli() {
               outcome, target, message, code, detail, duration_ms, online, app_version
          FROM public.client_events
         WHERE at >= NOW() - make_interval(hours => $1)
-          AND outcome IN ('error', 'warn')
+          AND outcome IN ('error', 'warn')${localClause}
         ORDER BY at DESC
         LIMIT $2`,
       [opts.windowHours, MAX_PROBLEM_ROWS],

@@ -275,5 +275,46 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert(report.includes('서버 거부 (22P02)'));
   });
 
+  await check('check-client-events separates local dev events by default and includes them on --include-local or --version local', () => {
+    const checker = require('./check-client-events.cjs');
+    assert.equal(checker.parseArgs([]).includeLocal, false);
+    assert.equal(checker.parseArgs(['--include-local']).includeLocal, true);
+
+    const problems = [
+      { at: '2026-12-15T02:00:00Z', app_version: '47988e9', outcome: 'error', page: '일지', action: '일지 추가', code: '22P02', message: '운영 오류', detail: '', device: 'd-prod0001', online: true },
+      { at: '2026-12-15T03:00:00Z', app_version: 'local', outcome: 'error', page: '타설현황', action: '불러오기', code: null, message: '로컬 오류', detail: '', device: 'd-local001', online: true },
+    ];
+    const counts = [
+      { app_version: '47988e9', outcome: 'ok', cnt: 10, devices: 2, latest_at: '2026-12-15T02:30:00Z' },
+      { app_version: '47988e9', outcome: 'error', cnt: 1, devices: 1, latest_at: '2026-12-15T02:00:00Z' },
+      { app_version: 'local', outcome: 'error', cnt: 2, devices: 1, latest_at: '2026-12-15T03:00:00Z' },
+    ];
+
+    const prodOnly = checker.summarizeEvents(problems, counts, { windowLabel: '최근 7일', outcome: 'error', limit: 10 });
+    assert.equal(prodOnly.includeLocal, false);
+    assert.equal(prodOnly.totals.error, 1);
+    assert.equal(prodOnly.totals.ok, 10);
+    assert.equal(prodOnly.byVersion.some(v => v.version === 'local'), false);
+    assert.equal(prodOnly.matchedProblems, 1);
+    assert.equal(prodOnly.excludedLocal.error, 2);
+    assert.equal(prodOnly.excludedLocal.total, 2);
+    const prodReport = checker.formatReport(prodOnly);
+    assert(prodReport.includes('제외된 local 개발 기록 2건'));
+    assert(prodReport.includes('--include-local'));
+
+    const withLocal = checker.summarizeEvents(problems, counts, { windowLabel: '최근 7일', outcome: 'error', limit: 10, includeLocal: true });
+    assert.equal(withLocal.includeLocal, true);
+    assert.equal(withLocal.totals.error, 3);
+    assert.equal(withLocal.byVersion.some(v => v.version === 'local'), true);
+    assert.equal(withLocal.matchedProblems, 2);
+    assert.equal(withLocal.excludedLocal.total, 0);
+
+    const byPrefix = checker.summarizeEvents(problems, counts, { windowLabel: '최근 7일', outcome: 'error', version: 'loc', limit: 10 });
+    assert.equal(byPrefix.includeLocal, true);
+    assert.equal(byPrefix.byVersion.length, 1);
+    assert.equal(byPrefix.byVersion[0].version, 'local');
+    assert.equal(byPrefix.matchedProblems, 1);
+  });
+
   console.log(`${count} event log checks passed; no network calls.`);
 })().catch(e => { console.error(e); process.exit(1); });

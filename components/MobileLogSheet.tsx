@@ -72,7 +72,16 @@ export function MobileLogSheet({ log, logs, site, todayWeather = null, weatherEr
     if (log && !logs.some(item => item.id === log.id)) finish();
   });
 
-  const set = (patch: Partial<PouringLogInput>) => { setDraft(current => ({ ...current, ...patch })); setNotice(''); };
+  const set = (patch: Partial<PouringLogInput>): void => {
+    setDraft(current => ({ ...current, ...patch }));
+    setNotice('');
+    const filled = Object.entries(patch)
+      .filter(([, value]) => typeof value === 'string' && value.trim() !== '')
+      .map(([key]) => key);
+    if (filled.length) {
+      setMissing(prev => (prev.length && filled.some(key => prev.includes(key)) ? prev.filter(key => !filled.includes(key)) : prev));
+    }
+  };
   const confirmDiscard = () => askConfirm({ title: '작성 중인 내용 버리기', message: '작성 중인 내용을 버릴까요?', confirmLabel: '버리기', cancelLabel: '계속 작성', danger: true });
   async function requestClose() {
     if (saving) return;

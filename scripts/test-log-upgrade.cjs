@@ -3469,6 +3469,42 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(byId(mTree,'mobile-log-temp-error'),undefined);
     assert.equal(byId(mTree,'mobile-log-min').props['aria-invalid'],undefined);
   });
+  await check('MobileLogSheet clears required field errors immediately on non-blank input and copy-latest',async()=>{
+    const all=(node,pred)=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(n=>all(n,pred)):[...(pred(node)?[node]:[]),...all(node.props?.children,pred)];
+    const mob=uiHarness('components/MobileLogSheet.tsx','MobileLogSheet',{
+      log:null,
+      logs:[{...log,id:'prev-1',building:'102동',floor:'5F'}],
+      site,
+      onAdd:async()=>{},
+      onUpdate:async()=>{},
+      onDelete:async()=>{},
+      onClose(){},
+    });
+    const byId=(t,id)=>all(t,n=>n.props?.id===id)[0];
+    let tree=mob.render();
+    await all(tree,n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});
+    tree=mob.render();
+    assert.equal(byId(tree,'mobile-log-building').props['aria-invalid'],true);
+    assert.equal(byId(tree,'mobile-log-floor').props['aria-invalid'],true);
+    assert(byId(tree,'mobile-log-building-error'));
+    assert(byId(tree,'mobile-log-floor-error'));
+    // Whitespace-only keeps the error.
+    byId(tree,'mobile-log-building').props.onChange({target:{value:'   '}});
+    tree=mob.render();
+    assert.equal(byId(tree,'mobile-log-building').props['aria-invalid'],true);
+    assert(byId(tree,'mobile-log-building-error'));
+    // Typing a real value clears only building, keeping floor invalid.
+    byId(tree,'mobile-log-building').props.onChange({target:{value:'101동'}});
+    tree=mob.render();
+    assert.equal(byId(tree,'mobile-log-building').props['aria-invalid'],undefined);
+    assert.equal(byId(tree,'mobile-log-building-error'),undefined);
+    assert.equal(byId(tree,'mobile-log-floor').props['aria-invalid'],true);
+    // Copy-latest fills floor and clears the remaining error.
+    all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('mobile-log-copy-btn'))[0].props.onClick();
+    tree=mob.render();
+    assert.equal(byId(tree,'mobile-log-floor').props['aria-invalid'],undefined);
+    assert.equal(byId(tree,'mobile-log-floor-error'),undefined);
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
