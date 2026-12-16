@@ -376,6 +376,36 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.clampOrbitTarget([10, 180, 0], 10, 0, 150, 0, 110)[1], 110, 'pan Y must clamp to maxY');
   assert.equal(p3d.clampOrbitTarget([10, -12, 0], 10, 0, 150, -20, 110)[1], -12, 'xray mode allows underground pan down to minY');
 
+  // 전 현장 자동 최적 정면샷: 동서 일렬 배치는 남쪽 정면 저고도각, 남쪽 인접 동 차단 시 반대편 우회, 세로 화면은 거리 확대.
+  const rectPoly = (cx, cy, w, d) => [
+    [cx - w / 2, cy - d / 2],
+    [cx + w / 2, cy - d / 2],
+    [cx + w / 2, cy + d / 2],
+    [cx - w / 2, cy + d / 2],
+  ];
+  const rowBuildings = [
+    { cx: -60, cy: 0, polygon: rectPoly(-60, 0, 30, 14), height: 75 },
+    { cx: 0, cy: 0, polygon: rectPoly(0, 0, 30, 14), height: 85 },
+    { cx: 60, cy: 0, polygon: rectPoly(60, 0, 30, 14), height: 70 },
+  ];
+  const rowPosePc = p3d.computeOptimalFrontCameraPose(rowBuildings, [], 0, 0, 160, 85, 1440, 900);
+  assert(rowPosePc.pos[2] > 100, 'east-west row should face from south (+Z) toward buildings');
+  const rowDistPc = Math.hypot(rowPosePc.pos[0] - rowPosePc.target[0], rowPosePc.pos[1] - rowPosePc.target[1], rowPosePc.pos[2] - rowPosePc.target[2]);
+  const rowElevDeg = (Math.asin((rowPosePc.pos[1] - rowPosePc.target[1]) / rowDistPc) * 180) / Math.PI;
+  assert(rowElevDeg >= 10 && rowElevDeg <= 18, 'front elevation angle should stay in low architectural range');
+
+  const southBlocked = [
+    { cx: -50, cy: -55 },
+    { cx: 0, cy: -55 },
+    { cx: 50, cy: -55 },
+  ];
+  const unblockedPose = p3d.computeOptimalFrontCameraPose(rowBuildings, southBlocked, 0, 0, 160, 85, 1440, 900);
+  assert(unblockedPose.pos[2] < -100, 'front view must avoid foreground context buildings blocking the south side');
+
+  const rowPoseMobile = p3d.computeOptimalFrontCameraPose(rowBuildings, [], 0, 0, 160, 85, 390, 844);
+  const rowDistMobile = Math.hypot(rowPoseMobile.pos[0] - rowPoseMobile.target[0], rowPoseMobile.pos[1] - rowPoseMobile.target[1], rowPoseMobile.pos[2] - rowPoseMobile.target[2]);
+  assert(rowDistMobile > rowDistPc * 1.35, 'narrow mobile portrait must pull back so all buildings stay framed');
+
   // 3D view preferences storage round-trip, validation, and resilience
   const mem = new Map();
   const mockStorage = {

@@ -60,7 +60,7 @@ export interface Progress3DModalProps {
 }
 
 const CAMERA_PRESETS: readonly { key: CameraPreset; label: string }[] = [
-  { key: 'hero', label: '남서 조감' },
+  { key: 'hero', label: '정면' },
   { key: 'se', label: '남동 조감' },
   { key: 'focus', label: '주동 근접' },
   { key: 'top', label: '단지 평면' },

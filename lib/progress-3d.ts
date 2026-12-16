@@ -852,6 +852,221 @@ export function interpolateOrbitArc(
   };
 }
 
+export interface FrontCameraBuildingInput {
+  cx: number;
+  cy: number;
+  polygon: readonly Point2D[];
+  height: number;
+}
+
+interface ProjectedFrontFootprint {
+  uMin: number;
+  uMax: number;
+  uMid: number;
+  w: number;
+  dMin: number;
+  dMax: number;
+  dMid: number;
+  h: number;
+}
+
+function projectFootprintAlongAxis(
+  b: FrontCameraBuildingInput,
+  centerX: number,
+  centerZ: number,
+  ux: number,
+  uz: number,
+  vx: number,
+  vz: number,
+): ProjectedFrontFootprint {
+  let uMin = Infinity;
+  let uMax = -Infinity;
+  let dMin = Infinity;
+  let dMax = -Infinity;
+  const pts = b.polygon.length > 0 ? b.polygon : ([[b.cx, b.cy]] as readonly Point2D[]);
+  for (const [px, py] of pts) {
+    const rx = px - centerX;
+    const rz = -py - centerZ;
+    const u = rx * ux + rz * uz;
+    const d = rx * vx + rz * vz;
+    if (u < uMin) uMin = u;
+    if (u > uMax) uMax = u;
+    if (d < dMin) dMin = d;
+    if (d > dMax) dMax = d;
+  }
+  return {
+    uMin,
+    uMax,
+    uMid: (uMin + uMax) / 2,
+    w: Math.max(6, uMax - uMin),
+    dMin,
+    dMax,
+    dMid: (dMin + dMax) / 2,
+    h: Math.max(6, b.height),
+  };
+}
+
+function scoreFrontAzimuth(
+  buildings: readonly FrontCameraBuildingInput[],
+  contextBuildings: readonly Pick<Site3DBuildingShape, 'cx' | 'cy'>[],
+  centerX: number,
+  centerZ: number,
+  rad: number,
+): { score: number; uMin: number; uMax: number; dMin: number; dMax: number } {
+  const vx = Math.sin(rad);
+  const vz = Math.cos(rad);
+  const ux = Math.cos(rad);
+  const uz = -Math.sin(rad);
+  const proj = buildings.map(b => projectFootprintAlongAxis(b, centerX, centerZ, ux, uz, vx, vz));
+  const uMin = Math.min(...proj.map(p => p.uMin));
+  const uMax = Math.max(...proj.map(p => p.uMax));
+  const dMin = Math.min(...proj.map(p => p.dMin));
+  const dMax = Math.max(...proj.map(p => p.dMax));
+  const spanU = Math.max(10, uMax - uMin);
+  const spanD = Math.max(1, dMax - dMin);
+
+  if (proj.length === 1) {
+    const obliqueScore = spanU * 1.5 + Math.min(spanU * 0.42, spanD) * 0.9;
+    let ctxPen = 0;
+    for (const cb of contextBuildings) {
+      const rx = cb.cx - centerX;
+      const rz = -cb.cy - centerZ;
+      const cu = rx * ux + rz * uz;
+      const cd = rx * vx + rz * vz;
+      if (cd > proj[0].dMid + 8 && Math.abs(cu - proj[0].uMid) < proj[0].w * 1.3) ctxPen += 70;
+    }
+    return { score: obliqueScore - ctxPen + Math.cos(rad) * 8 + Math.sin(rad) * 3, uMin, uMax, dMin, dMax };
+  }
+
+  let overlapPen = 0;
+  let sepPen = 0;
+  for (let i = 0; i < proj.length; i++) {
+    for (let k = i + 1; k < proj.length; k++) {
+      const front = proj[i].dMid >= proj[k].dMid ? proj[i] : proj[k];
+      const back = front === proj[i] ? proj[k] : proj[i];
+      const ov = Math.max(0, Math.min(front.uMax, back.uMax) - Math.max(front.uMin, back.uMin));
+      if (ov > 0) {
+        const ratio = ov / Math.min(front.w, back.w);
+        const heightWeight = front.h >= back.h * 0.92 ? 1.5 : 0.75 + 0.75 * (front.h / Math.max(1, back.h));
+        overlapPen += ratio * ratio * 160 * heightWeight;
+      }
+      const cGap = Math.abs(front.uMid - back.uMid);
+      if (cGap < 14) sepPen += (14 - cGap) * 2.2;
+    }
+  }
+  const avgH = proj.reduce((s, p) => s + p.h, 0) / proj.length;
+  let stadiumBonus = 0;
+  for (const p of proj) {
+    stadiumBonus -= ((p.h - avgH) * p.dMid) / Math.max(40, spanU) * 0.6;
+  }
+  let ctxBlockPen = 0;
+  for (const cb of contextBuildings) {
+    const rx = cb.cx - centerX;
+    const rz = -cb.cy - centerZ;
+    const cu = rx * ux + rz * uz;
+    const cd = rx * vx + rz * vz;
+    for (const a of proj) {
+      if (cd > a.dMid + 8 && Math.abs(cu - a.uMid) < a.w * 1.3) {
+        ctxBlockPen += 70;
+      }
+    }
+  }
+  const sunBonus = Math.cos(rad) * 8 + Math.sin(rad) * 3;
+  return {
+    score: spanU * 1.4 - overlapPen - sepPen + stadiumBonus - ctxBlockPen + sunBonus,
+    uMin,
+    uMax,
+    dMin,
+    dMax,
+  };
+}
+
+/** 모든 현장(실측·자동 배치·신규 현장)의 주동 배치와 높이를 분석해 가림이 최소인 낮은 정면 투시 카메라 포즈를 계산한다. */
+export function computeOptimalFrontCameraPose(
+  buildings: readonly FrontCameraBuildingInput[],
+  contextBuildings: readonly Pick<Site3DBuildingShape, 'cx' | 'cy'>[],
+  fallbackCenterX: number,
+  fallbackCenterZ: number,
+  fallbackSpan: number,
+  maxHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  fovDeg = 36,
+): CameraPose3D {
+  const safeH = Math.max(12, maxHeight);
+  const aspect = Math.max(0.42, Math.max(1, viewportWidth) / Math.max(1, viewportHeight));
+  if (buildings.length === 0) {
+    const dist = Math.max(140, fallbackSpan * 1.15) * computePortraitCameraScale(viewportWidth, viewportHeight);
+    const ty = Math.max(10, safeH * 0.46);
+    return { pos: [fallbackCenterX, Math.max(20, ty + dist * 0.22), fallbackCenterZ + dist], target: [fallbackCenterX, ty, fallbackCenterZ] };
+  }
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const b of buildings) {
+    const pts = b.polygon.length > 0 ? b.polygon : ([[b.cx, b.cy]] as readonly Point2D[]);
+    for (const [px, py] of pts) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      const pz = -py;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+  }
+  const baseCenterX = Number.isFinite(minX) ? (minX + maxX) / 2 : fallbackCenterX;
+  const baseCenterZ = Number.isFinite(minZ) ? (minZ + maxZ) / 2 : fallbackCenterZ;
+
+  let bestRad = 0;
+  let best = scoreFrontAzimuth(buildings, contextBuildings, baseCenterX, baseCenterZ, 0);
+  for (let deg = -180; deg < 180; deg += 5) {
+    const rad = (deg * Math.PI) / 180;
+    const candidate = scoreFrontAzimuth(buildings, contextBuildings, baseCenterX, baseCenterZ, rad);
+    if (candidate.score > best.score) {
+      best = candidate;
+      bestRad = rad;
+    }
+  }
+
+  const ux = Math.cos(bestRad);
+  const uz = -Math.sin(bestRad);
+  const vx = Math.sin(bestRad);
+  const vz = Math.cos(bestRad);
+  const uShift = (best.uMin + best.uMax) / 2;
+  const dShift = (best.dMin + best.dMax) / 2;
+  const targetX = baseCenterX + uShift * ux + dShift * vx;
+  const targetZ = baseCenterZ + uShift * uz + dShift * vz;
+  const targetY = Math.max(10, safeH * 0.46);
+
+  const spanU = Math.max(24, best.uMax - best.uMin);
+  const spanD = Math.max(12, best.dMax - best.dMin);
+  const depthRatio = spanD / Math.max(24, safeH);
+  const elevDeg = 12 + Math.min(4, Math.max(0, (depthRatio - 1) * 2.5));
+  const elevRad = (elevDeg * Math.PI) / 180;
+
+  const vFov = (fovDeg * Math.PI) / 180;
+  const tanHalfV = Math.tan(vFov / 2);
+  const tanHalfH = tanHalfV * aspect;
+  const halfW = spanU * 0.5;
+  const halfH = (safeH * Math.cos(elevRad) + spanD * Math.sin(elevRad)) * 0.52;
+  const widthFill = aspect < 0.8 ? 0.78 : 0.68;
+  const heightFill = aspect < 0.8 ? 0.50 : 0.56;
+  const distW = halfW / (tanHalfH * widthFill) + spanD * 0.35;
+  const distH = halfH / (tanHalfV * heightFill) + spanD * 0.35;
+  const dist = Math.max(95, distW, distH);
+
+  const horizDist = dist * Math.cos(elevRad);
+  return {
+    pos: [
+      targetX + horizDist * vx,
+      Math.max(18, targetY + dist * Math.sin(elevRad)),
+      targetZ + horizDist * vz,
+    ],
+    target: [targetX, targetY, targetZ],
+  };
+}
+
 /** 패닝 중 OrbitControls 타깃이 단지 외곽 밖이나 지반 아래·과도한 상공으로 벗어나지 않도록 클램프한다. */
 export function clampOrbitTarget(
   target: readonly [number, number, number],

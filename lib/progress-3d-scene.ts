@@ -8,6 +8,7 @@ import {
   compute3DCompassDegrees,
   compute3DExportPixelRatio,
   compute3DFogRange,
+  computeOptimalFrontCameraPose,
   computeOrbitDampingFactor,
   computePortraitCameraScale,
   computeWheelZoomStep,
@@ -254,6 +255,13 @@ export function mountProgress3DScene(
   const maxTargetY = Math.max(24, built.maxHeight + 12);
   controls.maxDistance = baseMaxDistance * computePortraitCameraScale(container.clientWidth, container.clientHeight);
 
+  const frontBuildingInputs = data.buildings.map(item => {
+    const anchor = built.anchors.find(a => !a.context && a.id === item.building.id);
+    const height = anchor
+      ? anchor.floors.reduce((m, f) => Math.max(m, f.isBasement ? 0 : f.y + f.bodyH), 0)
+      : built.maxHeight;
+    return { cx: item.cx, cy: item.cy, polygon: item.polygon, height: Math.max(8, height) };
+  });
   const focusX = data.buildings.length
     ? data.buildings.reduce((s, b) => s + b.cx, 0) / data.buildings.length
     : data.centerX;
@@ -262,12 +270,24 @@ export function mountProgress3DScene(
     : data.centerZ;
   const midY = Math.max(14, built.maxHeight * 0.52);
   const getPresetPose = (preset: CameraPreset): { pos: [number, number, number]; target: [number, number, number] } => {
+    if (preset === 'hero') {
+      return computeOptimalFrontCameraPose(
+        frontBuildingInputs,
+        data.contextBuildings,
+        data.centerX,
+        data.centerZ,
+        data.span,
+        built.maxHeight,
+        container.clientWidth,
+        container.clientHeight,
+        camera.fov,
+      );
+    }
     const portraitScale = computePortraitCameraScale(container.clientWidth, container.clientHeight);
     const dist = Math.max(155, data.span * 1.15, built.maxHeight * 3.05) * portraitScale;
     const cx = data.centerX;
     const cz = data.centerZ;
-    const map: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-      hero: { pos: [focusX - dist * 0.65, Math.max(95, midY + dist * 0.48), focusZ + dist * 0.68], target: [(focusX + cx) / 2, midY, (focusZ + cz) / 2] },
+    const map: Record<Exclude<CameraPreset, 'hero'>, { pos: [number, number, number]; target: [number, number, number] }> = {
       se: { pos: [cx + dist * 0.72, Math.max(105, midY + dist * 0.52), cz + dist * 0.72], target: [cx, midY, cz] },
       focus: { pos: [focusX - dist * 0.48, Math.max(64, midY + dist * 0.24), focusZ + dist * 0.36], target: [focusX, midY * 0.85, focusZ] },
       top: { pos: [cx, Math.max(240, built.maxHeight + dist * 1.32), cz + 35], target: [cx, 0, cz] },
@@ -276,6 +296,12 @@ export function mountProgress3DScene(
   };
 
   const heroPose = getPresetPose('hero');
+  const heroDist = Math.hypot(
+    heroPose.pos[0] - heroPose.target[0],
+    heroPose.pos[1] - heroPose.target[1],
+    heroPose.pos[2] - heroPose.target[2],
+  );
+  controls.maxDistance = Math.max(controls.maxDistance, heroDist * 1.5);
   const restoredPose = isValidCameraPose(callbacks.initialCameraPose) ? callbacks.initialCameraPose : null;
   const initialPose = restoredPose ?? heroPose;
   if (restoredPose && restoredPose.pos[1] < restoredPose.target[1]) {
