@@ -750,11 +750,18 @@ export function buildPngLegendItems(
   ];
 }
 
-/** 카메라→타깃 수평 벡터(dx, dz)에서 진북(-Z) 기준 2D 나침반 회전각(도)을 계산한다. */
+/** 카메라→타깃 수평 벡터(dx, dz)에서 진북(-Z) 기준 2D 나침반 회전각(0.1도 단위)을 계산한다. */
 export function compute3DCompassDegrees(dx: number, dz: number): number {
   if (Math.hypot(dx, dz) < 1e-6) return 0;
-  const deg = Math.round((Math.atan2(dx, dz) * 180) / Math.PI);
+  const deg = Math.round(((Math.atan2(dx, dz) * 180) / Math.PI) * 10) / 10;
   return Object.is(deg, -0) ? 0 : deg;
+}
+
+/** 프레임 간격(dtSec, 초)에 관계없이 동일한 물리 감속을 유지하는 OrbitControls 감쇠 계수를 계산한다. */
+export function computeOrbitDampingFactor(dtSec: number, rate = 4.2): number {
+  if (!Number.isFinite(dtSec) || dtSec <= 0) return 1 - Math.exp(-rate / 60);
+  const clampedDt = Math.min(0.05, dtSec);
+  return 1 - Math.exp(-rate * clampedDt);
 }
 
 /** 세로 화면(스마트폰 등)에서 가로 화각 축소로 주동이 좌우로 잘리지 않도록 카메라 거리 배수를 계산한다. */

@@ -6,6 +6,7 @@ import {
   compute3DCompassDegrees,
   compute3DExportPixelRatio,
   compute3DFogRange,
+  computeOrbitDampingFactor,
   computePortraitCameraScale,
   computeXrayExitPose,
   guardCanvasPointerCapture,
@@ -92,6 +93,8 @@ const tmpCamForward = new THREE.Vector3();
 const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
 const WHEEL_ZOOM_DECAY_RATE = 14;
 const WHEEL_ZOOM_EPSILON = 0.0008;
+const ORBIT_DAMPING_RATE = 4.2;
+const ORBIT_ROTATE_SPEED = 0.82;
 const DEFAULT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.04;
 const XRAY_MAX_POLAR_ANGLE = (115 * Math.PI) / 180;
 const DEFAULT_MIN_CAM_Y = 4;
@@ -159,7 +162,8 @@ export function mountProgress3DScene(
   const restorePointerCapture = guardCanvasPointerCapture(renderer.domElement);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.1;
+  controls.dampingFactor = computeOrbitDampingFactor(1 / 60, ORBIT_DAMPING_RATE);
+  controls.rotateSpeed = ORBIT_ROTATE_SPEED;
   controls.zoomToCursor = true;
   controls.maxPolarAngle = DEFAULT_MAX_POLAR_ANGLE;
   controls.minDistance = 42;
@@ -368,6 +372,7 @@ export function mountProgress3DScene(
           wheelZoomRemaining = 0;
         }
       }
+      controls.dampingFactor = computeOrbitDampingFactor(dt, ORBIT_DAMPING_RATE);
       controls.update();
       syncFog();
       renderer.render(scene, camera);

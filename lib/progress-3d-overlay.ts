@@ -92,8 +92,8 @@ export function syncDomPins(
       pin.el.classList.toggle('is-done', a.done);
       pin.lastDone = a.done;
     }
-    const x = Math.round((projVec.x * 0.5 + 0.5) * viewW);
-    const y = Math.round((-projVec.y * 0.5 + 0.5) * viewH);
+    const x = Math.round((projVec.x * 0.5 + 0.5) * viewW * 4) / 4;
+    const y = Math.round((-projVec.y * 0.5 + 0.5) * viewH * 4) / 4;
     const tf = `translate3d(${x}px,${y}px,0) translate(-50%,-100%)`;
     if (pin.lastTransform !== tf) {
       pin.el.style.transform = tf;

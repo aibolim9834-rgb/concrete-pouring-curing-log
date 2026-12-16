@@ -1796,6 +1796,7 @@
 .p3d-pin {
   position:absolute;
   transform:translate(-50%, -100%);
+  will-change:transform;
   background:rgba(255,255,255,0.94);
   color:#18181B;
   border:1.5px solid #18181B;

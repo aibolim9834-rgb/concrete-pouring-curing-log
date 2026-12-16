@@ -276,6 +276,15 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.compute3DCompassDegrees(0, -120), 180);
   assert.equal(p3d.compute3DCompassDegrees(-120, 0), -90);
   assert.equal(p3d.compute3DCompassDegrees(0, 0), 0);
+  assert.equal(p3d.compute3DCompassDegrees(1, 100), 0.6);
+
+  // 프레임률 독립 감쇠: 120Hz 두 프레임 누적 감쇠는 60Hz 한 프레임 감쇠와 동일해야 한다.
+  const damp60 = p3d.computeOrbitDampingFactor(1 / 60);
+  const damp120 = p3d.computeOrbitDampingFactor(1 / 120);
+  assert(Math.abs(Math.pow(1 - damp120, 2) - (1 - damp60)) < 1e-12, '120Hz two-frame decay must match 60Hz one-frame decay');
+  assert(damp60 > 0.05 && damp60 < 0.09, '60Hz damping must stay smooth and responsive');
+  assert.equal(p3d.computeOrbitDampingFactor(0), damp60);
+  assert.equal(p3d.computeOrbitDampingFactor(1), p3d.computeOrbitDampingFactor(0.05));
 
   // 세로 모바일 원거리 카메라·밝은 테마에서도 건물 최원단(camDist + span/2)보다 안개 시작 거리가 멀어야 한다.
   const pcDarkFog = p3d.compute3DFogRange(420, 305, true);
