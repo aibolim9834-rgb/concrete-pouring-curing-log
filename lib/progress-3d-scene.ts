@@ -10,6 +10,7 @@ import {
   computePortraitCameraScale,
   computeXrayExitPose,
   guardCanvasPointerCapture,
+  interpolateOrbitArc,
   parseYmdDays,
   Progress3DMode,
   Progress3DSun,
@@ -93,8 +94,8 @@ const tmpCamForward = new THREE.Vector3();
 const WHEEL_ZOOM_STEP_PER_100PX = 0.175;
 const WHEEL_ZOOM_DECAY_RATE = 14;
 const WHEEL_ZOOM_EPSILON = 0.0008;
-const ORBIT_DAMPING_RATE = 4.2;
-const ORBIT_ROTATE_SPEED = 0.82;
+const ORBIT_DAMPING_RATE = 2.7;
+const ORBIT_ROTATE_SPEED = 1.1;
 const DEFAULT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.04;
 const XRAY_MAX_POLAR_ANGLE = (115 * Math.PI) / 180;
 const DEFAULT_MIN_CAM_Y = 4;
@@ -352,9 +353,16 @@ export function mountProgress3DScene(
       prevTarget.copy(controls.target);
       if (camAnim) {
         const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
-        const ease = 1 - Math.pow(1 - t, 3);
-        camera.position.lerpVectors(camAnim.p0, camAnim.p1, ease);
-        controls.target.lerpVectors(camAnim.t0v, camAnim.t1v, ease);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const arc = interpolateOrbitArc(
+          [camAnim.p0.x, camAnim.p0.y, camAnim.p0.z],
+          [camAnim.t0v.x, camAnim.t0v.y, camAnim.t0v.z],
+          [camAnim.p1.x, camAnim.p1.y, camAnim.p1.z],
+          [camAnim.t1v.x, camAnim.t1v.y, camAnim.t1v.z],
+          ease,
+        );
+        camera.position.set(...arc.pos);
+        controls.target.set(...arc.target);
         if (t >= 1) {
           camAnim = null;
           controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
@@ -380,8 +388,8 @@ export function mountProgress3DScene(
         syncDomPins(domPins, camera, projVec, viewW, viewH, currentView.showLabels, currentView.showContext);
       }
       lastCompassDeg = syncCompassDial(callbacks.compassElement, camera.position, controls.target, lastCompassDeg);
-      moved = camera.position.distanceToSquared(prevCamPos) > 1e-6
-        || controls.target.distanceToSquared(prevTarget) > 1e-6;
+      moved = camera.position.distanceToSquared(prevCamPos) > 1e-7
+        || controls.target.distanceToSquared(prevTarget) > 1e-7;
     } finally {
       rendering = false;
     }
@@ -405,7 +413,7 @@ export function mountProgress3DScene(
     const next = getPresetPose(preset);
     camAnim = {
       t0: performance.now(),
-      dur: 620,
+      dur: 680,
       p0: camera.position.clone(),
       p1: new THREE.Vector3(...next.pos),
       t0v: controls.target.clone(),
@@ -422,7 +430,7 @@ export function mountProgress3DScene(
     const horiz = Math.max(40, Math.hypot(dx, dz));
     camAnim = {
       t0: performance.now(),
-      dur: 480,
+      dur: 560,
       p0: camera.position.clone(),
       p1: new THREE.Vector3(controls.target.x, controls.target.y + dy, controls.target.z + horiz),
       t0v: controls.target.clone(),

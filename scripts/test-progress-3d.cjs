@@ -282,9 +282,25 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   const damp60 = p3d.computeOrbitDampingFactor(1 / 60);
   const damp120 = p3d.computeOrbitDampingFactor(1 / 120);
   assert(Math.abs(Math.pow(1 - damp120, 2) - (1 - damp60)) < 1e-12, '120Hz two-frame decay must match 60Hz one-frame decay');
-  assert(damp60 > 0.05 && damp60 < 0.09, '60Hz damping must stay smooth and responsive');
+  assert(damp60 > 0.03 && damp60 < 0.06, '60Hz damping must stay silky and smooth');
   assert.equal(p3d.computeOrbitDampingFactor(0), damp60);
   assert.equal(p3d.computeOrbitDampingFactor(1), p3d.computeOrbitDampingFactor(0.05));
+
+  // 구면 원호 보간: 180도 반대편에서 정북 정렬 시 건물 중앙(반경 0)을 관통하지 않고 외곽 원호를 유지해야 한다.
+  const halfArc = p3d.interpolateOrbitArc([0, 100, -200], [0, 20, 0], [0, 100, 200], [0, 20, 0], 0.5);
+  const halfRadius = Math.hypot(halfArc.pos[0], halfArc.pos[1] - 20, halfArc.pos[2]);
+  const startRadius = Math.hypot(0, 80, -200);
+  assert(Math.abs(halfRadius - startRadius) < 1e-6, '180-degree arc must preserve orbit radius');
+  // 최단 각도 경로: +170°와 -170° 사이는 0° 쪽이 아니라 ±180° 쪽으로 20°만 이동해야 한다.
+  const deg = (a) => (a * Math.PI) / 180;
+  const wrapMid = p3d.interpolateOrbitArc(
+    [Math.sin(deg(170)) * 100, 50, Math.cos(deg(170)) * 100],
+    [0, 0, 0],
+    [Math.sin(deg(-170)) * 100, 50, Math.cos(deg(-170)) * 100],
+    [0, 0, 0],
+    0.5,
+  );
+  assert(wrapMid.pos[2] < -90, 'shortest arc across +-180deg must stay on the -Z side');
 
   // 세로 모바일 원거리 카메라·밝은 테마에서도 건물 최원단(camDist + span/2)보다 안개 시작 거리가 멀어야 한다.
   const pcDarkFog = p3d.compute3DFogRange(420, 305, true);

@@ -758,10 +758,65 @@ export function compute3DCompassDegrees(dx: number, dz: number): number {
 }
 
 /** 프레임 간격(dtSec, 초)에 관계없이 동일한 물리 감속을 유지하는 OrbitControls 감쇠 계수를 계산한다. */
-export function computeOrbitDampingFactor(dtSec: number, rate = 4.2): number {
+export function computeOrbitDampingFactor(dtSec: number, rate = 2.7): number {
   if (!Number.isFinite(dtSec) || dtSec <= 0) return 1 - Math.exp(-rate / 60);
   const clampedDt = Math.min(0.05, dtSec);
   return 1 - Math.exp(-rate * clampedDt);
+}
+
+/** 시작·도착 카메라 포즈 사이를 직선 관통 대신 최단 방위각 구면 원호로 보간한다. */
+export function interpolateOrbitArc(
+  p0: readonly [number, number, number],
+  t0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  t1: readonly [number, number, number],
+  ease: number,
+): CameraPose3D {
+  const k = Math.max(0, Math.min(1, ease));
+  const tx = t0[0] + (t1[0] - t0[0]) * k;
+  const ty = t0[1] + (t1[1] - t0[1]) * k;
+  const tz = t0[2] + (t1[2] - t0[2]) * k;
+
+  const dx0 = p0[0] - t0[0];
+  const dy0 = p0[1] - t0[1];
+  const dz0 = p0[2] - t0[2];
+  const r0 = Math.hypot(dx0, dy0, dz0);
+  const dx1 = p1[0] - t1[0];
+  const dy1 = p1[1] - t1[1];
+  const dz1 = p1[2] - t1[2];
+  const r1 = Math.hypot(dx1, dy1, dz1);
+
+  if (r0 < 1e-4 || r1 < 1e-4) {
+    return {
+      pos: [
+        p0[0] + (p1[0] - p0[0]) * k,
+        p0[1] + (p1[1] - p0[1]) * k,
+        p0[2] + (p1[2] - p0[2]) * k,
+      ],
+      target: [tx, ty, tz],
+    };
+  }
+
+  const phi0 = Math.acos(Math.max(-1, Math.min(1, dy0 / r0)));
+  const phi1 = Math.acos(Math.max(-1, Math.min(1, dy1 / r1)));
+  const theta0 = Math.atan2(dx0, dz0);
+  const theta1 = Math.atan2(dx1, dz1);
+  let dTheta = theta1 - theta0;
+  while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+  while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+
+  const r = r0 + (r1 - r0) * k;
+  const phi = phi0 + (phi1 - phi0) * k;
+  const theta = theta0 + dTheta * k;
+  const sinPhi = Math.sin(phi);
+  return {
+    pos: [
+      tx + r * sinPhi * Math.sin(theta),
+      ty + r * Math.cos(phi),
+      tz + r * sinPhi * Math.cos(theta),
+    ],
+    target: [tx, ty, tz],
+  };
 }
 
 /** 세로 화면(스마트폰 등)에서 가로 화각 축소로 주동이 좌우로 잘리지 않도록 카메라 거리 배수를 계산한다. */
