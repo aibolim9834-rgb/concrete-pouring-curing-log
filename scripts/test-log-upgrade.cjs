@@ -3029,7 +3029,7 @@ function uiHarness(file, name, props, extra = {}) {
     const jsx=(type,props)=>({type,props});
     const p1={id:'vp1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'first.jpg',size:100,createdAt:1000};
     const p2={id:'vp2',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'second.jpg',size:100,createdAt:2000};
-    const prefetchedOriginals=[], preloadedNeighbors=[];
+    const prefetchedOriginals=[], preloadedNeighbors=[], cachedViewerCalls=[];
     let origUrlCalls=0;
     const api=load('components/SitePhotos.tsx',{
       react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
@@ -3041,6 +3041,7 @@ function uiHarness(file, name, props, extra = {}) {
         listPhotos:async()=>[p1,p2],
         photoBlob:async()=>({size:10}),
         photoOriginalUrl:async(_p,opts)=>{origUrlCalls++;return {url:opts?.refreshRow?'https://s3.test/reduced-2048.jpg':'https://s3.test/original.jpg',revoke:false};},
+        cachePhotoViewerFromUrl:async(p,u)=>{cachedViewerCalls.push([p.id,u]);},
         prefetchPhotoThumbnails:async()=>{},
         prefetchPhotoViewerUrls:async list=>{prefetchedOriginals.push(list.map(p=>p.id));},
         preloadPhotoOriginals:async list=>{preloadedNeighbors.push(list.map(p=>p.id));},
@@ -3097,8 +3098,9 @@ function uiHarness(file, name, props, extra = {}) {
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(origUrlCalls,2);
     assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
-    // onLoad hides loading text and exposes high-res original.
+    // onLoad hides loading text, exposes high-res original, and persists viewer disk cache.
     imgs[0].props.onLoad();
+    same(cachedViewerCalls,[['vp1','https://s3.test/reduced-2048.jpg']]);
     imgTree=renderViewerImg();
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(imgs.length,1);

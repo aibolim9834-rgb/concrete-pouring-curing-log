@@ -11,7 +11,9 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 const PHOTO_PATH_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,80}\/(original|thumbnail|reduced-2048)-[0-9a-f]{64}$/i;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const PRESIGN_EXPIRES_SECONDS = 300;
+const PRESIGN_UPLOAD_EXPIRES_SECONDS = 300;
+const PRESIGN_DOWNLOAD_EXPIRES_SECONDS = 3600;
+const DOWNLOAD_CACHE_CONTROL = 'private, max-age=3600, immutable';
 const BUCKET_USAGE_TTL_MS = 60_000;
 
 let cachedClient: S3Client | null = null;
@@ -83,14 +85,18 @@ export async function presignNeonUpload(objectPath: string, contentType: string)
   invalidateNeonBucketUsageCache();
   const { client, bucket } = getNeonS3();
   const cmd = new PutObjectCommand({ Bucket: bucket, Key: objectPath, ContentType: contentType });
-  return getSignedUrl(client, cmd, { expiresIn: PRESIGN_EXPIRES_SECONDS });
+  return getSignedUrl(client, cmd, { expiresIn: PRESIGN_UPLOAD_EXPIRES_SECONDS });
 }
 
 /** 브라우저/아카이브 PC 직접 다운로드용 Presigned GET URL을 발급합니다. */
 export async function presignNeonDownload(objectPath: string): Promise<string> {
   const { client, bucket } = getNeonS3();
-  const cmd = new GetObjectCommand({ Bucket: bucket, Key: objectPath });
-  return getSignedUrl(client, cmd, { expiresIn: PRESIGN_EXPIRES_SECONDS });
+  const cmd = new GetObjectCommand({
+    Bucket: bucket,
+    Key: objectPath,
+    ResponseCacheControl: DOWNLOAD_CACHE_CONTROL,
+  });
+  return getSignedUrl(client, cmd, { expiresIn: PRESIGN_DOWNLOAD_EXPIRES_SECONDS });
 }
 
 /** 서버에서 Neon Object Storage 파일을 직접 읽어옵니다(아카이브 검증용). */

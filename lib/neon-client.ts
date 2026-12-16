@@ -352,7 +352,7 @@ export interface StorageUploadResult {
   error: (DbErrorShape & { statusCode?: string }) | null;
 }
 
-const PRESIGN_CLIENT_TTL_MS = 240_000;
+const PRESIGN_CLIENT_TTL_MS = 50 * 60 * 1000;
 const PRESIGN_CACHE_MAX = 500;
 const PRESIGN_BATCH_SIZE = 50;
 

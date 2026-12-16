@@ -698,5 +698,93 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(purgedPaths.length,5);
   assert(purgedPaths.includes(`${site.id}/p1/reduced-2048-${oldViewerHash}`));
  });
+ await check('presignNeonDownload sets 1h immutable Cache-Control and 2048px viewer disk cache serves reloads without presign or download',async()=>{
+  // 1) presignNeonDownload sets ResponseCacheControl + 3600s expiry, while presignNeonUpload keeps 300s expiry.
+  const signedCalls=[];
+  const fakeS3={
+   S3Client:class{async send(){return {};}},
+   ListObjectsV2Command:class{},
+   PutObjectCommand:class{constructor(input){this.kind='put';this.input=input;}},
+   GetObjectCommand:class{constructor(input){this.kind='get';this.input=input;}},
+   HeadObjectCommand:class{},DeleteObjectsCommand:class{},
+  };
+  const st=load('lib/neon-storage.ts',{
+   '@aws-sdk/client-s3':fakeS3,
+   '@aws-sdk/s3-request-presigner':{getSignedUrl:async(_c,cmd,opts)=>{signedCalls.push({cmd,opts});return 'https://signed.test';}},
+  },{process:{env:{NEON_S3_ENDPOINT:'https://s3.test',NEON_S3_ACCESS_KEY_ID:'k',NEON_S3_SECRET_ACCESS_KEY:'s'}}});
+  await st.presignNeonUpload(`${site.id}/p1/original-${'a'.repeat(64)}`,'image/jpeg');
+  await st.presignNeonDownload(`${site.id}/p1/reduced-2048-${'b'.repeat(64)}`);
+  assert.equal(signedCalls[0].cmd.kind,'put');
+  assert.equal(signedCalls[0].opts.expiresIn,300);
+  assert.equal(signedCalls[1].cmd.kind,'get');
+  assert.equal(signedCalls[1].cmd.input.ResponseCacheControl,'private, max-age=3600, immutable');
+  assert.equal(signedCalls[1].opts.expiresIn,3600);
+
+  // 2) Viewer Cache API stores only reduced-2048 copies, skips presign/network on reload, and evicts past 40 items.
+  const stores=new Map();
+  const fakeCaches={
+   async open(name){
+    if(!stores.has(name))stores.set(name,new Map());
+    const map=stores.get(name);
+    return {
+     async match(k){return map.has(k)?{blob:async()=>map.get(k)}:undefined;},
+     async put(k,res){map.set(k,await res.blob());},
+     async keys(){return Array.from(map.keys());},
+     async delete(k){map.delete(k);},
+    };
+   },
+   async delete(name){stores.delete(name);},
+  };
+  const viewerHash='e'.repeat(64), origHash='a'.repeat(64), thumbHash='b'.repeat(64);
+  const rows=[
+   {id:'p1',site_id:site.id,metadata:{id:'p1',siteId:site.id,name:'a.jpg'},original_path:`${site.id}/p1/original-${origHash}`,thumbnail_path:`${site.id}/p1/thumbnail-${thumbHash}`,original_hash:origHash,reduced_hash:viewerHash,archived_at:null},
+   {id:'pOrigOnly',site_id:site.id,metadata:{id:'pOrigOnly',siteId:site.id,name:'orig.jpg'},original_path:`${site.id}/pOrigOnly/original-${origHash}`,thumbnail_path:`${site.id}/pOrigOnly/thumbnail-${thumbHash}`,original_hash:origHash,reduced_hash:null,archived_at:null},
+  ];
+  let batchPresigns=0, singlePresigns=0, fetchCalls=0, blobSeq=0;
+  const makeMod=()=>load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    async loadSitePhotos(){return {data:rows,error:null};},
+    storage:{from(){return {
+     async presignDownloads(paths){batchPresigns++;return {data:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`])),error:null};},
+     async presignDownload(p){singlePresigns++;return {data:`https://s3.test/${p}`,error:null};},
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{
+   window:{caches:fakeCaches},Response,Blob,
+   URL:{createObjectURL:()=>`blob:disk-${++blobSeq}`,revokeObjectURL(){}},
+   fetch:async()=>{fetchCalls++;return {ok:true,blob:async()=>new Blob(['2048-bytes'],{type:'image/jpeg'})};},
+  });
+  const mod1=makeMod();
+  const list1=await mod1.listPhotos(site.id);
+  const firstUrl=await mod1.photoOriginalUrl(list1[0]);
+  assert.equal(firstUrl.revoke,false);
+  assert.equal(singlePresigns,1);
+  await mod1.cachePhotoViewerFromUrl(list1[0],firstUrl.url);
+  await mod1.cachePhotoViewerFromUrl(list1[1],`https://s3.test/${rows[1].original_path}`);
+  assert.equal(fetchCalls,1,'only reduced-2048 is written to viewer disk cache, never /original-');
+  assert.equal(stores.get('cp-site-photo-viewer-v1').size,1);
+
+  // Fresh module (simulating page reload): p1 hits Cache API with 0 presigns and 0 fetches.
+  const mod2=makeMod();
+  const list2=await mod2.listPhotos(site.id);
+  await mod2.prefetchPhotoViewerUrls([list2[0]]);
+  assert.equal(batchPresigns,0);
+  const reloadedUrl=await mod2.photoOriginalUrl(list2[0]);
+  assert.equal(reloadedUrl.revoke,true);
+  assert.equal(singlePresigns,1);
+  assert.equal(fetchCalls,1);
+
+  // Cap eviction at 40 entries.
+  const viewerStore=stores.get('cp-site-photo-viewer-v1');
+  for(let i=0;i<42;i++)viewerStore.set(`https://photo-viewer.local/seed-${i}`,new Blob(['x'],{type:'image/jpeg'}));
+  const extraHash='d'.repeat(64);
+  rows.push({id:'pExtra',site_id:site.id,metadata:{id:'pExtra',siteId:site.id,name:'e.jpg'},original_path:`${site.id}/pExtra/original-${origHash}`,thumbnail_path:`${site.id}/pExtra/thumbnail-${thumbHash}`,original_hash:origHash,reduced_hash:extraHash,archived_at:null});
+  const list3=await mod2.listPhotos(site.id);
+  await mod2.cachePhotoViewerFromUrl(list3[2],`https://s3.test/${site.id}/pExtra/reduced-2048-${extraHash}`);
+  assert.equal(viewerStore.size,40);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

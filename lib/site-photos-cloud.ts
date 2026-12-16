@@ -155,11 +155,16 @@ const preloadedImageUrls = new Set<string>();
 const UPLOAD_TIMEOUT_MS = 60_000;
 const THUMB_DISK_CACHE = 'cp-site-photo-thumbs-v1';
 const THUMB_DISK_CACHE_MAX = 300;
+const VIEWER_DISK_CACHE = 'cp-site-photo-viewer-v1';
+const VIEWER_DISK_CACHE_MAX = 40;
 const inFlightDownloads = new Map<string, Promise<Blob>>();
 const pendingThumbPrefetch = new Map<string, Promise<void>>();
+const inFlightViewerCacheWrites = new Set<string>();
 
 const isThumbPath = (path: string): boolean => path.includes('/thumbnail-');
+const isViewerCopyPath = (path: string): boolean => path.includes('/reduced-2048-');
 const thumbCacheKey = (path: string): string => `https://photo-thumb.local/${encodeURIComponent(path)}`;
+const viewerCacheKey = (path: string): string => `https://photo-viewer.local/${encodeURIComponent(path)}`;
 
 function setMemBlob(path: string, blob: Blob): void {
  blobCache.set(path, blob);
@@ -236,6 +241,35 @@ async function writeDiskThumb(path: string, blob: Blob): Promise<void> {
  }
 }
 
+async function readDiskViewer(path: string): Promise<Blob | null> {
+ if (!isViewerCopyPath(path) || typeof window === 'undefined' || !('caches' in window) || !window.caches) return null;
+ try {
+  const cache = await window.caches.open(VIEWER_DISK_CACHE);
+  const res = await cache.match(viewerCacheKey(path));
+  return res ? await res.blob() : null;
+ } catch {
+  return null;
+ }
+}
+
+async function writeDiskViewer(path: string, blob: Blob): Promise<void> {
+ if (!isViewerCopyPath(path) || typeof window === 'undefined' || !('caches' in window) || !window.caches || typeof Response === 'undefined') return;
+ try {
+  const cache = await window.caches.open(VIEWER_DISK_CACHE);
+  await cache.put(viewerCacheKey(path), new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }));
+  const keys = await cache.keys();
+  if (keys.length > VIEWER_DISK_CACHE_MAX) {
+   const excess = keys.slice(0, keys.length - VIEWER_DISK_CACHE_MAX);
+   await Promise.all(excess.map(k => cache.delete(k)));
+  }
+ } catch (error) {
+  // 저장 공간 한도 초과 시 2048px 표시용 캐시만 비워 정상 동작을 유지한다.
+  if (error instanceof Error && error.name === 'QuotaExceededError') {
+   try { await window.caches.delete(VIEWER_DISK_CACHE); } catch { /* 무시 */ }
+  }
+ }
+}
+
 /** 날짜 그룹을 펼칠 때 디스크 캐시를 먼저 채우고 미적중 썸네일의 Presigned URL을 1회 배치 요청으로 준비합니다. */
 export async function prefetchPhotoThumbnails(photos: SitePhoto[]): Promise<void> {
  if (!cloudStorageEnabled() || !photos.length) return;
@@ -283,7 +317,7 @@ export async function prefetchPhotoOriginals(photos: SitePhoto[]): Promise<void>
  }
 }
 
-/** 날짜 그룹을 펼칠 때 뷰어 표시 경로(2048px 사본 우선, 없으면 원본)의 Presigned URL을 배치 선발급합니다. */
+/** 날짜 그룹을 펼칠 때 디스크에 없는 뷰어 표시 경로(2048px 사본 우선, 없으면 원본)의 Presigned URL만 배치 선발급합니다. */
 export async function prefetchPhotoViewerUrls(photos: SitePhoto[]): Promise<void> {
  if (!cloudStorageEnabled() || !photos.length) return;
  const paths = Array.from(new Set(
@@ -296,9 +330,15 @@ export async function prefetchPhotoViewerUrls(photos: SitePhoto[]): Promise<void
  ));
  if (!paths.length) return;
  try {
+  const missing: string[] = [];
+  await Promise.all(paths.map(async path => {
+   const disk = await readDiskViewer(path);
+   if (!disk) missing.push(path);
+  }));
+  if (!missing.length) return;
   const storageBucket = bucket() as { presignDownloads?: (p: string[], opts?: { signal?: AbortSignal }) => Promise<{ data: Record<string, string> | null; error: unknown }> };
   if (typeof storageBucket.presignDownloads === 'function') {
-   await timed(signal => storageBucket.presignDownloads!(paths, { signal }), READ_TIMEOUT_MESSAGE);
+   await timed(signal => storageBucket.presignDownloads!(missing, { signal }), READ_TIMEOUT_MESSAGE);
   }
  } catch {
   // 배치 프리페치 실패 시 뷰어 진입 시점의 단건 발급으로 폴백한다.
@@ -375,7 +415,10 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob,viewer?:Bl
  setMemBlob(row.thumbnail_path,thumbnail);
  void writeDiskThumb(row.thumbnail_path,thumbnail);
  setRecentOriginalBlob(row.original_path,original);
- if(viewer && viewerPath) setRecentOriginalBlob(viewerPath,viewer);
+ if(viewer && viewerPath){
+  setRecentOriginalBlob(viewerPath,viewer);
+  void writeDiskViewer(viewerPath,viewer);
+ }
  clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
 }
@@ -468,6 +511,12 @@ export async function photoOriginalUrl(
  if (recent) {
   return { url: URL.createObjectURL(recent), revoke: true };
  }
+ if (!options?.refreshRow && isViewerCopyPath(targetPath)) {
+  const disk = await readDiskViewer(targetPath);
+  if (disk) {
+   return { url: URL.createObjectURL(disk), revoke: true };
+  }
+ }
  const storageBucket = bucket() as {
   presignDownload?: (path: string, opts?: { signal?: AbortSignal; force?: boolean }) => Promise<{ data: string | null; error: unknown }>;
  };
@@ -481,6 +530,31 @@ export async function photoOriginalUrl(
  }
  const blob = await photoBlob(photo, true);
  return { url: URL.createObjectURL(blob), revoke: true };
+}
+
+/** 뷰어에서 로드 완료된 2048px 사본을 브라우저 HTTP 캐시에서 읽어 Cache API 디스크 캐시에 보관합니다. */
+export async function cachePhotoViewerFromUrl(photo: SitePhoto, signedUrl: string): Promise<void> {
+ if (
+  !cloudStorageEnabled() ||
+  !signedUrl ||
+  typeof window === 'undefined' ||
+  !('caches' in window) ||
+  !window.caches ||
+  typeof fetch !== 'function'
+ ) return;
+ const row = rows.get(photo.id);
+ const targetPath = row ? viewerPathOf(row) : '';
+ if (!isViewerCopyPath(targetPath) || inFlightViewerCacheWrites.has(targetPath)) return;
+ inFlightViewerCacheWrites.add(targetPath);
+ try {
+  if (await readDiskViewer(targetPath)) return;
+  const res = await fetch(signedUrl, { method: 'GET' });
+  if (res.ok) await writeDiskViewer(targetPath, await res.blob());
+ } catch {
+  // 디스크 캐시 저장은 보조 최적화이므로 실패 시 조용히 무시한다.
+ } finally {
+  inFlightViewerCacheWrites.delete(targetPath);
+ }
 }
 
 /** 호버 또는 뷰어 인접 사진(최대 2장)의 표시용 이미지를 브라우저 HTTP 캐시에 미리 적재합니다. */
@@ -507,6 +581,7 @@ export async function preloadPhotoOriginals(photos: SitePhoto[]): Promise<void> 
    }
    const img = new Image();
    img.decoding = 'async';
+   img.onload = () => { void cachePhotoViewerFromUrl(photo, result.url); };
    img.src = result.url;
   }));
  } catch {

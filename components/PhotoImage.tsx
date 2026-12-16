@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  cachePhotoViewerFromUrl,
   photoBlob,
   photoOriginalUrl,
   preloadPhotoOriginals,
@@ -206,7 +207,12 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
         className={waitingOriginal ? 'photo-well-preload' : zoomClass}
         title={waitingOriginal ? undefined : zoomTitle}
         onClick={waitingOriginal ? undefined : onToggleZoom}
-        onLoad={original ? () => setOriginalLoaded(true) : undefined}
+        onLoad={original ? () => {
+          setOriginalLoaded(true);
+          if (url && !revokeOriginalRef.current) {
+            void cachePhotoViewerFromUrl?.(photoRef.current, url);
+          }
+        } : undefined}
         onError={original ? handleOriginalError : undefined}
       />
     </>
