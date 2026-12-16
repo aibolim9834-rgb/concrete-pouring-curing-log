@@ -422,7 +422,7 @@ body {
 .progress-page .progress-heading { margin-block-end: 8px; }
 .progress-title-row { display: flex; flex: 1 1 auto; min-inline-size: 0; flex-wrap: wrap; align-items: safe center; gap: 6px 12px; }
 /* Where the 타설일 rule sits: beside the page title, inside the fixed toolbar block, so it stays in view while entering dates. */
-.concrete-app .progress-page .progress-floor-note { margin: 0; border: 1px solid var(--b-line, #E6E4DD); border-radius: 5px; padding: 3px 10px; background: var(--b-soft, #F6F5F0); color: var(--b-muted, #6B6E75); font-weight: 500; font-size: 12.5px; line-height: 20px; }
+.concrete-app .progress-page .progress-floor-note { margin: 0; border: 1px solid #FDBA74; border-radius: 5px; padding: 3px 10px; background: #FFF7ED; color: #C2410C; font-weight: 600; font-size: 12.5px; line-height: 20px; }
 .progress-page .progress-heading-actions { align-items: safe center; max-inline-size: 100%; }
 .progress-page .progress-error .ui-button { margin-block-start: 8px; }
 .progress-page .progress-toolbar-divider { display: none; }
