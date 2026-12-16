@@ -4,7 +4,7 @@ const root=path.join(__dirname,'..');
 function load(file,deps={},globals={}) {
  const module={exports:{}};
  const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require(id){if(id in deps)return deps[id];throw Error('Unexpected dependency '+id);},process:{env:{}},...globals});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require(id){if(id in deps)return deps[id];if(id==='./stored-zip'||id==='./date-only'){const resolved=path.posix.normalize(path.posix.join(path.posix.dirname(file),id))+'.ts';return load(resolved,deps,globals);}throw Error('Unexpected dependency '+id);},process:{env:{}},...globals});return module.exports;
 }
 const model=load('lib/pouring-progress.ts'),remicon=load('lib/remicon.ts'),report=load('lib/daily-report.ts',{'./remicon':remicon}),data=load('lib/log-data.ts',{'./pouring-progress':model,'./remicon':remicon,'./daily-report':report});
 const logged=[],dbError=load('lib/db-error.ts',{},{console:{error:(...args)=>logged.push(args)}});

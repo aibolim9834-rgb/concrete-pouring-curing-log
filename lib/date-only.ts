@@ -36,6 +36,11 @@ export function hyphenateShortDate(raw:string,separator:'-'|'.'='-'):string {
   const out=[digits.slice(0,year),digits.slice(year,year+2),digits.slice(year+2)].filter(Boolean).join(separator);
   return raw.endsWith(separator) && (digits.length===year || digits.length===year+2)?out+separator:out;
 }
+// 로컬 시간대 기준 오늘 날짜(YYYY-MM-DD)를 반환한다.
+export function localToday(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export function shortDate(value:string,separator='-'):string {
   return parts(value)?value.slice(2).replaceAll('-',separator):value;
 }

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Download, Pause, Play, RotateCw, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { ProgressBuilding } from '@/lib/pouring-progress';
 import type { Site } from '@/lib/types';
+import { triggerUrlDownload } from '@/lib/browser-files';
 import {
   build3DTimeline,
   CameraPose3D,
@@ -628,17 +629,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     }
   };
 
-  const triggerPngDownload = (url: string, filename: string): void => {
-    const a = document.createElement('a');
-    a.download = filename;
-    a.href = url;
-    a.click();
-  };
-
   const handleExportPng = (): void => {
     const captured = capturePngData();
     if (!captured) return;
-    triggerPngDownload(captured.url, captured.filename);
+    triggerUrlDownload(captured.url, captured.filename);
     setDisplayOpen(false);
     setDrawerOpen(false);
   };
@@ -649,7 +643,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     if (!captured) return;
     const bytes = dataUrlToPngBytes(captured.url);
     if (!bytes || typeof File === 'undefined') {
-      triggerPngDownload(captured.url, captured.filename);
+      triggerUrlDownload(captured.url, captured.filename);
       setDrawerOpen(false);
       return;
     }
@@ -658,10 +652,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     try {
       const result = await share3DPngFile(file, captured.title);
       if (result === 'unsupported') {
-        triggerPngDownload(captured.url, captured.filename);
+        triggerUrlDownload(captured.url, captured.filename);
       }
     } catch {
-      triggerPngDownload(captured.url, captured.filename);
+      triggerUrlDownload(captured.url, captured.filename);
     } finally {
       setExporting(false);
       setDrawerOpen(false);

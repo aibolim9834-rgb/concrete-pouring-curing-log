@@ -12,7 +12,7 @@ function load(file, extras = {}, globals = {}) {
   return module.exports;
 }
 const area = load('lib/kma-area.ts'), weather = load('lib/kma-weather.ts'), asos = load('lib/kma-asos.ts'), curing = load('lib/curing-guide.ts'), data = (() => {
-  const strip = { './pouring-progress': { validDate: v => /^\d{4}-\d{2}-\d{2}$/.test(v) }, './remicon': { remiconTrucks: () => 0 }, './daily-report': { validateReportOptions() {} } };
+  const strip = { './pouring-progress': { validDate: v => /^\d{4}-\d{2}-\d{2}$/.test(v) }, './remicon': { remiconTrucks: () => 0 }, './daily-report': { validateReportOptions() {} }, './date-only': load('lib/date-only.ts') };
   return load('lib/log-data.ts', strip);
 })();
 const rows = JSON.parse(fs.readFileSync(path.join(root, 'lib/kma-regions.json'), 'utf8')).rows;

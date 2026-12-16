@@ -17,7 +17,25 @@ function load(file, extras = {}, globals = {}) {
   vm.runInNewContext(code, { module, exports: module.exports, require(id) {
     if (id in extras) return extras[id];
     if (id === '@/lib/site-photos-queue') return cache['lib/site-photos-queue.ts'] ||= load('lib/site-photos-queue.ts');
-    if (id.startsWith('.')) { const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file),id)) + '.ts'; return cache[resolved] ||= load(resolved); }
+    if (id === '@/lib/browser-files') return load('lib/browser-files.ts', {}, globals);
+    if (id === '@/lib/photo-viewer') return load('lib/photo-viewer.ts', {
+      './photo-vaults': extras['@/lib/photo-vaults'] || (cache['lib/photo-vaults.ts'] ||= load('lib/photo-vaults.ts')),
+      './site-photos-queue': extras['@/lib/site-photos-queue'] || (cache['lib/site-photos-queue.ts'] ||= load('lib/site-photos-queue.ts')),
+    }, globals);
+    if (id === '@/lib/photo-transfer') return load('lib/photo-transfer.ts', {
+      './photo-zip': extras['@/lib/photo-zip'] || (cache['lib/photo-zip.ts'] ||= load('lib/photo-zip.ts')),
+      './browser-files': load('lib/browser-files.ts', {}, globals),
+      './photo-viewer': load('lib/photo-viewer.ts', {
+        './photo-vaults': extras['@/lib/photo-vaults'] || (cache['lib/photo-vaults.ts'] ||= load('lib/photo-vaults.ts')),
+        './site-photos-queue': extras['@/lib/site-photos-queue'] || (cache['lib/site-photos-queue.ts'] ||= load('lib/site-photos-queue.ts')),
+      }, globals),
+    }, globals);
+    if (id.startsWith('.')) {
+      const base = path.posix.normalize(path.posix.join(path.posix.dirname(file), id));
+      if (fs.existsSync(path.join(root, base + '.tsx'))) return load(base + '.tsx', extras, globals);
+      const resolved = base + '.ts';
+      return cache[resolved] ||= load(resolved);
+    }
     throw new Error(`Unexpected dependency ${id}`);
   }, localStorage: storage, process:{env:{NEXT_PUBLIC_CON1_QA:'true'}}, TextEncoder, Error, crypto:require('node:crypto').webcrypto, structuredClone, ...globals });
   return module.exports;

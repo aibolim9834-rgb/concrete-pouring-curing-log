@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Site } from '@/lib/types';
 import { normalizePhotoBuilding, normalizePhotoFloor } from '@/lib/floor';
-import { normalizeShortDate, shortDate } from '@/lib/date-only';
+import { localToday, normalizeShortDate, shortDate } from '@/lib/date-only';
+import { detectFileShareSupport, shareFilesWithWebShare } from '@/lib/browser-files';
 import {
   listPhotos,
   makePhotoThumbnail,
@@ -17,7 +18,6 @@ import {
   PendingArchive,
   photoArchive,
   photoHash,
-  photoOriginalUrl,
   photoStorageUsage,
   prefetchPhotoOriginals,
   prefetchPhotoThumbnails,
@@ -26,7 +26,6 @@ import {
   readCachedPhotoList,
   savePhoto,
   storageUsageLabel,
-  updatePhotoLocation,
   updatePhotoLocations,
   SitePhoto,
   StorageUsage,
@@ -37,7 +36,6 @@ import {
   PHOTO_VAULTS,
   PhotoCategory,
   photoCategoryOf,
-  PhotoVaultExtraField,
   photoVaultOf,
 } from '@/lib/photo-vaults';
 import { blobHash, cloudStorageEnabled } from '@/lib/cloud-storage';
@@ -45,35 +43,51 @@ import { describeError, isPageLeaving, logEvent, tracked } from '@/lib/event-log
 import { extractClipboardImages } from '@/lib/clipboard-images';
 import { findDuplicatePhotos, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import {
-  buildPhotoShareFilenames,
   buildPhotoZipFilename,
   buildPhotoZipTreePreview,
-  buildStoredZipBlob,
   PHOTO_SHARE_MAX_FILES,
-  PhotoZipEntry,
   PhotoZipNamingMode,
-  PhotoZipTreeInput,
   shouldZipPhotos,
   uniqueZipTreePaths,
 } from '@/lib/photo-zip';
+import {
+  canScrollInsideDialog,
+  clampViewerZoom,
+  mergeFailedQueue,
+  photoBuildingCollator,
+  photoGroupKey,
+  photoLocation,
+  readPhotoZipNaming,
+  sortPhotosForZip,
+  toZipTreeInput,
+  uploadedAt,
+  VIEWER_MAX_ZOOM,
+  VIEWER_MIN_ZOOM,
+  ViewerZoomState,
+  writePhotoZipNaming,
+  zoomViewerAtPoint,
+} from '@/lib/photo-viewer';
+import { downloadPhotoFiles, downloadPhotoZip, prepareShareFiles } from '@/lib/photo-transfer';
 import { askConfirm } from './ConfirmDialog';
 import { PhotoDuplicateModal } from './PhotoDuplicateModal';
+import { PhotoImage } from './PhotoImage';
+import { PhotoLocationEditor } from './PhotoLocationEditor';
+import { renderPhotoVaultGuide } from './PhotoVaultGuide';
+import { renderPhotoViewerDialog } from './PhotoViewerDialog';
+import { renderPhotoZipDialog } from './PhotoZipDialog';
 import {
   clearQueuedUploads,
   createQueueItemId,
   formatQueueSize,
   loadQueuedUploads,
-  PHOTO_RETRY_MAX_PER_SITE,
   QueuedPhotoItem,
   QueuedPhotoMeta,
   removeQueuedUpload,
   saveQueuedUploads,
 } from '@/lib/site-photos-queue';
 
-function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+export { clampViewerZoom, PhotoImage, VIEWER_MAX_ZOOM, VIEWER_MIN_ZOOM, zoomViewerAtPoint };
+export type { ViewerZoomState };
 
 // 서버 모드 전용: 사무실 PC 보관 드라이브로 원본이 이동됐는지 상태 칩을 반환합니다.
 function archiveChip(photo: SitePhoto): React.ReactNode {
@@ -86,99 +100,13 @@ function archiveChip(photo: SitePhoto): React.ReactNode {
   );
 }
 
-// "11.07(토) 08:30" 형식의 원본 보관 지연 툴팁 시각을 만듭니다.
-function uploadedAt(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}.${p(d.getDate())}(${'일월화수목금토'[d.getDay()]}) ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function photoLocation(photo: SitePhoto): string {
-  const b = photo.building.trim();
-  const f = photo.floor.trim();
-  return `${/^\d+$/.test(b) ? `${b}동` : b} · ${/^\d+$/.test(f) ? `${f}층` : f}`;
-}
-
-const photoBuildingCollator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
-const vaultOrderMap = new Map<PhotoCategory, number>(PHOTO_VAULTS.map((v, idx) => [v.id, idx]));
-
-function photoGroupKey(photo: Pick<SitePhoto, 'date' | 'building'>): string {
-  return `${photo.date}\0${photo.building.trim()}`;
-}
-
-function sortPhotosForZip(list: ReadonlyArray<SitePhoto>): SitePhoto[] {
-  return [...list].sort((a, b) => {
-    const va = vaultOrderMap.get(photoCategoryOf(a)) ?? 99;
-    const vb = vaultOrderMap.get(photoCategoryOf(b)) ?? 99;
-    return (
-      va - vb
-      || b.date.localeCompare(a.date)
-      || photoBuildingCollator.compare(a.building, b.building)
-      || photoBuildingCollator.compare(a.floor, b.floor)
-      || photoBuildingCollator.compare(a.detail || '', b.detail || '')
-      || a.createdAt - b.createdAt
-      || a.id.localeCompare(b.id)
-    );
-  });
-}
-
-function toZipTreeInput(photo: SitePhoto): PhotoZipTreeInput {
-  return {
-    vaultTitle: photoVaultOf(photoCategoryOf(photo)).title,
-    date: photo.date,
-    building: photo.building,
-    floor: photo.floor,
-    detail: photo.detail,
-    name: photo.name,
-  };
-}
-
-// 사진을 원본 파일명 그대로 순차 다운로드하고, 실패한 파일명 목록을 반환합니다.
-async function downloadPhotoFiles(targets: SitePhoto[], onProgress: (index: number) => void): Promise<string[]> {
-  const failed: string[] = [];
-  for (let i = 0; i < targets.length; i++) {
-    onProgress(i);
-    try {
-      const url = URL.createObjectURL(await photoBlob(targets[i], true));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = targets[i].name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      failed.push(targets[i].name);
-    }
-    if (i < targets.length - 1) {
-      await new Promise(resolve => setTimeout(resolve, 400));
-    }
-  }
-  return failed;
-}
-
-const PHOTO_ZIP_CONCURRENCY = 6;
 const PHOTO_UPLOAD_CONCURRENCY = 3;
-const PHOTO_ZIP_NAMING_STORAGE_KEY = 'cp_photo_zip_naming_v1';
 
 interface UploadJob {
   id: string;
   file: File;
   meta: QueuedPhotoMeta;
   isQueued: boolean;
-}
-
-/** 대기열 상태에서 전송 완료 항목을 빼고 실패 항목을 병합해 상한(30장) 이내로 유지한다. */
-function mergeFailedQueue(
-  prev: QueuedPhotoItem[],
-  doneIds: Set<string>,
-  failed: QueuedPhotoItem[],
-): QueuedPhotoItem[] {
-  const byId = new Map<string, QueuedPhotoItem>();
-  for (const item of prev) {
-    if (!doneIds.has(item.id)) byId.set(item.id, item);
-  }
-  for (const item of failed) byId.set(item.id, item);
-  const sorted = Array.from(byId.values()).sort((a, b) => a.failedAt - b.failedAt);
-  return sorted.length > PHOTO_RETRY_MAX_PER_SITE ? sorted.slice(sorted.length - PHOTO_RETRY_MAX_PER_SITE) : sorted;
 }
 
 interface ReadyPhotoShare {
@@ -188,119 +116,8 @@ interface ReadyPhotoShare {
   text: string;
 }
 
-export interface ViewerZoomState {
-  scale: number;
-  x: number;
-  y: number;
-}
-
-export const VIEWER_MIN_ZOOM = 1;
-export const VIEWER_MAX_ZOOM = 4;
-
-export function clampViewerZoom(
-  scale: number,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-): ViewerZoomState {
-  const nextScale = Math.min(VIEWER_MAX_ZOOM, Math.max(VIEWER_MIN_ZOOM, Math.round(scale * 100) / 100));
-  if (nextScale <= 1.01) return { scale: 1, x: 0, y: 0 };
-  const maxX = Math.max(0, ((nextScale - 1) * width) / 2);
-  const maxY = Math.max(0, ((nextScale - 1) * height) / 2);
-  return {
-    scale: nextScale,
-    x: Math.round(Math.min(maxX, Math.max(-maxX, x)) * 10) / 10,
-    y: Math.round(Math.min(maxY, Math.max(-maxY, y)) * 10) / 10,
-  };
-}
-
-export function zoomViewerAtPoint(
-  prev: ViewerZoomState,
-  nextScale: number,
-  focalX: number,
-  focalY: number,
-  rect: { left: number; top: number; width: number; height: number },
-): ViewerZoomState {
-  const clampedScale = Math.min(VIEWER_MAX_ZOOM, Math.max(VIEWER_MIN_ZOOM, Math.round(nextScale * 100) / 100));
-  if (clampedScale <= 1.01) return { scale: 1, x: 0, y: 0 };
-  const cx = focalX - (rect.left + rect.width / 2);
-  const cy = focalY - (rect.top + rect.height / 2);
-  const ratio = clampedScale / Math.max(1, prev.scale);
-  return clampViewerZoom(
-    clampedScale,
-    cx - (cx - prev.x) * ratio,
-    cy - (cy - prev.y) * ratio,
-    rect.width,
-    rect.height,
-  );
-}
-
-// 모달 내부의 스크롤 컨테이너가 현재 휠 방향으로 아직 움직일 여유가 있는지 판별한다.
-function canScrollInsideDialog(
-  dlg: HTMLDialogElement | null,
-  target: EventTarget | null,
-  deltaY: number,
-  deltaX: number,
-  clientX: number,
-  clientY: number,
-): boolean {
-  if (!dlg) return false;
-  const r = dlg.getBoundingClientRect();
-  if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return false;
-  const readOverflow = (el: HTMLElement): { y: string; x: string } | null => {
-    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return null;
-    try {
-      const style = window.getComputedStyle(el);
-      return { y: style.overflowY, x: style.overflowX };
-    } catch {
-      return null;
-    }
-  };
-  const canMove = (el: HTMLElement): boolean => {
-    const ov = readOverflow(el);
-    const allowY = !ov || ov.y === 'auto' || ov.y === 'scroll';
-    const allowX = !ov || ov.x === 'auto' || ov.x === 'scroll';
-    const canY =
-      allowY
-      && deltaY !== 0
-      && el.scrollHeight > el.clientHeight + 1
-      && (deltaY < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1);
-    const canX =
-      allowX
-      && deltaX !== 0
-      && el.scrollWidth > el.clientWidth + 1
-      && (deltaX < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
-    return canY || canX;
-  };
-  const startNode = target as (Node & { parentElement?: HTMLElement | null }) | null;
-  let cur: HTMLElement | null =
-    startNode && 'scrollHeight' in startNode
-      ? (startNode as unknown as HTMLElement)
-      : startNode?.parentElement ?? null;
-  let checkedDlg = false;
-  while (cur) {
-    if (canMove(cur)) return true;
-    if (cur === dlg) {
-      checkedDlg = true;
-      break;
-    }
-    cur = cur.parentElement;
-  }
-  return !checkedDlg && canMove(dlg);
-}
-
 function detectPhotoShareSupport(): boolean {
-  try {
-    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
-    if (typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: coarse)').matches) return false;
-    if (typeof File === 'undefined') return false;
-    const probe = new File([new Uint8Array(1)], 'probe.jpg', { type: 'image/jpeg' });
-    return navigator.canShare({ files: [probe] });
-  } catch {
-    return false;
-  }
+  return detectFileShareSupport('probe.jpg', 'image/jpeg');
 }
 
 async function invokeWebShare(
@@ -308,451 +125,7 @@ async function invokeWebShare(
   title: string,
   text: string,
 ): Promise<'shared' | 'cancelled' | 'needs_gesture' | 'unsupported'> {
-  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
-    return 'unsupported';
-  }
-  const withText: ShareData = { files, title, text };
-  const filesOnly: ShareData = { files };
-  const payload = navigator.canShare(withText) ? withText : navigator.canShare(filesOnly) ? filesOnly : null;
-  if (!payload) return 'unsupported';
-  try {
-    await navigator.share(payload);
-    return 'shared';
-  } catch (err) {
-    const errName = err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
-    if (errName === 'AbortError') return 'cancelled';
-    if (errName === 'NotAllowedError') return 'needs_gesture';
-    throw err;
-  }
-}
-
-async function prepareShareFiles(
-  targets: SitePhoto[],
-  naming: PhotoZipNamingMode,
-  onProgress: (done: number, total: number) => void,
-): Promise<{ files: File[]; failed: string[] }> {
-  const ordered = sortPhotosForZip(targets);
-  if (typeof prefetchPhotoOriginals === 'function') {
-    await prefetchPhotoOriginals(ordered);
-  }
-  const names = buildPhotoShareFilenames(ordered.map(toZipTreeInput), naming);
-  const results: (File | null)[] = new Array(ordered.length).fill(null);
-  const failedNames: (string | null)[] = new Array(ordered.length).fill(null);
-  let nextIndex = 0;
-  let finished = 0;
-  onProgress(0, ordered.length);
-  const workerCount = Math.min(PHOTO_ZIP_CONCURRENCY, ordered.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < ordered.length) {
-        const idx = nextIndex++;
-        const photo = ordered[idx];
-        try {
-          const blob = await photoBlob(photo, true);
-          results[idx] = new File([blob], names[idx], {
-            type: blob.type || 'image/jpeg',
-            lastModified: photo.createdAt,
-          });
-        } catch {
-          failedNames[idx] = photo.name;
-        }
-        finished++;
-        onProgress(finished, ordered.length);
-      }
-    }),
-  );
-  return {
-    files: results.filter((f): f is File => f !== null),
-    failed: failedNames.filter((n): n is string => n !== null),
-  };
-}
-
-function readPhotoZipNaming(): PhotoZipNamingMode {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'original';
-    return window.localStorage.getItem(PHOTO_ZIP_NAMING_STORAGE_KEY) === 'structured' ? 'structured' : 'original';
-  } catch {
-    return 'original';
-  }
-}
-
-function writePhotoZipNaming(mode: PhotoZipNamingMode): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(PHOTO_ZIP_NAMING_STORAGE_KEY, mode);
-    }
-  } catch {
-    /* 저장소 제한 환경 무시 */
-  }
-}
-
-// 5장 이상 선택 또는 일괄 ZIP 내려받기 시 사진함/날짜/동·층 폴더 트리로 무압축 ZIP 1개를 생성한다.
-async function downloadPhotoZip(
-  targets: SitePhoto[],
-  siteName: string,
-  vaultTitle: string,
-  onProgress: (count: number, phase: 'fetch' | 'zip') => void,
-  options?: { month?: string; naming?: PhotoZipNamingMode },
-): Promise<{ downloaded: number; failed: string[] }> {
-  const ordered = sortPhotosForZip(targets);
-  if (typeof prefetchPhotoOriginals === 'function') {
-    await prefetchPhotoOriginals(ordered);
-  }
-  const results: ({ photo: SitePhoto; data: Uint8Array<ArrayBuffer> } | null)[] = new Array(ordered.length).fill(null);
-  const failedNames: (string | null)[] = new Array(ordered.length).fill(null);
-  let nextIndex = 0;
-  let finished = 0;
-  onProgress(0, 'fetch');
-  const workerCount = Math.min(PHOTO_ZIP_CONCURRENCY, ordered.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < ordered.length) {
-        const idx = nextIndex++;
-        const photo = ordered[idx];
-        try {
-          const blob = await photoBlob(photo, true);
-          const data = new Uint8Array(await blob.arrayBuffer());
-          results[idx] = { photo, data };
-        } catch {
-          failedNames[idx] = photo.name;
-        }
-        finished++;
-        onProgress(finished, 'fetch');
-      }
-    }),
-  );
-  const loaded = results.filter((item): item is { photo: SitePhoto; data: Uint8Array<ArrayBuffer> } => item !== null);
-  const failed = failedNames.filter((name): name is string => name !== null);
-  if (!loaded.length) return { downloaded: 0, failed };
-  onProgress(loaded.length, 'zip');
-  const paths = uniqueZipTreePaths(loaded.map(item => toZipTreeInput(item.photo)), options?.naming);
-  const entries: PhotoZipEntry[] = loaded.map((item, idx) => ({
-    name: paths[idx],
-    data: item.data,
-    modifiedAt: item.photo.createdAt,
-  }));
-  const zipBlob = buildStoredZipBlob(entries);
-  const url = URL.createObjectURL(zipBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = buildPhotoZipFilename(siteName, vaultTitle, loaded.map(item => item.photo), options);
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-  return { downloaded: loaded.length, failed };
-}
-
-interface PhotoImageProps {
-  photo: SitePhoto;
-  original?: boolean;
-  onOpen?: () => void;
-  zoom?: boolean;
-  onToggleZoom?: () => void;
-}
-
-const HOVER_PRELOAD_DELAY_MS = 150;
-
-async function resolveViewerOriginal(
-  photo: SitePhoto,
-  options?: { refreshRow?: boolean; forceOriginal?: boolean },
-): Promise<{ url: string; revoke: boolean }> {
-  if (typeof photoOriginalUrl === 'function') {
-    return photoOriginalUrl(photo, options);
-  }
-  const blob = await photoBlob(photo, true);
-  return { url: URL.createObjectURL(blob), revoke: true };
-}
-
-interface PhotoLoadCallbacks {
-  isActive: () => boolean;
-  onOriginal: (url: string, revoke: boolean) => void;
-  onError: () => void;
-}
-
-function startPhotoLoad(photo: SitePhoto, original: boolean, cb: PhotoLoadCallbacks): void {
-  if (!original) {
-    photoBlob(photo, false)
-      .then(blob => {
-        if (cb.isActive()) cb.onOriginal(URL.createObjectURL(blob), true);
-      })
-      .catch(() => {
-        if (cb.isActive()) cb.onError();
-      });
-    return;
-  }
-  resolveViewerOriginal(photo)
-    .then(res => {
-      if (!cb.isActive()) {
-        if (res.revoke) URL.revokeObjectURL(res.url);
-        return;
-      }
-      cb.onOriginal(res.url, res.revoke);
-    })
-    .catch(() => {
-      if (cb.isActive()) cb.onError();
-    });
-}
-
-export function PhotoImage({ photo, original = false, onOpen, zoom = false, onToggleZoom }: PhotoImageProps) {
-  const [url, setUrl] = useState('');
-  const [originalLoaded, setOriginalLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const photoRef = useRef(photo);
-  photoRef.current = photo;
-  const activeRef = useRef(false);
-  const errorRetriedRef = useRef(false);
-  const revokeOriginalRef = useRef('');
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cancelHoverPreload = (): void => {
-    if (hoverTimerRef.current !== null) {
-      clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-  };
-
-  const scheduleHoverPreload = (): void => {
-    cancelHoverPreload();
-    hoverTimerRef.current = setTimeout(() => {
-      hoverTimerRef.current = null;
-      void preloadPhotoOriginals?.([photoRef.current]);
-    }, HOVER_PRELOAD_DELAY_MS);
-  };
-
-  useEffect(() => {
-    let active = true;
-    activeRef.current = true;
-    errorRetriedRef.current = false;
-    setUrl('');
-    setOriginalLoaded(false);
-    setFailed(false);
-    startPhotoLoad(photoRef.current, original, {
-      isActive: () => active,
-      onOriginal: (nextUrl, revoke) => {
-        if (revoke) revokeOriginalRef.current = nextUrl;
-        setUrl(nextUrl);
-        if (revoke) setOriginalLoaded(true);
-      },
-      onError: () => setFailed(true),
-    });
-    return () => {
-      active = false;
-      activeRef.current = false;
-      cancelHoverPreload();
-      if (revokeOriginalRef.current) {
-        URL.revokeObjectURL(revokeOriginalRef.current);
-        revokeOriginalRef.current = '';
-      }
-    };
-  }, [photo.id, photo.siteId, original, attempt]);
-
-  const handleOriginalError = (): void => {
-    if (!original || !url) return;
-    if (errorRetriedRef.current || typeof photoOriginalUrl !== 'function') {
-      setFailed(true);
-      return;
-    }
-    errorRetriedRef.current = true;
-    const prevUrl = url;
-    resolveViewerOriginal(photoRef.current, { refreshRow: true })
-      .then(res => (
-        res.url === prevUrl
-          ? resolveViewerOriginal(photoRef.current, { refreshRow: true, forceOriginal: true })
-          : res
-      ))
-      .then(res => {
-        if (!activeRef.current) {
-          if (res.revoke) URL.revokeObjectURL(res.url);
-          return;
-        }
-        if (res.url === prevUrl) {
-          setFailed(true);
-          return;
-        }
-        if (revokeOriginalRef.current) {
-          URL.revokeObjectURL(revokeOriginalRef.current);
-          revokeOriginalRef.current = '';
-        }
-        if (res.revoke) revokeOriginalRef.current = res.url;
-        setUrl(res.url);
-        if (res.revoke) setOriginalLoaded(true);
-      })
-      .catch(() => {
-        if (activeRef.current) setFailed(true);
-      });
-  };
-
-  if (failed) {
-    return (
-      <div className={onOpen ? 'photo-thumb is-failed' : 'photo-load-failed'} role="alert">
-        <span>사진을 불러오지 못했습니다.</span>
-        <button
-          type="button"
-          className="ui-button photo-retry-btn"
-          onClick={() => setAttempt(n => n + 1)}
-        >
-          다시 불러오기
-        </button>
-      </div>
-    );
-  }
-  if (onOpen) {
-    return (
-      <button
-        type="button"
-        className="photo-thumb"
-        aria-label={`${photo.name} 크게 보기`}
-        title="눌러서 크게 보기"
-        onClick={() => {
-          cancelHoverPreload();
-          onOpen();
-        }}
-        onPointerEnter={e => {
-          if (e.pointerType === 'mouse') scheduleHoverPreload();
-        }}
-        onPointerLeave={cancelHoverPreload}
-        onFocus={scheduleHoverPreload}
-        onBlur={cancelHoverPreload}
-        onTouchStart={() => {
-          cancelHoverPreload();
-          void preloadPhotoOriginals?.([photoRef.current]);
-        }}
-      >
-        {url ? <img src={url} alt={photo.name} loading="lazy" decoding="async" /> : <span>불러오는 중…</span>}
-      </button>
-    );
-  }
-  const zoomClass = onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined;
-  const zoomTitle = onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined;
-  const waitingOriginal = Boolean(original && !originalLoaded);
-  if (!url) return <span>불러오는 중…</span>;
-  return (
-    <>
-      {waitingOriginal && <span>불러오는 중…</span>}
-      <img
-        src={url}
-        alt={waitingOriginal ? '' : photo.name}
-        aria-hidden={waitingOriginal || undefined}
-        draggable={false}
-        loading={original ? 'eager' : 'lazy'}
-        decoding="async"
-        className={waitingOriginal ? 'photo-well-preload' : zoomClass}
-        title={waitingOriginal ? undefined : zoomTitle}
-        onClick={waitingOriginal ? undefined : onToggleZoom}
-        onLoad={original ? () => setOriginalLoaded(true) : undefined}
-        onError={original ? handleOriginalError : undefined}
-      />
-    </>
-  );
-}
-
-interface PhotoLocationEditorProps {
-  photo: SitePhoto;
-  extraField?: PhotoVaultExtraField | null;
-  blocked: boolean;
-  onSaved: () => Promise<void>;
-  onSaving: (saving: boolean) => void;
-}
-
-function PhotoLocationEditor({ photo, extraField, blocked, onSaved, onSaving }: PhotoLocationEditorProps) {
-  const [open, setOpen] = useState(false);
-  const [building, setBuilding] = useState(photo.building);
-  const [floor, setFloor] = useState(photo.floor);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [detail, setDetail] = useState(photo.detail || extraField?.options[0] || '');
-  const lock = useRef(false);
-
-  async function submit(e: React.FormEvent): Promise<void> {
-    e.preventDefault();
-    if (lock.current || blocked) return;
-    lock.current = true;
-    setSaving(true);
-    onSaving(true);
-    setError('');
-    try {
-      await tracked(
-        { page: '사진', action: '사진 동·층 수정', siteId: photo.siteId, target: `${photo.id} · ${photo.date}` },
-        () => updatePhotoLocation(photo, building, floor, extraField ? detail : undefined),
-      );
-      await onSaved();
-      setOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '수정하지 못했습니다. 입력은 유지됩니다.');
-    } finally {
-      lock.current = false;
-      setSaving(false);
-      onSaving(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <button
-        className="ui-button photo-edit-location"
-        disabled={blocked}
-        onClick={() => {
-          setBuilding(photo.building);
-          setFloor(photo.floor);
-          setDetail(photo.detail || extraField?.options[0] || '');
-          setError('');
-          setOpen(true);
-        }}
-      >
-        {extraField ? '위치·구분 수정' : '동·층 수정'}
-      </button>
-    );
-  }
-
-  return (
-    <form className="photo-location-editor" onSubmit={submit}>
-      <label>
-        동·구역
-        <input
-          aria-label="수정할 동·구역"
-          autoFocus
-          required
-          value={building}
-          disabled={saving}
-          onChange={e => setBuilding(e.target.value)}
-        />
-      </label>
-      <label>
-        층
-        <input
-          aria-label="수정할 층"
-          required
-          value={floor}
-          disabled={saving}
-          onChange={e => setFloor(e.target.value)}
-        />
-      </label>
-      {extraField && (
-        <label>
-          {extraField.label}
-          <select
-            aria-label={`수정할 ${extraField.label}`}
-            value={detail}
-            disabled={saving}
-            onChange={e => setDetail(e.target.value)}
-          >
-            {extraField.options.map(opt => (
-              <option key={opt} value={opt}>{opt}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <div>
-        <button className="ui-button ui-primary" disabled={saving || blocked} type="submit">
-          {saving ? '저장 중' : '저장'}
-        </button>
-        <button className="ui-button" disabled={saving} type="button" onClick={() => setOpen(false)}>
-          취소
-        </button>
-      </div>
-    </form>
-  );
+  return shareFilesWithWebShare(files, { title, text }, { reportNotAllowed: true });
 }
 
 interface SitePhotosProps {
@@ -767,7 +140,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const [ready, setReady] = useState(() => Boolean(initialCachedPhotos));
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [date, setDate] = useState(() => shortDate(today(), '.'));
+  const [date, setDate] = useState(() => shortDate(localToday(), '.'));
   const [building, setBuilding] = useState('');
   const [floor, setFloor] = useState('');
   const [month, setMonth] = useState('');
@@ -1065,7 +438,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const months = Array.from(
     new Set([
       month,
-      today().slice(0, 7),
+      localToday().slice(0, 7),
       ...live.map(p => p.date.slice(0, 7)),
       ...Array.from({ length: 12 }, (_, i) => {
         const d = new Date();
@@ -1606,9 +979,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   }
 
+  const transferDeps = { photoBlob, prefetchPhotoOriginals };
+
   async function download(): Promise<void> {
     if (!view) return;
-    if ((await downloadPhotoFiles([view], () => {})).length) {
+    if ((await downloadPhotoFiles([view], () => {}, transferDeps)).length) {
       setMessage('사진을 내려받지 못했습니다.');
     }
   }
@@ -1636,7 +1011,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     try {
       const { files, failed } = await prepareShareFiles(targets, zipNaming, (done, total) => {
         if (alive.current) setMessage(`${Math.min(done, total)} / ${total}장 공유 준비 중`);
-      });
+      }, transferDeps);
       if (!files.length) {
         if (alive.current) setMessage(`공유할 사진을 불러오지 못했습니다: ${failed.join(', ')}`);
         return;
@@ -1687,6 +1062,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           if (!alive.current) return;
           setMessage(phase === 'zip' ? `${count}장 ZIP 묶는 중` : `${Math.min(count, targets.length)} / ${targets.length}장 준비 중`);
         },
+        transferDeps,
         { ...options, naming: options?.naming ?? zipNaming },
       );
       if (alive.current) {
@@ -1721,7 +1097,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     lock.current = true;
     setDownloading(true);
     try {
-      const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`));
+      const failed = await downloadPhotoFiles(targets, i => setMessage(`${i + 1} / ${targets.length}장 내려받는 중`), transferDeps);
       if (alive.current) {
         setMessage(
           failed.length
@@ -1790,41 +1166,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         </button>
       </nav>
 
-      {guideOpen && (
-        <section className="photo-vault-guide" aria-label="사진 구분 안내">
-          <div className="photo-vault-guide-head">
-            <strong>사진 구분별 촬영·보관 기준 (행을 클릭하면 해당 사진함으로 이동합니다)</strong>
-            <button type="button" className="ui-button" onClick={() => setGuideOpen(false)}>닫기</button>
-          </div>
-          <div className="photo-vault-guide-wrap">
-            <table className="photo-vault-guide-table">
-              <thead>
-                <tr>
-                  <th scope="col">사진함</th>
-                  <th scope="col">담는 사진 내용</th>
-                  <th scope="col">실무 활용처</th>
-                </tr>
-              </thead>
-              <tbody>
-                {PHOTO_VAULTS.map(v => (
-                  <tr
-                    key={v.id}
-                    className={vault === v.id ? 'is-current' : undefined}
-                    onClick={() => {
-                      selectVault(v.id);
-                      setGuideOpen(false);
-                    }}
-                  >
-                    <td><strong>{v.title}</strong></td>
-                    <td>{v.desc}</td>
-                    <td>{v.usage}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      {guideOpen && renderPhotoVaultGuide({
+        currentVault: vault,
+        onSelectVault: selectVault,
+        onClose: () => setGuideOpen(false),
+      })}
 
       <section
         className="photo-panel photo-upload photo-vault-panel"
@@ -2323,286 +1669,82 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         })}
       </section>
 
-      <dialog
-        className="photo-viewer"
-        aria-labelledby="photo-viewer-title"
-        ref={dialog}
-        onKeyDown={handleViewerKeyDown}
-        onClose={() => {
+      {renderPhotoViewerDialog({
+        dialogRef: dialog,
+        wellRef,
+        outsideDownRef: outsideDown,
+        isOutside: outside,
+        view,
+        viewIndex,
+        totalCount: dayPhotos.length,
+        vaultTitle: activeVault.title,
+        archivePath: viewArchive?.path,
+        viewerZoom,
+        isViewerZoomed,
+        viewerDragging,
+        shareReady: readyShare?.key === viewerShareKey,
+        canSharePhotos,
+        photoBusy,
+        downloading,
+        imageNode: view ? (
+          <PhotoImage
+            key={view.id}
+            photo={view}
+            original
+            zoom={zoom}
+            onToggleZoom={() => toggleViewerZoomAt(undefined, undefined, 2)}
+          />
+        ) : null,
+        onKeyDown: handleViewerKeyDown,
+        onClose: () => {
           setViewId('');
           resetViewerZoom();
-        }}
-        onPointerDown={e => {
-          outsideDown.current = e.button === 0 && e.target === e.currentTarget && outside(e);
-        }}
-        onPointerCancel={() => {
-          outsideDown.current = false;
-        }}
-        onClick={e => {
-          if (outsideDown.current && e.target === e.currentTarget && outside(e)) {
-            dialog.current?.close();
-          }
-          outsideDown.current = false;
-        }}
-      >
-        {view && (
-          <>
-            <div className="photo-viewer-heading">
-              <div>
-                <h2 id="photo-viewer-title">{view.name}</h2>
-                <p>
-                  {activeVault.title} · {shortDate(view.date, '.')} · {photoLocation(view)}
-                  {view.detail ? ` · ${view.detail}` : ''}
-                </p>
-                {viewArchive && <p className="photo-archive-path">원본: {viewArchive.path}</p>}
-              </div>
-              <button className="ui-button" autoFocus onClick={() => dialog.current?.close()}>닫기</button>
-            </div>
-            <div
-              ref={wellRef}
-              className={`photo-well${isViewerZoomed ? ' is-zoom' : ''}${viewerDragging ? ' is-dragging' : ''}`}
-              onPointerDown={handleViewerPointerDown}
-              onPointerMove={handleViewerPointerMove}
-              onPointerUp={handleViewerPointerUp}
-              onPointerCancel={handleViewerPointerUp}
-              onDoubleClick={e => toggleViewerZoomAt(e.clientX, e.clientY, 2.5)}
-              onTouchStart={handleViewerTouchStart}
-              onTouchMove={handleViewerTouchMove}
-              onTouchEnd={handleViewerTouchEnd}
-            >
-              <div
-                className="photo-well-stage"
-                style={{ transform: `translate3d(${viewerZoom.x}px, ${viewerZoom.y}px, 0) scale(${viewerZoom.scale})` }}
-              >
-                <PhotoImage
-                  key={view.id}
-                  photo={view}
-                  original
-                  zoom={zoom}
-                  onToggleZoom={() => toggleViewerZoomAt(undefined, undefined, 2)}
-                />
-              </div>
-              {isViewerZoomed && (
-                <span className="photo-zoom-badge" aria-live="polite">
-                  {Math.round(viewerZoom.scale * 100)}%
-                </span>
-              )}
-            </div>
-            <div className="photo-viewer-footer">
-              <div className="photo-viewer-meta">
-                <span>{viewIndex + 1} / {dayPhotos.length}</span>
-                {readyShare?.key === viewerShareKey && <span className="photo-share-ready">공유 준비됨</span>}
-                <div className="photo-zoom-controls" role="group" aria-label="사진 배율 조절">
-                  <button
-                    type="button"
-                    className="ui-button photo-zoom-btn"
-                    aria-label="축소"
-                    disabled={viewerZoom.scale <= VIEWER_MIN_ZOOM}
-                    onClick={() => stepViewerZoom(-0.5)}
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-button photo-zoom-btn photo-zoom-pct"
-                    aria-label="배율 100% 맞춤"
-                    onClick={resetViewerZoom}
-                  >
-                    {Math.round(viewerZoom.scale * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-button photo-zoom-btn"
-                    aria-label="확대"
-                    disabled={viewerZoom.scale >= VIEWER_MAX_ZOOM}
-                    onClick={() => stepViewerZoom(0.5)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-              <div className="photo-viewer-actions">
-                <button
-                  className="ui-button"
-                  disabled={viewIndex === 0}
-                  onClick={() => stepViewer(-1)}
-                >
-                  이전
-                </button>
-                <button
-                  className="ui-button"
-                  disabled={viewIndex === dayPhotos.length - 1}
-                  onClick={() => stepViewer(1)}
-                >
-                  다음
-                </button>
-                <button className="ui-button" onClick={() => toggleViewerZoomAt(undefined, undefined, 2)}>
-                  {isViewerZoomed ? '맞춤 보기' : '확대'}
-                </button>
-                {canSharePhotos && (
-                  <button
-                    type="button"
-                    className="ui-button photo-share-btn"
-                    disabled={photoBusy}
-                    onClick={() => void sharePhotos([view], viewerShareKey)}
-                  >
-                    {readyShare?.key === viewerShareKey ? '공유 열기' : downloading ? '준비 중…' : '공유'}
-                  </button>
-                )}
-                <button className="ui-button" onClick={() => void download()}>내려받기</button>
-              </div>
-            </div>
-          </>
-        )}
-      </dialog>
+        },
+        onPointerDown: handleViewerPointerDown,
+        onPointerMove: handleViewerPointerMove,
+        onPointerUp: handleViewerPointerUp,
+        onDoubleClick: e => toggleViewerZoomAt(e.clientX, e.clientY, 2.5),
+        onTouchStart: handleViewerTouchStart,
+        onTouchMove: handleViewerTouchMove,
+        onTouchEnd: handleViewerTouchEnd,
+        onStepZoom: stepViewerZoom,
+        onResetZoom: resetViewerZoom,
+        onToggleZoom: () => toggleViewerZoomAt(undefined, undefined, 2),
+        onStepViewer: stepViewer,
+        onShare: photo => { void sharePhotos([photo], viewerShareKey); },
+        onDownload: () => { void download(); },
+      })}
 
-      <dialog
-        ref={zipDialog}
-        className="photo-zip-dialog"
-        aria-labelledby="photo-zip-title"
-        onClose={() => setZipScope(null)}
-        onPointerDown={e => { zipOutsideDown.current = e.target === zipDialog.current && outside(e); }}
-        onClick={e => {
-          if (zipOutsideDown.current && e.target === zipDialog.current && outside(e)) {
-            zipDialog.current?.close();
-          }
-          zipOutsideDown.current = false;
-        }}
-      >
-        {zipScope && zipPreview && (
-          <div className="photo-zip-shell">
-            <div className="photo-zip-head">
-              <div>
-                <h2 id="photo-zip-title">사진 ZIP 내려받기</h2>
-                <p>{site.name}{zipSubLabel ? ` · ${zipSubLabel}` : ''}</p>
-              </div>
-              <button
-                type="button"
-                className="ui-button photo-zip-close"
-                aria-label="닫기"
-                onClick={() => zipDialog.current?.close()}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="photo-zip-body">
-              <div>
-                <span className="photo-zip-label">대상 범위</span>
-                <div className="photo-zip-scopes" role="radiogroup" aria-label="ZIP 내려받기 범위">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={zipScope === 'filtered'}
-                    className={`photo-zip-scope-btn${zipScope === 'filtered' ? ' is-active' : ''}`}
-                    disabled={!filtered.length}
-                    onClick={() => setZipScope('filtered')}
-                  >
-                    <strong>현재 조회</strong>
-                    <span>{filtered.length}장</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={zipScope === 'vault'}
-                    className={`photo-zip-scope-btn${zipScope === 'vault' ? ' is-active' : ''}`}
-                    disabled={!live.length}
-                    onClick={() => setZipScope('vault')}
-                  >
-                    <strong>현재 사진함 전체</strong>
-                    <span>{live.length}장</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={zipScope === 'all'}
-                    className={`photo-zip-scope-btn${zipScope === 'all' ? ' is-active' : ''}`}
-                    disabled={!ownLive.length}
-                    onClick={() => setZipScope('all')}
-                  >
-                    <strong>이 현장 전 사진함</strong>
-                    <span>{activeVaultCount}개 · {ownLive.length}장</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <span className="photo-zip-label">파일명</span>
-                <div className="photo-zip-naming" role="radiogroup" aria-label="ZIP 파일명 형식">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={zipNaming === 'original'}
-                    className={`photo-zip-naming-btn${zipNaming === 'original' ? ' is-active' : ''}`}
-                    onClick={() => selectZipNaming('original')}
-                  >
-                    <strong>원본 파일명</strong>
-                    <span className="photo-zip-naming-code" title={zipOriginalSample}>{zipOriginalSample}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={zipNaming === 'structured'}
-                    className={`photo-zip-naming-btn${zipNaming === 'structured' ? ' is-active' : ''}`}
-                    onClick={() => selectZipNaming('structured')}
-                  >
-                    <strong>날짜_동_층_순번</strong>
-                    <span className="photo-zip-naming-code" title={zipStructuredSample}>{zipStructuredSample}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="photo-zip-tree-box">
-                <div className="photo-zip-tree-bar">
-                  <span className="photo-zip-filename" title={zipFilename}>{zipFilename}</span>
-                  <span className="photo-zip-treemeta">폴더 {zipPreview.dirCount}개 · 총 {zipPreview.totalCount}장</span>
-                </div>
-                <ul className="photo-zip-tree-list" aria-label="ZIP 폴더 구조 미리보기">
-                  {zipPreview.lines.map((line, index) => (
-                    <li
-                      key={`${line.type}-${line.depth}-${index}`}
-                      className={`photo-zip-tree-row is-${line.type}`}
-                      style={{ paddingInlineStart: `${line.depth * 16}px` }}
-                    >
-                      {line.type === 'dir' && <span className="photo-zip-ico-dir" aria-hidden="true">▸</span>}
-                      {line.type === 'file' && <span className="photo-zip-ico-file" aria-hidden="true">·</span>}
-                      <span>{line.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="photo-zip-foot">
-              <span className="photo-zip-stat">총 <strong>{zipOrderedTargets.length}장</strong> · 무압축 원본 ZIP</span>
-              <div className="photo-zip-actions">
-                <button
-                  type="button"
-                  className="ui-button photo-zip-cancel-btn"
-                  onClick={() => zipDialog.current?.close()}
-                >
-                  취소
-                </button>
-                <button
-                  type="button"
-                  className="ui-button ui-primary photo-zip-run-btn"
-                  disabled={!zipOrderedTargets.length || photoBusy}
-                  onClick={() => {
-                    const nextTargets = zipOrderedTargets;
-                    const nextTitle = zipVaultTitle;
-                    const nextMonth = zipMonthOption;
-                    const nextNaming = zipNaming;
-                    setZipScope(null);
-                    void runZipDownload(nextTargets, nextTitle, { ...nextMonth, naming: nextNaming });
-                  }}
-                >
-                  {zipOrderedTargets.length}장 ZIP 내려받기
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </dialog>
+      {renderPhotoZipDialog({
+        dialogRef: zipDialog,
+        outsideDownRef: zipOutsideDown,
+        isOutside: outside,
+        siteName: site.name,
+        zipScope,
+        zipSubLabel,
+        zipPreview,
+        zipFilename,
+        zipNaming,
+        zipOriginalSample,
+        zipStructuredSample,
+        filteredCount: filtered.length,
+        liveCount: live.length,
+        ownLiveCount: ownLive.length,
+        activeVaultCount,
+        targetCount: zipOrderedTargets.length,
+        photoBusy,
+        onClose: () => setZipScope(null),
+        onSelectScope: setZipScope,
+        onSelectNaming: selectZipNaming,
+        onConfirmDownload: () => {
+          const nextTargets = zipOrderedTargets;
+          const nextTitle = zipVaultTitle;
+          const nextMonth = zipMonthOption;
+          const nextNaming = zipNaming;
+          setZipScope(null);
+          void runZipDownload(nextTargets, nextTitle, { ...nextMonth, naming: nextNaming });
+        },
+      })}
 
       {pendingDuplicate && (
         <PhotoDuplicateModal

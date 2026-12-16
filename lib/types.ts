@@ -1,5 +1,28 @@
-import type { ReportOptions } from './daily-report';
 import type { WeatherArea } from './kma-area';
+
+export type ReportItem =
+  | 'title'
+  | 'date'
+  | 'building'
+  | 'floor'
+  | 'member'
+  | 'temp'
+  | 'weather'
+  | 'remicon'
+  | 'strength'
+  | 'volume'
+  | 'trucks'
+  | 'watering'
+  | 'protection'
+  | 'remarks';
+
+export type ReportFormat = 'A' | 'B'; // A 간단 (한 줄씩), B 항목형 (■ 항목)
+
+// What sites.report_options holds. Items missing from a stored value (added to the app later) use their default.
+export interface ReportOptions {
+  format: ReportFormat;
+  items: Partial<Record<ReportItem, boolean>>;
+}
 
 export interface Site {
   id: string;

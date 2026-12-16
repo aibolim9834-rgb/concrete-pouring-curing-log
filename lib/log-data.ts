@@ -2,13 +2,15 @@ import { PouringLog, PouringLogInput, Site } from './types';
 import { validDate } from './pouring-progress';
 import { remiconTrucks } from './remicon';
 import { validateReportOptions } from './daily-report';
+import { localToday } from './date-only';
+
+export { localToday };
 
 export function volumeText(volume: PouringLog['volume']) {
   if (volume === null || volume === undefined || volume === '') return '';
   return `${volume} m³${Number(volume) > 0 ? ` (${remiconTrucks(Number(volume))}대)` : ''}`;
 }
 
-export const localToday =() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function newLog(siteId = '', category = '1'): PouringLogInput {
   return { site_id: siteId, category, date: localToday(), building: '', floor: '', member_type: '슬라브', min_temp: null, max_temp: null, weather: '', remicon_company: '', strength: '', volume: '', curing_watering: '', curing_protection: '', remarks: '' };
 }

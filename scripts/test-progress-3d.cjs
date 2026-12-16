@@ -16,6 +16,10 @@ function load(file, extras = {}, globals = {}) {
     exports: mod.exports,
     require(id) {
       if (id in extras) return extras[id];
+      if (id.startsWith('.')) {
+        const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), id)) + '.ts';
+        return load(resolved, extras, globals);
+      }
       throw new Error(`Unexpected dependency ${id}`);
     },
     Error, Date, Math, JSON, Set, Map, Array, Number, Object, String, Boolean, RegExp, Infinity,

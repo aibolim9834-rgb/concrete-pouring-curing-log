@@ -1,6 +1,8 @@
 // A one-sheet Excel (.xlsx) file built in the browser without a library.
 // Unlike CSV it carries column widths, a frozen header row, filters, cell borders,
 // real dates shown as 26.10.02(목) and a landscape page that fits A4 width.
+import { buildStoredZip } from './stored-zip';
+
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 type XlsxKind = 'text' | 'number' | 'date';
@@ -217,38 +219,10 @@ export function xlsxFile(sheetName: string, columns: XlsxColumn[], rows: XlsxVal
   return xlsxWorkbook([{ name: sheetName, columns, rows, options }]);
 }
 
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-function crc32(data: Uint8Array) {
-  let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 // Stored (uncompressed) ZIP entries; file times are fixed at 1980-01-01.
 function zip(files: [string, string][]): Uint8Array<ArrayBuffer> {
-  const entries = files.map(([path, text]) => { const name = encoder.encode(path), data = encoder.encode(text); return { name, data, crc: crc32(data), offset: 0 }; });
-  const size = entries.reduce((sum, e) => sum + 30 + e.name.length + e.data.length + 46 + e.name.length, 0) + 22;
-  const out = new Uint8Array(size), view = new DataView(out.buffer);
-  let at = 0;
-  const u16 = (v: number) => { view.setUint16(at, v, true); at += 2; };
-  const u32 = (v: number) => { view.setUint32(at, v, true); at += 4; };
-  const common = (e: typeof entries[number]) => { u16(20); u16(0); u16(0); u16(0); u16(33); u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.name.length); u16(0); };
-  for (const e of entries) {
-    e.offset = at;
-    u32(0x04034b50); common(e);
-    out.set(e.name, at); at += e.name.length;
-    out.set(e.data, at); at += e.data.length;
-  }
-  const directory = at;
-  for (const e of entries) {
-    u32(0x02014b50); u16(20); common(e); u16(0); u16(0); u16(0); u32(0); u32(e.offset);
-    out.set(e.name, at); at += e.name.length;
-  }
-  const directorySize = at - directory;
-  u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length); u32(directorySize); u32(directory); u16(0);
-  return out;
+  return buildStoredZip(
+    files.map(([name, text]) => ({ name, data: encoder.encode(text) as Uint8Array<ArrayBuffer> })),
+    { utf8: false, fixedDosTime: true },
+  );
 }

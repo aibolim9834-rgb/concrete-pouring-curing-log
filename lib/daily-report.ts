@@ -1,5 +1,7 @@
-import type { PouringLog } from './types';
+import type { PouringLog, ReportFormat, ReportItem, ReportOptions } from './types';
 import { remiconTrucks, roundVolume } from './remicon';
+
+export type { ReportFormat, ReportItem, ReportOptions };
 
 // 일일 보고 문구: one day's 타설일지 of a site as a short message for 카톡·문자. Nothing here changes a log.
 // Items follow the 일지 table's columns; the third value is whether a site with no saved choice starts with it checked.
@@ -9,10 +11,6 @@ export const REPORT_ITEMS = [
   ['strength', '타설강도', true], ['volume', '타설물량', true], ['trucks', '레미콘 대수', false], ['watering', '살수', false],
   ['protection', '보양', false], ['remarks', '비고', false],
 ] as const;
-type ReportItem = typeof REPORT_ITEMS[number][0];
-type ReportFormat = 'A' | 'B'; // A 간단 (한 줄씩), B 항목형 (■ 항목)
-// What sites.report_options holds. Items missing from a stored value (added to the app later) use their default.
-export interface ReportOptions { format: ReportFormat; items: Partial<Record<ReportItem, boolean>> }
 
 export function validateReportOptions(value: unknown) {
   if (value == null) return;
