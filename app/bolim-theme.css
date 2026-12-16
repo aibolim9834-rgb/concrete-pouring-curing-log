@@ -2186,8 +2186,8 @@
   .p3d-bottom-hud {
     left:8px;
     right:8px;
-    bottom:8px;
-    padding:7px 8px;
+    bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+    padding:8px;
     gap:6px;
     flex-wrap:nowrap;
   }
@@ -2196,10 +2196,26 @@
     font-size:11.5px;
     padding:4px 6px;
   }
-  .p3d-slider-box { min-inline-size:0; }
+  .p3d-slider-box { min-inline-size:0; gap:0; }
+  .p3d-slider-box input[type="range"] { height:28px; }
+  .p3d-bottom-hud .p3d-btn {
+    min-width:38px;
+    height:38px;
+    min-block-size:38px;
+    padding:0;
+  }
+  .p3d-pin {
+    padding:1px 5px;
+    border-radius:6px;
+    border-width:1px;
+  }
+  .p3d-pin b { font-size:10px; line-height:1.15; }
+  .p3d-pin span { font-size:8.5px; line-height:1.15; }
+  .p3d-pin.is-context { padding:1px 4px; }
+  .p3d-pin.is-context b { font-size:9px; }
   .p3d-compass {
     right:10px;
-    bottom:62px;
+    bottom:calc(72px + env(safe-area-inset-bottom, 0px));
     width:44px;
     height:44px;
   }

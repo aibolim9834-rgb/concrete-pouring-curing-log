@@ -294,6 +294,7 @@ export function mountProgress3DScene(
   };
   let hoveredEntry: FloorMeshEntry | null = null;
   let camAnim: { t0: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0v: THREE.Vector3; t1v: THREE.Vector3 } | null = null;
+  const activePointers = new Set<number>();
   let pointerDown = false;
   let wheelZoomRemaining = 0;
   let wheelZoomNdcX = 0;
@@ -729,7 +730,8 @@ export function mountProgress3DScene(
     }
   };
 
-  const onPointerDown = (): void => {
+  const onPointerDown = (e: PointerEvent): void => {
+    activePointers.add(e.pointerId);
     pointerDown = true;
     wheelZoomRemaining = 0;
     camAnim = null;
@@ -739,8 +741,17 @@ export function mountProgress3DScene(
     clearHoverUi();
     scheduleRender();
   };
-  const onPointerUp = (): void => {
-    if (!pointerDown) return;
+  const onPointerUp = (e: PointerEvent): void => {
+    if (!activePointers.delete(e.pointerId)) return;
+    pointerDown = activePointers.size > 0;
+    if (!pointerDown) {
+      renderer.domElement.style.cursor = 'grab';
+      scheduleRender();
+    }
+  };
+  const onWindowBlur = (): void => {
+    if (activePointers.size === 0) return;
+    activePointers.clear();
     pointerDown = false;
     renderer.domElement.style.cursor = 'grab';
     scheduleRender();
@@ -788,6 +799,7 @@ export function mountProgress3DScene(
     e.preventDefault();
     if (disposed || contextLost) return;
     contextLost = true;
+    activePointers.clear();
     pointerDown = false;
     camAnim = null;
     wheelZoomRemaining = 0;
@@ -817,7 +829,7 @@ export function mountProgress3DScene(
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
-  window.addEventListener('blur', onPointerUp);
+  window.addEventListener('blur', onWindowBlur);
   renderer.domElement.addEventListener('pointermove', onPointerMove);
   renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
@@ -936,7 +948,8 @@ export function mountProgress3DScene(
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
-    window.removeEventListener('blur', onPointerUp);
+    window.removeEventListener('blur', onWindowBlur);
+    activePointers.clear();
     renderer.domElement.removeEventListener('pointermove', onPointerMove);
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
     controls.dispose();
