@@ -3072,6 +3072,127 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
     assert.equal(imgs[0].props.className,'is-zoom-in');
   });
+  await check('SitePhotos viewer wheel zoom blocks background page scroll on photo, header/footer, and backdrop',async()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const css=fs.readFileSync(path.join(root,'app/photos.css'),'utf8');
+    assert.match(css,/\.photo-viewer:modal\{[^}]*overscroll-behavior:\s*contain/);
+    assert.match(css,/\.photo-viewer::backdrop\{[^}]*overflow:\s*hidden[^}]*overscroll-behavior:\s*contain/);
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(v){return bucket.refs[refCursor++] ||= {current:v};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const listeners=new Map();
+    let wheelOpts=null;
+    const p1={id:'w1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'wheel.jpg',size:100,createdAt:1000};
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        listPhotos:async()=>[p1],photoBlob:async()=>({size:10}),
+        photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+      },
+    },{window:{
+      location:{href:'https://app.test/photos',search:''},
+      history:{replaceState(){}},
+      addEventListener(type,fn,opts){listeners.set(type,fn);if(type==='wheel')wheelOpts=opts;},
+      removeEventListener(type,fn){if(listeners.get(type)===fn)listeners.delete(type);},
+    }});
+    bucket.states=[ [p1], true ];
+    const renderSite=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    let tree=renderSite();
+    all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
+    tree=renderSite();
+    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='w1')[0].props.onOpen();
+    tree=renderSite();
+    const viewerDlg=all(tree,n=>n.type==='dialog'&&n.props?.className==='photo-viewer')[0];
+    const wellEl=all(viewerDlg,n=>n.type==='div'&&String(n.props?.className||'').startsWith('photo-well'))[0];
+    const stageChild={id:'stage-child'};
+    const fakeWell={
+      getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}),
+      contains:node=>node===fakeWell||node===stageChild,
+    };
+    const fakeDlg={
+      scrollTop:0,scrollHeight:600,clientHeight:600,
+      getBoundingClientRect:()=>({left:50,top:50,width:900,height:700,right:950,bottom:750}),
+    };
+    viewerDlg.props.ref.current=fakeDlg;
+    wellEl.props.ref.current=fakeWell;
+    const cleanup=bucket.effects[8]();
+    assert.equal(wheelOpts?.passive,false,'viewer wheel listener must be non-passive');
+    const onWheel=listeners.get('wheel');
+    assert(typeof onWheel==='function','window wheel listener attached while viewer is open');
+    const fireWheel=(overrides)=>{
+      let prevented=false;
+      onWheel({deltaY:0,clientX:400,clientY:300,ctrlKey:false,target:fakeWell,preventDefault(){prevented=true;},...overrides});
+      return prevented;
+    };
+    // 1) Wheel over photo zooms and prevents page scroll
+    assert.equal(fireWheel({deltaY:-100,target:stageChild}),true);
+    tree=renderSite();
+    const pct=()=>all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='배율 100% 맞춤')[0].props.children;
+    assert.equal(JSON.stringify(pct()),JSON.stringify([135,'%']));
+    // 2) Horizontal wheel (deltaY=0) prevents page scroll without shrinking zoom
+    assert.equal(fireWheel({deltaY:0,target:fakeWell}),true);
+    tree=renderSite();
+    assert.equal(JSON.stringify(pct()),JSON.stringify([135,'%']));
+    // 3) Wheel over backdrop or header/footer prevents page scroll without changing zoom
+    assert.equal(fireWheel({deltaY:120,target:fakeDlg,clientX:10,clientY:10}),true);
+    tree=renderSite();
+    assert.equal(JSON.stringify(pct()),JSON.stringify([135,'%']));
+    // 4) Overflowing dialog allows internal scroll inside bounds, blocks at boundary and on backdrop
+    fakeDlg.scrollHeight=900;fakeDlg.scrollTop=0;
+    assert.equal(fireWheel({deltaY:100,target:fakeDlg,clientX:200,clientY:100}),false,'allow scrolling dialog down when room remains');
+    assert.equal(fireWheel({deltaY:-100,target:fakeDlg,clientX:200,clientY:100}),true,'block upward scroll at top boundary');
+    assert.equal(fireWheel({deltaY:100,target:fakeDlg,clientX:10,clientY:10}),true,'block scroll on backdrop outside dialog');
+    cleanup();
+    assert.equal(listeners.has('wheel'),false,'wheel listener removed on cleanup');
+
+    // 5) ZIP download dialog blocks background scroll while allowing internal scrollable list/body
+    assert.match(css,/\.photo-zip-dialog:modal\{[^}]*overscroll-behavior:\s*contain/);
+    assert.match(css,/\.photo-zip-dialog::backdrop\{[^}]*overflow:\s*hidden[^}]*overscroll-behavior:\s*contain/);
+    assert.match(css,/\.photo-zip-tree-list\{[^}]*overscroll-behavior:\s*contain/);
+    viewerDlg.props.onClose();
+    tree=renderSite();
+    const zipOpenBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-open-btn'))[0];
+    zipOpenBtn.props.onClick();
+    tree=renderSite();
+    const zipDlgNode=all(tree,n=>n.type==='dialog'&&n.props?.className==='photo-zip-dialog')[0];
+    const fakeZipDlg={
+      scrollTop:0,scrollHeight:500,clientHeight:500,scrollLeft:0,scrollWidth:500,clientWidth:500,
+      parentElement:null,
+      getBoundingClientRect:()=>({left:100,top:100,width:580,height:500,right:680,bottom:600}),
+    };
+    const fakeTreeList={
+      scrollTop:0,scrollHeight:480,clientHeight:240,scrollLeft:0,scrollWidth:400,clientWidth:400,
+      parentElement:fakeZipDlg,
+    };
+    const fakeTreeItem={parentElement:fakeTreeList};
+    zipDlgNode.props.ref.current=fakeZipDlg;
+    const zipCleanup=bucket.effects[8]();
+    const onZipWheel=listeners.get('wheel');
+    assert(typeof onZipWheel==='function','window wheel listener attached while ZIP dialog is open');
+    const fireZipWheel=(overrides)=>{
+      let prevented=false;
+      onZipWheel({deltaY:0,deltaX:0,clientX:300,clientY:300,ctrlKey:false,target:fakeZipDlg,preventDefault(){prevented=true;},...overrides});
+      return prevented;
+    };
+    assert.equal(fireZipWheel({deltaY:100,target:fakeTreeItem}),false,'allow scrolling ZIP tree list down when room remains');
+    assert.equal(fireZipWheel({deltaY:-100,target:fakeTreeItem}),true,'block upward scroll at top of ZIP tree list');
+    fakeTreeList.scrollTop=240;
+    assert.equal(fireZipWheel({deltaY:100,target:fakeTreeItem}),true,'block downward scroll at bottom of ZIP tree list');
+    assert.equal(fireZipWheel({deltaY:-100,target:fakeTreeItem}),false,'allow scrolling ZIP tree list up when scrolled down');
+    assert.equal(fireZipWheel({deltaY:100,target:fakeZipDlg,clientX:20,clientY:20}),true,'block scroll on ZIP dialog backdrop');
+    assert.equal(fireZipWheel({deltaY:100,target:fakeZipDlg,clientX:200,clientY:120}),true,'block scroll on non-scrollable ZIP header');
+    zipCleanup();
+    assert.equal(listeners.has('wheel'),false,'ZIP wheel listener removed on cleanup');
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

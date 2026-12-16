@@ -235,6 +235,60 @@ export function zoomViewerAtPoint(
   );
 }
 
+// 모달 내부의 스크롤 컨테이너가 현재 휠 방향으로 아직 움직일 여유가 있는지 판별한다.
+function canScrollInsideDialog(
+  dlg: HTMLDialogElement | null,
+  target: EventTarget | null,
+  deltaY: number,
+  deltaX: number,
+  clientX: number,
+  clientY: number,
+): boolean {
+  if (!dlg) return false;
+  const r = dlg.getBoundingClientRect();
+  if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return false;
+  const readOverflow = (el: HTMLElement): { y: string; x: string } | null => {
+    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return null;
+    try {
+      const style = window.getComputedStyle(el);
+      return { y: style.overflowY, x: style.overflowX };
+    } catch {
+      return null;
+    }
+  };
+  const canMove = (el: HTMLElement): boolean => {
+    const ov = readOverflow(el);
+    const allowY = !ov || ov.y === 'auto' || ov.y === 'scroll';
+    const allowX = !ov || ov.x === 'auto' || ov.x === 'scroll';
+    const canY =
+      allowY
+      && deltaY !== 0
+      && el.scrollHeight > el.clientHeight + 1
+      && (deltaY < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const canX =
+      allowX
+      && deltaX !== 0
+      && el.scrollWidth > el.clientWidth + 1
+      && (deltaX < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    return canY || canX;
+  };
+  const startNode = target as (Node & { parentElement?: HTMLElement | null }) | null;
+  let cur: HTMLElement | null =
+    startNode && 'scrollHeight' in startNode
+      ? (startNode as unknown as HTMLElement)
+      : startNode?.parentElement ?? null;
+  let checkedDlg = false;
+  while (cur) {
+    if (canMove(cur)) return true;
+    if (cur === dlg) {
+      checkedDlg = true;
+      break;
+    }
+    cur = cur.parentElement;
+  }
+  return !checkedDlg && canMove(dlg);
+}
+
 function detectPhotoShareSupport(): boolean {
   try {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
@@ -912,23 +966,37 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     };
   }, []);
 
-  // 기존 테스트의 effect 인덱스([4],[5],마지막) 호환을 위해 뷰어 마우스 휠 리스너는 onWorkPending 바로 앞에 둔다.
+  // 기존 테스트의 effect 인덱스([4],[5],마지막) 호환을 위해 모달 휠 리스너는 이 자리를 유지합니다.
   useEffect(() => {
-    const well = wellRef.current;
-    if (!viewId || !well) return;
+    if ((!viewId && !zipScope) || typeof window === 'undefined') return;
     const onWheel = (e: WheelEvent): void => {
+      if (viewId) {
+        const well = wellRef.current;
+        const target = e.target as Node | null;
+        const inWell = Boolean(
+          well && target && (target === well || (typeof well.contains === 'function' && well.contains(target))),
+        );
+        if (inWell && well) {
+          e.preventDefault();
+          if (e.deltaY === 0) return;
+          const rect = well.getBoundingClientRect();
+          const delta = e.deltaY < 0 ? 0.35 : -0.35;
+          setViewerZoom(prev => {
+            const next = zoomViewerAtPoint(prev, prev.scale + delta, e.clientX, e.clientY, rect);
+            setZoom(next.scale > 1.01);
+            return next;
+          });
+          return;
+        }
+      }
+      if (e.ctrlKey) return;
+      const activeDlg = viewId ? dialog.current : zipDialog.current;
+      if (canScrollInsideDialog(activeDlg, e.target, e.deltaY, e.deltaX || 0, e.clientX, e.clientY)) return;
       e.preventDefault();
-      const rect = well.getBoundingClientRect();
-      const delta = e.deltaY < 0 ? 0.35 : -0.35;
-      setViewerZoom(prev => {
-        const next = zoomViewerAtPoint(prev, prev.scale + delta, e.clientX, e.clientY, rect);
-        setZoom(next.scale > 1.01);
-        return next;
-      });
     };
-    well.addEventListener('wheel', onWheel, { passive: false });
-    return () => well.removeEventListener('wheel', onWheel);
-  }, [viewId]);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [viewId, zipScope]);
 
   // 타설 사진(logId 있음)은 타설일지 전용이므로 제외하고, 현재 사진함 구분만 표시합니다.
   const activeVault = photoVaultOf(vault);
