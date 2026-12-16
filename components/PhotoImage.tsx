@@ -18,6 +18,7 @@ export interface PhotoImageProps {
 }
 
 const HOVER_PRELOAD_DELAY_MS = 150;
+const VIEWER_SPINNER_DELAY_MS = 150;
 
 async function resolveViewerOriginal(
   photo: SitePhoto,
@@ -63,6 +64,7 @@ function startPhotoLoad(photo: SitePhoto, original: boolean, cb: PhotoLoadCallba
 export function PhotoImage({ photo, original = false, onOpen, zoom = false, onToggleZoom }: PhotoImageProps) {
   const [url, setUrl] = useState('');
   const [originalLoaded, setOriginalLoaded] = useState(false);
+  const [showSpinner, setShowSpinner] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const photoRef = useRef(photo);
@@ -71,6 +73,14 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
   const errorRetriedRef = useRef(false);
   const revokeOriginalRef = useRef('');
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spinnerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSpinnerTimer = (): void => {
+    if (spinnerTimerRef.current !== null) {
+      clearTimeout(spinnerTimerRef.current);
+      spinnerTimerRef.current = null;
+    }
+  };
 
   const cancelHoverPreload = (): void => {
     if (hoverTimerRef.current !== null) {
@@ -91,21 +101,38 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
     let active = true;
     activeRef.current = true;
     errorRetriedRef.current = false;
+    clearSpinnerTimer();
     setUrl('');
     setOriginalLoaded(false);
+    setShowSpinner(false);
     setFailed(false);
+    if (original) {
+      spinnerTimerRef.current = setTimeout(() => {
+        spinnerTimerRef.current = null;
+        if (active) setShowSpinner(true);
+      }, VIEWER_SPINNER_DELAY_MS);
+    }
     startPhotoLoad(photoRef.current, original, {
       isActive: () => active,
       onOriginal: (nextUrl, revoke) => {
         if (revoke) revokeOriginalRef.current = nextUrl;
         setUrl(nextUrl);
-        if (revoke) setOriginalLoaded(true);
+        if (revoke) {
+          clearSpinnerTimer();
+          setShowSpinner(false);
+          setOriginalLoaded(true);
+        }
       },
-      onError: () => setFailed(true),
+      onError: () => {
+        clearSpinnerTimer();
+        setShowSpinner(false);
+        setFailed(true);
+      },
     });
     return () => {
       active = false;
       activeRef.current = false;
+      clearSpinnerTimer();
       cancelHoverPreload();
       if (revokeOriginalRef.current) {
         URL.revokeObjectURL(revokeOriginalRef.current);
@@ -117,6 +144,8 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
   const handleOriginalError = (): void => {
     if (!original || !url) return;
     if (errorRetriedRef.current || typeof photoOriginalUrl !== 'function') {
+      clearSpinnerTimer();
+      setShowSpinner(false);
       setFailed(true);
       return;
     }
@@ -134,6 +163,8 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
           return;
         }
         if (res.url === prevUrl) {
+          clearSpinnerTimer();
+          setShowSpinner(false);
           setFailed(true);
           return;
         }
@@ -143,10 +174,18 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
         }
         if (res.revoke) revokeOriginalRef.current = res.url;
         setUrl(res.url);
-        if (res.revoke) setOriginalLoaded(true);
+        if (res.revoke) {
+          clearSpinnerTimer();
+          setShowSpinner(false);
+          setOriginalLoaded(true);
+        }
       })
       .catch(() => {
-        if (activeRef.current) setFailed(true);
+        if (activeRef.current) {
+          clearSpinnerTimer();
+          setShowSpinner(false);
+          setFailed(true);
+        }
       });
   };
 
@@ -193,10 +232,16 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
   const zoomClass = onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined;
   const zoomTitle = onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined;
   const waitingOriginal = Boolean(original && !originalLoaded);
-  if (!url) return <span>불러오는 중…</span>;
+  const readyClass = [zoomClass, original ? 'photo-well-ready' : undefined].filter(Boolean).join(' ') || undefined;
+  if (!url) {
+    if (!original) return <span>불러오는 중…</span>;
+    return showSpinner ? <span className="photo-well-spinner" role="status" aria-label="사진 불러오는 중" /> : null;
+  }
   return (
     <>
-      {waitingOriginal && <span>불러오는 중…</span>}
+      {waitingOriginal && showSpinner && (
+        <span className="photo-well-spinner" role="status" aria-label="사진 불러오는 중" />
+      )}
       <img
         src={url}
         alt={waitingOriginal ? '' : photo.name}
@@ -204,10 +249,12 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
         draggable={false}
         loading={original ? 'eager' : 'lazy'}
         decoding="async"
-        className={waitingOriginal ? 'photo-well-preload' : zoomClass}
+        className={waitingOriginal ? 'photo-well-preload' : readyClass}
         title={waitingOriginal ? undefined : zoomTitle}
         onClick={waitingOriginal ? undefined : onToggleZoom}
         onLoad={original ? () => {
+          clearSpinnerTimer();
+          setShowSpinner(false);
           setOriginalLoaded(true);
           if (url && !revokeOriginalRef.current) {
             void cachePhotoViewerFromUrl?.(photoRef.current, url);

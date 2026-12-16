@@ -3079,7 +3079,7 @@ function uiHarness(file, name, props, extra = {}) {
     thumbBtn.props.onTouchStart();
     same(preloadedNeighbors,[['vp1'],['vp1']]);
 
-    // 3) PhotoImage viewer shows loading text while presigned URL loads hidden, recovers once onError, and exposes original onLoad.
+    // 3) PhotoImage viewer delays spinner by 150ms, recovers once onError, fades in original onLoad, and caches viewer disk copy.
     bucket={states:[],refs:[],effects:[]};
     const renderViewerImg=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.PhotoImage({photo:p1,original:true,onToggleZoom(){}});};
     renderViewerImg();
@@ -3088,7 +3088,11 @@ function uiHarness(file, name, props, extra = {}) {
     let imgTree=renderViewerImg();
     let imgs=all(imgTree,n=>n.type==='img');
     assert.equal(imgs.length,1,'does not render blurred thumbnail preview');
-    assert.equal(all(imgTree,n=>n.type==='span'&&n.props?.children==='불러오는 중…').length,1);
+    assert.equal(all(imgTree,n=>n.type==='span'&&n.props?.className==='photo-well-spinner').length,0,'spinner stays hidden under 150ms');
+    await new Promise(r=>setTimeout(r,170));
+    imgTree=renderViewerImg();
+    imgs=all(imgTree,n=>n.type==='img');
+    assert.equal(all(imgTree,n=>n.type==='span'&&n.props?.className==='photo-well-spinner'&&n.props?.role==='status').length,1,'spinner appears after 150ms');
     assert.equal(imgs[0].props.src,'https://s3.test/original.jpg');
     assert.equal(imgs[0].props.className,'photo-well-preload');
     // Error triggers 1 automatic refreshRow recovery.
@@ -3098,7 +3102,7 @@ function uiHarness(file, name, props, extra = {}) {
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(origUrlCalls,2);
     assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
-    // onLoad hides loading text, exposes high-res original, and persists viewer disk cache.
+    // onLoad hides spinner, exposes high-res original with fade-in class, and persists viewer disk cache.
     imgs[0].props.onLoad();
     same(cachedViewerCalls,[['vp1','https://s3.test/reduced-2048.jpg']]);
     imgTree=renderViewerImg();
@@ -3106,7 +3110,8 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(imgs.length,1);
     assert.equal(all(imgTree,n=>n.type==='span').length,0);
     assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
-    assert.equal(imgs[0].props.className,'is-zoom-in');
+    assert(String(imgs[0].props.className||'').includes('is-zoom-in'));
+    assert(String(imgs[0].props.className||'').includes('photo-well-ready'));
   });
   await check('SitePhotos viewer wheel zoom blocks background page scroll on photo, header/footer, and backdrop',async()=>{
     const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
