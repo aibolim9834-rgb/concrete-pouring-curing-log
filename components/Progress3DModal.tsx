@@ -323,6 +323,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       const action = resolve3DShortcutAction({
         key: e.key,
         code: e.code,
+        repeat: e.repeat,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
         altKey: e.altKey,
@@ -337,6 +338,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         return;
       }
       if (action === 'alignNorth') {
+        e.preventDefault();
         setActiveCamera(null);
         controllerRef.current?.alignNorth();
         return;

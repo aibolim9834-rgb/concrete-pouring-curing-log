@@ -340,6 +340,12 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowRight' }), 'stepNext');
   assert.equal(p3d.resolve3DShortcutAction({ key: 'n' }), 'alignNorth');
   assert.equal(p3d.resolve3DShortcutAction({ key: 'N' }), 'alignNorth');
+  // 한글 입력 모드(ㅜ + KeyN)에서도 정북 정렬이 동작하고, Space·N 길게 누름(repeat)은 무시하되 방향키 반복은 허용한다.
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ㅜ', code: 'KeyN' }), 'alignNorth');
+  assert.equal(p3d.resolve3DShortcutAction({ key: ' ', code: 'Space', repeat: true }), null);
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'n', code: 'KeyN', repeat: true }), null);
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', repeat: true }), 'stepPrev');
+  assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowRight', repeat: true }), 'stepNext');
   assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', targetTag: 'INPUT', targetType: 'range' }), 'stepPrev');
   assert.equal(p3d.resolve3DShortcutAction({ key: 'ArrowLeft', targetTag: 'INPUT', targetType: 'text' }), null);
   assert.equal(p3d.resolve3DShortcutAction({ key: 'Escape', targetTag: 'INPUT', targetType: 'text' }), 'close');
@@ -362,6 +368,13 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert(restoredFromBelow.pos[2] > 0, 'azimuth direction should be preserved');
   const restoredTarget = p3d.computeXrayExitPose([10, -4, 70], [10, -8, 20], defaultMaxPolar, 4);
   assert(restoredTarget !== null && restoredTarget.target[1] === 0 && restoredTarget.pos[1] >= 4);
+
+  // 패닝 타깃 클램프: 단지 외곽 반경과 지반·상공 높이 범위를 벗어나지 않도록 제한한다.
+  const clampedPan = p3d.clampOrbitTarget([310, -25, 400], 10, 0, 150, 0, 110);
+  assert(Math.abs(Math.hypot(clampedPan[0] - 10, clampedPan[2]) - 150) < 1e-6, 'horizontal pan must clamp to maxRadius');
+  assert.equal(clampedPan[1], 0, 'normal mode pan must not go below ground');
+  assert.equal(p3d.clampOrbitTarget([10, 180, 0], 10, 0, 150, 0, 110)[1], 110, 'pan Y must clamp to maxY');
+  assert.equal(p3d.clampOrbitTarget([10, -12, 0], 10, 0, 150, -20, 110)[1], -12, 'xray mode allows underground pan down to minY');
 
   // 3D view preferences storage round-trip, validation, and resilience
   const mem = new Map();

@@ -4,6 +4,7 @@ import type { ProgressStage } from './pouring-progress';
 import {
   accumulateWheelZoomRemaining,
   CameraPose3D,
+  clampOrbitTarget,
   compute3DCompassDegrees,
   compute3DExportPixelRatio,
   compute3DFogRange,
@@ -165,6 +166,7 @@ export function mountProgress3DScene(
   // 비활성 포인터 ID로 OrbitControls.onPointerDown이 NotFoundError를 던지지 않도록 방어한다.
   const restorePointerCapture = guardCanvasPointerCapture(renderer.domElement);
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.cursorStyle = 'grab';
   controls.enableDamping = true;
   controls.dampingFactor = computeOrbitDampingFactor(1 / 60, ORBIT_DAMPING_RATE);
   controls.rotateSpeed = ORBIT_ROTATE_SPEED;
@@ -248,6 +250,8 @@ export function mountProgress3DScene(
   sunLight.shadow.camera.bottom = -sBoundsFinal;
   sunLight.shadow.camera.updateProjectionMatrix();
   const baseMaxDistance = Math.max(520, data.span * 2.8, built.maxHeight * 6.0);
+  const maxPanRadius = Math.max(120, data.span * 0.9);
+  const maxTargetY = Math.max(24, built.maxHeight + 12);
   controls.maxDistance = baseMaxDistance * computePortraitCameraScale(container.clientWidth, container.clientHeight);
 
   const focusX = data.buildings.length
@@ -385,6 +389,31 @@ export function mountProgress3DScene(
       }
       controls.dampingFactor = computeOrbitDampingFactor(dt, ORBIT_DAMPING_RATE);
       controls.update();
+      if (!camAnim) {
+        const minTargetY = currentView.xray ? -maxBasementDepth : 0;
+        const [cx, cy, cz] = clampOrbitTarget(
+          [controls.target.x, controls.target.y, controls.target.z],
+          data.centerX,
+          data.centerZ,
+          maxPanRadius,
+          minTargetY,
+          maxTargetY,
+        );
+        const clampDx = cx - controls.target.x;
+        const clampDy = cy - controls.target.y;
+        const clampDz = cz - controls.target.z;
+        if (clampDx !== 0 || clampDy !== 0 || clampDz !== 0) {
+          controls.target.set(cx, cy, cz);
+          camera.position.x += clampDx;
+          camera.position.y += clampDy;
+          camera.position.z += clampDz;
+        }
+        const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
+        if (camera.position.y < minCamY) {
+          camera.position.y = minCamY;
+          camera.lookAt(controls.target);
+        }
+      }
       syncFog();
       renderer.render(scene, camera);
       if (domPins) {
@@ -705,6 +734,7 @@ export function mountProgress3DScene(
     wheelZoomRemaining = 0;
     camAnim = null;
     controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+    renderer.domElement.style.cursor = 'grabbing';
     callbacks.onManualCamera?.();
     clearHoverUi();
     scheduleRender();
@@ -712,6 +742,7 @@ export function mountProgress3DScene(
   const onPointerUp = (): void => {
     if (!pointerDown) return;
     pointerDown = false;
+    renderer.domElement.style.cursor = 'grab';
     scheduleRender();
   };
   const onWheel = (e: WheelEvent): void => {

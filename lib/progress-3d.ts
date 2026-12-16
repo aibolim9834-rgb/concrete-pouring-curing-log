@@ -852,6 +852,27 @@ export function interpolateOrbitArc(
   };
 }
 
+/** 패닝 중 OrbitControls 타깃이 단지 외곽 밖이나 지반 아래·과도한 상공으로 벗어나지 않도록 클램프한다. */
+export function clampOrbitTarget(
+  target: readonly [number, number, number],
+  centerX: number,
+  centerZ: number,
+  maxRadius: number,
+  minY: number,
+  maxY: number,
+): [number, number, number] {
+  let dx = target[0] - centerX;
+  let dz = target[2] - centerZ;
+  const dist = Math.hypot(dx, dz);
+  if (maxRadius > 0 && dist > maxRadius) {
+    const scale = maxRadius / dist;
+    dx *= scale;
+    dz *= scale;
+  }
+  const y = Math.max(minY, Math.min(maxY, target[1]));
+  return [centerX + dx, y, centerZ + dz];
+}
+
 /** 세로 화면(스마트폰 등)에서 가로 화각 축소로 주동이 좌우로 잘리지 않도록 카메라 거리 배수를 계산한다. */
 export function computePortraitCameraScale(width: number, height: number): number {
   const aspect = Math.max(1, width) / Math.max(1, height);
@@ -864,6 +885,7 @@ export type Progress3DShortcutAction = 'close' | 'togglePlay' | 'stepPrev' | 'st
 export interface Progress3DShortcutInput {
   key: string;
   code?: string;
+  repeat?: boolean;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -885,13 +907,17 @@ export function resolve3DShortcutAction(input: Progress3DShortcutInput): Progres
   }
 
   if (input.code === 'Space' || input.key === ' ') {
+    if (input.repeat) return null;
     // 키보드 Tab(:focus-visible)으로 버튼에 포커스가 있을 때만 브라우저 기본 버튼 클릭에 Space를 양보한다.
     if (tag === 'BUTTON' && input.targetFocusVisible) return null;
     return 'togglePlay';
   }
   if (input.key === 'ArrowLeft') return 'stepPrev';
   if (input.key === 'ArrowRight') return 'stepNext';
-  if (input.key === 'n' || input.key === 'N') return 'alignNorth';
+  if (input.code === 'KeyN' || input.key === 'n' || input.key === 'N') {
+    if (input.repeat) return null;
+    return 'alignNorth';
+  }
   return null;
 }
 
