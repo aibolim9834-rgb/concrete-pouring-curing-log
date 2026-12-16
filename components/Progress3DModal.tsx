@@ -61,12 +61,73 @@ export interface Progress3DModalProps {
 
 const CAMERA_PRESETS: readonly { key: CameraPreset; label: string }[] = [
   { key: 'hero', label: '정면' },
-  { key: 'se', label: '남동 조감' },
-  { key: 'focus', label: '주동 근접' },
-  { key: 'top', label: '단지 평면' },
+  { key: 'se', label: '조감' },
+  { key: 'top', label: '평면' },
 ];
 
+interface DisplayPopoverProps {
+  sun: Progress3DSun;
+  showContext: boolean;
+  hasContext: boolean;
+  showWire: boolean;
+  showLabels: boolean;
+  open: boolean;
+  popoverRef?: React.RefObject<HTMLDivElement | null>;
+  onToggleOpen: () => void;
+  onSun: (s: Progress3DSun) => void;
+  onToggleContext: () => void;
+  onToggleWire: () => void;
+  onToggleLabels: () => void;
+}
+
+const Progress3DDisplayPopover = React.memo(function Progress3DDisplayPopover(props: DisplayPopoverProps): React.ReactElement {
+  return (
+    <div ref={props.popoverRef} className="p3d-popover-wrap">
+      <button
+        type="button"
+        className={`p3d-btn${props.open ? ' is-on' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={props.open}
+        onClick={props.onToggleOpen}
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>표시</span>
+      </button>
+      {props.open && (
+        <div className="p3d-popover" role="dialog" aria-label="표시 및 태양 설정">
+          <div className="p3d-popover-sec" role="group" aria-label="표시 항목">
+            <span className="p3d-popover-label">표시 항목</span>
+            {props.hasContext && (
+              <button type="button" role="switch" aria-checked={props.showContext} className={`p3d-popover-toggle${props.showContext ? ' is-on' : ''}`} onClick={props.onToggleContext}>
+                <span>인접 동</span>
+                <span className="p3d-switch" aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" role="switch" aria-checked={props.showWire} className={`p3d-popover-toggle${props.showWire ? ' is-on' : ''}`} onClick={props.onToggleWire}>
+              <span>미타설 유리</span>
+              <span className="p3d-switch" aria-hidden="true" />
+            </button>
+            <button type="button" role="switch" aria-checked={props.showLabels} className={`p3d-popover-toggle${props.showLabels ? ' is-on' : ''}`} onClick={props.onToggleLabels}>
+              <span>동 라벨</span>
+              <span className="p3d-switch" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="p3d-popover-sec">
+            <span className="p3d-popover-label">태양 각도</span>
+            <div className="p3d-seg" role="group" aria-label="태양 각도">
+              <button type="button" className={props.sun === 'morning' ? 'is-active' : undefined} aria-pressed={props.sun === 'morning'} onClick={() => props.onSun('morning')}>오전</button>
+              <button type="button" className={props.sun === 'noon' ? 'is-active' : undefined} aria-pressed={props.sun === 'noon'} onClick={() => props.onSun('noon')}>오후</button>
+              <button type="button" className={props.sun === 'golden' ? 'is-active' : undefined} aria-pressed={props.sun === 'golden'} onClick={() => props.onSun('golden')}>노을</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
 interface ViewControlsProps {
+  variant: 'pc' | 'mobile';
   mode: Progress3DMode;
   theme: Progress3DTheme;
   sun: Progress3DSun;
@@ -76,6 +137,9 @@ interface ViewControlsProps {
   hasContext: boolean;
   showWire: boolean;
   showLabels: boolean;
+  displayOpen?: boolean;
+  popoverRef?: React.RefObject<HTMLDivElement | null>;
+  onToggleDisplay?: () => void;
   onMode: (m: Progress3DMode) => void;
   onTheme: (t: Progress3DTheme) => void;
   onSun: (s: Progress3DSun) => void;
@@ -98,17 +162,12 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
         <button type="button" className={props.theme === 'maquette' ? 'is-active' : undefined} aria-pressed={props.theme === 'maquette'} onClick={() => props.onTheme('maquette')}>건축 모형</button>
         <button type="button" className={props.theme === 'month' ? 'is-active' : undefined} aria-pressed={props.theme === 'month'} onClick={() => props.onTheme('month')}>월별 색</button>
       </div>
-      <div className="p3d-seg" role="group" aria-label="태양 각도">
-        <button type="button" className={props.sun === 'morning' ? 'is-active' : undefined} aria-pressed={props.sun === 'morning'} onClick={() => props.onSun('morning')}>오전</button>
-        <button type="button" className={props.sun === 'noon' ? 'is-active' : undefined} aria-pressed={props.sun === 'noon'} onClick={() => props.onSun('noon')}>오후</button>
-        <button type="button" className={props.sun === 'golden' ? 'is-active' : undefined} aria-pressed={props.sun === 'golden'} onClick={() => props.onSun('golden')}>노을</button>
-      </div>
-      <div className="p3d-preset-row" role="group" aria-label="카메라 시점">
+      <div className="p3d-seg" role="group" aria-label="카메라 시점">
         {CAMERA_PRESETS.map(p => (
           <button
             key={p.key}
             type="button"
-            className={`p3d-btn${props.activeCamera === p.key ? ' is-on' : ''}`}
+            className={props.activeCamera === p.key ? 'is-active' : undefined}
             aria-pressed={props.activeCamera === p.key}
             onClick={() => props.onCamera(p.key)}
           >
@@ -116,14 +175,41 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
           </button>
         ))}
       </div>
-      <div className="p3d-toggle-row" role="group" aria-label="표시 옵션">
-        <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} aria-pressed={props.xray} onClick={props.onToggleXray}>지하 투시</button>
-        {props.hasContext && (
-          <button type="button" className={`p3d-btn${props.showContext ? ' is-on' : ''}`} aria-pressed={props.showContext} onClick={props.onToggleContext}>인접 동</button>
-        )}
-        <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 유리</button>
-        <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 라벨</button>
-      </div>
+      {props.variant === 'pc' ? (
+        <div className="p3d-toggle-row" role="group" aria-label="표시 옵션">
+          <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} aria-pressed={props.xray} onClick={props.onToggleXray}>지하 투시</button>
+          <Progress3DDisplayPopover
+            sun={props.sun}
+            showContext={props.showContext}
+            hasContext={props.hasContext}
+            showWire={props.showWire}
+            showLabels={props.showLabels}
+            open={Boolean(props.displayOpen)}
+            popoverRef={props.popoverRef}
+            onToggleOpen={props.onToggleDisplay ?? (() => {})}
+            onSun={props.onSun}
+            onToggleContext={props.onToggleContext}
+            onToggleWire={props.onToggleWire}
+            onToggleLabels={props.onToggleLabels}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="p3d-seg" role="group" aria-label="태양 각도">
+            <button type="button" className={props.sun === 'morning' ? 'is-active' : undefined} aria-pressed={props.sun === 'morning'} onClick={() => props.onSun('morning')}>오전</button>
+            <button type="button" className={props.sun === 'noon' ? 'is-active' : undefined} aria-pressed={props.sun === 'noon'} onClick={() => props.onSun('noon')}>오후</button>
+            <button type="button" className={props.sun === 'golden' ? 'is-active' : undefined} aria-pressed={props.sun === 'golden'} onClick={() => props.onSun('golden')}>노을</button>
+          </div>
+          <div className="p3d-toggle-row" role="group" aria-label="표시 옵션">
+            <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} aria-pressed={props.xray} onClick={props.onToggleXray}>지하 투시</button>
+            {props.hasContext && (
+              <button type="button" className={`p3d-btn${props.showContext ? ' is-on' : ''}`} aria-pressed={props.showContext} onClick={props.onToggleContext}>인접 동</button>
+            )}
+            <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 유리</button>
+            <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 라벨</button>
+          </div>
+        </>
+      )}
     </div>
   );
 });
@@ -134,10 +220,12 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const labelsRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const compassDialRef = useRef<HTMLSpanElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Progress3DController | null>(null);
   const savedCameraPoseRef = useRef<CameraPose3D | null>(null);
   const keyboardFocusRef = useRef<boolean>(false);
   const prefsMountedRef = useRef<boolean>(false);
+  const displayOpenRef = useRef<boolean>(false);
 
   const cachedInitial = getCachedSite3DLayout(site.id);
   const [layout, setLayout] = useState<Site3DLayout | null>(() => cachedInitial ?? null);
@@ -159,6 +247,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const [showContext, setShowContext] = useState(initialPrefs.showContext);
   const [showWire, setShowWire] = useState(initialPrefs.showWire);
   const [showLabels, setShowLabels] = useState(initialPrefs.showLabels);
+  const [displayOpen, setDisplayOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(2);
@@ -173,6 +262,19 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     if (typeof window === 'undefined') return;
     saveProgress3DPrefs(window.localStorage, { theme, sun, showContext, showWire, showLabels });
   }, [theme, sun, showContext, showWire, showLabels]);
+
+  // PC 표시 팝오버 바깥 클릭 시 자동으로 닫는다.
+  useEffect(() => {
+    displayOpenRef.current = displayOpen;
+    if (!displayOpen) return;
+    const onDocPointerDown = (e: PointerEvent): void => {
+      const wrap = popoverRef.current;
+      if (wrap && e.target instanceof Node && wrap.contains(e.target)) return;
+      setDisplayOpen(false);
+    };
+    document.addEventListener('pointerdown', onDocPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onDocPointerDown, true);
+  }, [displayOpen]);
 
   // PNG 내보내기 실패 경고는 4초 뒤 자동으로 닫는다.
   useEffect(() => {
@@ -334,6 +436,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       });
       if (!action) return;
       if (action === 'close') {
+        if (displayOpenRef.current) {
+          setDisplayOpen(false);
+          return;
+        }
         onClose();
         return;
       }
@@ -478,6 +584,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     setDrawerOpen(false);
   }, []);
   const toggleXray = useCallback((): void => setXray(v => !v), []);
+  const toggleDisplay = useCallback((): void => setDisplayOpen(v => !v), []);
   const toggleContext = useCallback((): void => setShowContext(v => !v), []);
   const toggleWire = useCallback((): void => setShowWire(v => !v), []);
   const toggleLabels = useCallback((): void => setShowLabels(v => !v), []);
@@ -532,6 +639,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     const captured = capturePngData();
     if (!captured) return;
     triggerPngDownload(captured.url, captured.filename);
+    setDisplayOpen(false);
     setDrawerOpen(false);
   };
 
@@ -599,9 +707,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
 
           <div className="p3d-card p3d-pc-controls">
             <Progress3DViewControls
+              variant="pc"
               mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
+              displayOpen={displayOpen} popoverRef={popoverRef} onToggleDisplay={toggleDisplay}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
               onCamera={handleCamera}
               onToggleXray={toggleXray}
@@ -662,6 +772,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         {drawerOpen && (
           <div className="p3d-mob-drawer" role="region" aria-label="3D 보기 설정">
             <Progress3DViewControls
+              variant="mobile"
               mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
               showWire={showWire} showLabels={showLabels}
