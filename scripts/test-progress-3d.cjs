@@ -406,6 +406,28 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   const rowDistMobile = Math.hypot(rowPoseMobile.pos[0] - rowPoseMobile.target[0], rowPoseMobile.pos[1] - rowPoseMobile.target[1], rowPoseMobile.pos[2] - rowPoseMobile.target[2]);
   assert(rowDistMobile > rowDistPc * 1.35, 'narrow mobile portrait must pull back so all buildings stay framed');
 
+  // 단지 평면 직교 프러스텀: 화면 비율 유지 및 인접 동 포함 여부에 따른 중심·폭 확장 검증.
+  const planPc = p3d.computePlanOrthoFrustum(
+    rectPoly(0, 0, 100, 80),
+    [{ polygon: rectPoly(-20, 0, 20, 20) }],
+    [{ polygon: rectPoly(140, 0, 30, 30) }],
+    false,
+    1440,
+    900,
+  );
+  assert(Math.abs((planPc.halfW / planPc.halfH) - (1440 / 900)) < 1e-6, 'ortho frustum must match viewport aspect ratio');
+  assert(Math.abs(planPc.cx) < 1e-6 && Math.abs(planPc.cz) < 1e-6, 'without context, center matches site boundary');
+  const planWithCtx = p3d.computePlanOrthoFrustum(
+    rectPoly(0, 0, 100, 80),
+    [{ polygon: rectPoly(-20, 0, 20, 20) }],
+    [{ polygon: rectPoly(140, 0, 30, 30) }],
+    true,
+    1440,
+    900,
+  );
+  assert(planWithCtx.halfW > planPc.halfW, 'including distant context buildings expands plan frustum');
+  assert(planWithCtx.cx > 20, 'including east context shifts plan center east');
+
   // 3D view preferences storage round-trip, validation, and resilience
   const mem = new Map();
   const mockStorage = {

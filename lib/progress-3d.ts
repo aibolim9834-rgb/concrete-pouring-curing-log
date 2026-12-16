@@ -1067,6 +1067,64 @@ export function computeOptimalFrontCameraPose(
   };
 }
 
+export interface PlanOrthoFrustum {
+  cx: number;
+  cz: number;
+  halfW: number;
+  halfH: number;
+}
+
+/** 단지 평면(직교 정사영)에서 대지 외곽과 표시 중인 동 전체가 여백을 두고 딱 들어맞는 직교 프러스텀을 계산한다. */
+export function computePlanOrthoFrustum(
+  siteBoundary: readonly Point2D[],
+  buildings: readonly Pick<Site3DBuildingShape, 'polygon'>[],
+  contextBuildings: readonly Pick<Site3DBuildingShape, 'polygon'>[],
+  showContext: boolean,
+  viewportWidth: number,
+  viewportHeight: number,
+): PlanOrthoFrustum {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  const includePoly = (poly: readonly Point2D[]): void => {
+    for (const [px, py] of poly) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      const pz = -py;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+  };
+  includePoly(siteBoundary);
+  for (const b of buildings) includePoly(b.polygon);
+  if (showContext) {
+    for (const cb of contextBuildings) includePoly(cb.polygon);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = -60;
+    maxX = 60;
+    minZ = -60;
+    maxZ = 60;
+  }
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const spanX = Math.max(40, maxX - minX);
+  const spanZ = Math.max(40, maxZ - minZ);
+  const aspect = Math.max(0.42, Math.max(1, viewportWidth) / Math.max(1, viewportHeight));
+  // 상단 툴바·하단 타임라인 여백을 감안해 세로 여백을 조금 더 넉넉히 잡는다.
+  const padX = 1.18;
+  const padZ = 1.32;
+  let halfW = (spanX * padX) / 2;
+  let halfH = (spanZ * padZ) / 2;
+  if (halfW / halfH > aspect) {
+    halfH = halfW / aspect;
+  } else {
+    halfW = halfH * aspect;
+  }
+  return { cx, cz, halfW, halfH };
+}
+
 /** 패닝 중 OrbitControls 타깃이 단지 외곽 밖이나 지반 아래·과도한 상공으로 벗어나지 않도록 클램프한다. */
 export function clampOrbitTarget(
   target: readonly [number, number, number],

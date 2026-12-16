@@ -10,6 +10,7 @@ import {
   compute3DFogRange,
   computeOptimalFrontCameraPose,
   computeOrbitDampingFactor,
+  computePlanOrthoFrustum,
   computePortraitCameraScale,
   computeWheelZoomStep,
   computeXrayExitPose,
@@ -164,6 +165,8 @@ export function mountProgress3DScene(
   scene.fog = sceneFog;
 
   const camera = new THREE.PerspectiveCamera(36, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 2400);
+  const orthoCamera = new THREE.OrthographicCamera(-100, 100, 100, -100, 1, 4000);
+  orthoCamera.up.set(0, 0, -1);
   // 비활성 포인터 ID로 OrbitControls.onPointerDown이 NotFoundError를 던지지 않도록 방어한다.
   const restorePointerCapture = guardCanvasPointerCapture(renderer.domElement);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -318,6 +321,19 @@ export function mountProgress3DScene(
     basis: todayYmd(), mode: 'actual', theme: 'dark', sun: 'noon',
     xray: false, showContext: true, showWire: true, showLabels: true,
   };
+  let planMode = false;
+  let planHalfW = 100;
+  let planHalfH = 100;
+  let planCenterX = data.centerX;
+  let planCenterZ = data.centerZ;
+  let planDragKind: 'none' | 'pan' | 'exit' = 'none';
+  let planDragPointerId = -1;
+  let planDragLastX = 0;
+  let planDragLastY = 0;
+  let planDragStartX = 0;
+  let planDragStartY = 0;
+  const getActiveCamera = (): THREE.Camera => (planMode ? orthoCamera : camera);
+
   let hoveredEntry: FloorMeshEntry | null = null;
   let camAnim: { t0: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0v: THREE.Vector3; t1v: THREE.Vector3 } | null = null;
   const activePointers = new Set<number>();
@@ -372,6 +388,98 @@ export function mountProgress3DScene(
   };
   syncFog(true);
 
+  const syncAllBatches = (): void => {
+    const dark = currentView.theme === 'dark';
+    for (const anchor of built.anchors) {
+      if (anchor.context) continue;
+      for (const batch of anchor.batches) {
+        syncFloorBatch(batch, dark, hoveredEntry, planMode);
+      }
+    }
+  };
+
+  const syncPlanVisualStyle = (dark: boolean): void => {
+    if (planMode) {
+      glassMat.opacity = dark ? 0.34 : 0.30;
+      pouredLineMat.color.setHex(dark ? 0x94A3B8 : 0x64748B);
+      pouredLineMat.opacity = dark ? 0.78 : 0.68;
+      pouredMajorLineMat.color.setHex(dark ? 0x090D16 : 0x18181B);
+      pouredMajorLineMat.opacity = dark ? 0.72 : 0.58;
+    } else {
+      glassMat.opacity = 0.13;
+      pouredLineMat.color.setHex(dark ? 0x0F172A : 0x3F3F46);
+      pouredLineMat.opacity = dark ? 0.26 : 0.22;
+      pouredMajorLineMat.color.setHex(dark ? 0x090D16 : 0x18181B);
+      pouredMajorLineMat.opacity = dark ? 0.68 : 0.60;
+    }
+  };
+
+  const configurePlanCamera = (resetView: boolean): void => {
+    const frustum = computePlanOrthoFrustum(
+      data.siteBoundary,
+      data.buildings,
+      data.contextBuildings,
+      currentView.showContext,
+      viewW,
+      viewH,
+    );
+    planHalfW = frustum.halfW;
+    planHalfH = frustum.halfH;
+    if (resetView) {
+      planCenterX = frustum.cx;
+      planCenterZ = frustum.cz;
+      orthoCamera.zoom = 1;
+    }
+    const orthoY = Math.max(400, built.maxHeight + 250);
+    orthoCamera.left = -planHalfW;
+    orthoCamera.right = planHalfW;
+    orthoCamera.top = planHalfH;
+    orthoCamera.bottom = -planHalfH;
+    orthoCamera.position.set(planCenterX, orthoY, planCenterZ);
+    orthoCamera.lookAt(planCenterX, 0, planCenterZ);
+    orthoCamera.updateProjectionMatrix();
+  };
+
+  const enterPlanMode = (): void => {
+    const wasPlan = planMode;
+    planMode = true;
+    planDragKind = 'none';
+    planDragPointerId = -1;
+    wheelZoomRemaining = 0;
+    camAnim = null;
+    controls.enabled = false;
+    scene.fog = null;
+    sunLight.castShadow = false;
+    configurePlanCamera(true);
+    syncPlanVisualStyle(currentView.theme === 'dark');
+    if (!wasPlan) {
+      syncAllBatches();
+    }
+    scheduleRender();
+  };
+
+  const exitPlanMode = (syncPerspFromPlan: boolean): void => {
+    if (!planMode) return;
+    planMode = false;
+    planDragKind = 'none';
+    planDragPointerId = -1;
+    wheelZoomRemaining = 0;
+    controls.enabled = true;
+    scene.fog = sceneFog;
+    sunLight.castShadow = true;
+    renderer.shadowMap.needsUpdate = true;
+    syncPlanVisualStyle(currentView.theme === 'dark');
+    if (syncPerspFromPlan) {
+      const visibleH = (planHalfH * 2) / Math.max(0.25, orthoCamera.zoom);
+      const dist = Math.max(controls.minDistance + 10, Math.min(controls.maxDistance, (visibleH * 0.5) / Math.tan((camera.fov * Math.PI) / 360)));
+      camera.position.set(planCenterX, Math.max(60, dist * 0.94), planCenterZ + dist * 0.34);
+      controls.target.set(planCenterX, 0, planCenterZ);
+      controls.update();
+    }
+    syncAllBatches();
+    scheduleRender();
+  };
+
   // 필요한 프레임(회전·애니메이션·상태 변경)에만 WebGL을 렌더하고 정지 상태에서는 루프를 멈춘다.
   const renderFrame = (now: number): void => {
     rafId = 0;
@@ -383,72 +491,111 @@ export function mountProgress3DScene(
     lastFrameAt = now;
     let moved = false;
     try {
-      prevCamPos.copy(camera.position);
-      prevTarget.copy(controls.target);
-      if (camAnim) {
-        const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
-        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        const arc = interpolateOrbitArc(
-          [camAnim.p0.x, camAnim.p0.y, camAnim.p0.z],
-          [camAnim.t0v.x, camAnim.t0v.y, camAnim.t0v.z],
-          [camAnim.p1.x, camAnim.p1.y, camAnim.p1.z],
-          [camAnim.t1v.x, camAnim.t1v.y, camAnim.t1v.z],
-          ease,
-        );
-        camera.position.set(...arc.pos);
-        controls.target.set(...arc.target);
-        if (t >= 1) {
-          camAnim = null;
-          controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+      if (planMode) {
+        if (wheelZoomRemaining !== 0) {
+          const { step, nextRemaining } = computeWheelZoomStep(
+            wheelZoomRemaining,
+            dt,
+            WHEEL_ZOOM_DECAY_RATE,
+            WHEEL_ZOOM_EPSILON,
+          );
+          wheelZoomRemaining = nextRemaining;
+          const prevZoom = orthoCamera.zoom;
+          const nextZoom = Math.max(0.45, Math.min(6, prevZoom * Math.exp(-step)));
+          if (Math.abs(nextZoom - prevZoom) > 1e-4) {
+            const worldXBefore = planCenterX + (wheelZoomNdcX * planHalfW) / prevZoom;
+            const worldZBefore = planCenterZ - (wheelZoomNdcY * planHalfH) / prevZoom;
+            orthoCamera.zoom = nextZoom;
+            const nextCx = worldXBefore - (wheelZoomNdcX * planHalfW) / nextZoom;
+            const nextCz = worldZBefore + (wheelZoomNdcY * planHalfH) / nextZoom;
+            const [clampedX, , clampedZ] = clampOrbitTarget([nextCx, 0, nextCz], data.centerX, data.centerZ, maxPanRadius, 0, 0);
+            planCenterX = clampedX;
+            planCenterZ = clampedZ;
+            const orthoY = Math.max(400, built.maxHeight + 250);
+            orthoCamera.position.set(planCenterX, orthoY, planCenterZ);
+            orthoCamera.lookAt(planCenterX, 0, planCenterZ);
+            orthoCamera.updateProjectionMatrix();
+            moved = true;
+          } else {
+            wheelZoomRemaining = 0;
+          }
         }
-      } else if (wheelZoomRemaining !== 0) {
-        const { step, nextRemaining } = computeWheelZoomStep(
-          wheelZoomRemaining,
-          dt,
-          WHEEL_ZOOM_DECAY_RATE,
-          WHEEL_ZOOM_EPSILON,
-        );
-        wheelZoomRemaining = nextRemaining;
-        const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
-        if (!applySmoothCursorZoom(camera, controls, step, wheelZoomNdcX, wheelZoomNdcY, minCamY)) {
-          wheelZoomRemaining = 0;
+        renderer.render(scene, orthoCamera);
+        if (domPins) {
+          syncDomPins(domPins, orthoCamera, projVec, viewW, viewH, currentView.showLabels, currentView.showContext);
         }
+        if (callbacks.compassElement && lastCompassDeg !== 0) {
+          callbacks.compassElement.style.transform = 'rotate(0deg)';
+          lastCompassDeg = 0;
+        }
+      } else {
+        prevCamPos.copy(camera.position);
+        prevTarget.copy(controls.target);
+        if (camAnim) {
+          const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+          const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          const arc = interpolateOrbitArc(
+            [camAnim.p0.x, camAnim.p0.y, camAnim.p0.z],
+            [camAnim.t0v.x, camAnim.t0v.y, camAnim.t0v.z],
+            [camAnim.p1.x, camAnim.p1.y, camAnim.p1.z],
+            [camAnim.t1v.x, camAnim.t1v.y, camAnim.t1v.z],
+            ease,
+          );
+          camera.position.set(...arc.pos);
+          controls.target.set(...arc.target);
+          if (t >= 1) {
+            camAnim = null;
+            controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+          }
+        } else if (wheelZoomRemaining !== 0) {
+          const { step, nextRemaining } = computeWheelZoomStep(
+            wheelZoomRemaining,
+            dt,
+            WHEEL_ZOOM_DECAY_RATE,
+            WHEEL_ZOOM_EPSILON,
+          );
+          wheelZoomRemaining = nextRemaining;
+          const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
+          if (!applySmoothCursorZoom(camera, controls, step, wheelZoomNdcX, wheelZoomNdcY, minCamY)) {
+            wheelZoomRemaining = 0;
+          }
+        }
+        controls.dampingFactor = computeOrbitDampingFactor(dt, ORBIT_DAMPING_RATE);
+        controls.update();
+        if (!camAnim) {
+          const minTargetY = currentView.xray ? -maxBasementDepth : 0;
+          const [cx, cy, cz] = clampOrbitTarget(
+            [controls.target.x, controls.target.y, controls.target.z],
+            data.centerX,
+            data.centerZ,
+            maxPanRadius,
+            minTargetY,
+            maxTargetY,
+          );
+          const clampDx = cx - controls.target.x;
+          const clampDy = cy - controls.target.y;
+          const clampDz = cz - controls.target.z;
+          if (clampDx !== 0 || clampDy !== 0 || clampDz !== 0) {
+            controls.target.set(cx, cy, cz);
+            camera.position.x += clampDx;
+            camera.position.y += clampDy;
+            camera.position.z += clampDz;
+          }
+          const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
+          if (camera.position.y < minCamY) {
+            camera.position.y = minCamY;
+            camera.lookAt(controls.target);
+          }
+        }
+        syncFog();
+        renderer.render(scene, camera);
+        if (domPins) {
+          syncDomPins(domPins, camera, projVec, viewW, viewH, currentView.showLabels, currentView.showContext);
+        }
+        lastCompassDeg = syncCompassDial(callbacks.compassElement, camera.position, controls.target, lastCompassDeg);
+        moved = camera.position.distanceToSquared(prevCamPos) > 1e-7
+          || controls.target.distanceToSquared(prevTarget) > 1e-7;
       }
-      controls.dampingFactor = computeOrbitDampingFactor(dt, ORBIT_DAMPING_RATE);
-      controls.update();
-      if (!camAnim) {
-        const minTargetY = currentView.xray ? -maxBasementDepth : 0;
-        const [cx, cy, cz] = clampOrbitTarget(
-          [controls.target.x, controls.target.y, controls.target.z],
-          data.centerX,
-          data.centerZ,
-          maxPanRadius,
-          minTargetY,
-          maxTargetY,
-        );
-        const clampDx = cx - controls.target.x;
-        const clampDy = cy - controls.target.y;
-        const clampDz = cz - controls.target.z;
-        if (clampDx !== 0 || clampDy !== 0 || clampDz !== 0) {
-          controls.target.set(cx, cy, cz);
-          camera.position.x += clampDx;
-          camera.position.y += clampDy;
-          camera.position.z += clampDz;
-        }
-        const minCamY = currentView.xray ? -maxBasementDepth : DEFAULT_MIN_CAM_Y;
-        if (camera.position.y < minCamY) {
-          camera.position.y = minCamY;
-          camera.lookAt(controls.target);
-        }
-      }
-      syncFog();
-      renderer.render(scene, camera);
-      if (domPins) {
-        syncDomPins(domPins, camera, projVec, viewW, viewH, currentView.showLabels, currentView.showContext);
-      }
-      lastCompassDeg = syncCompassDial(callbacks.compassElement, camera.position, controls.target, lastCompassDeg);
-      moved = camera.position.distanceToSquared(prevCamPos) > 1e-7
-        || controls.target.distanceToSquared(prevTarget) > 1e-7;
     } finally {
       rendering = false;
     }
@@ -468,6 +615,13 @@ export function mountProgress3DScene(
   };
 
   const setCameraPreset = (preset: CameraPreset): void => {
+    if (preset === 'top') {
+      enterPlanMode();
+      return;
+    }
+    if (planMode) {
+      exitPlanMode(true);
+    }
     wheelZoomRemaining = 0;
     const next = getPresetPose(preset);
     camAnim = {
@@ -482,6 +636,12 @@ export function mountProgress3DScene(
   };
 
   const alignNorth = (): void => {
+    if (planMode) {
+      wheelZoomRemaining = 0;
+      configurePlanCamera(true);
+      scheduleRender();
+      return;
+    }
     wheelZoomRemaining = 0;
     const dx = camera.position.x - controls.target.x;
     const dy = camera.position.y - controls.target.y;
@@ -520,10 +680,7 @@ export function mountProgress3DScene(
     env.amenityMat.color.setHex(dark ? 0x2C3547 : 0xEAE7DF);
     contextMat.color.setHex(dark ? 0x2B3447 : 0xECEAE4);
     wireEdgeMat.color.setHex(dark ? 0x64748B : 0x94A3B8);
-    pouredLineMat.color.setHex(dark ? 0x0F172A : 0x3F3F46);
-    pouredLineMat.opacity = dark ? 0.26 : 0.22;
-    pouredMajorLineMat.color.setHex(dark ? 0x090D16 : 0x18181B);
-    pouredMajorLineMat.opacity = dark ? 0.68 : 0.60;
+    syncPlanVisualStyle(dark);
     basementLineMat.color.setHex(dark ? 0xCBD5E1 : 0x334155);
     basementLineMat.opacity = dark ? 0.42 : 0.36;
     hemiLight.groundColor.setHex(dark ? 0x334155 : 0xD9D4C7);
@@ -595,6 +752,9 @@ export function mountProgress3DScene(
       || prev.showContext !== next.showContext;
     const darkChanged = !prev || (prev.theme === 'dark') !== dark;
     if (envChanged) applyThemeAndSun(next);
+    if (planMode && prev && prev.showContext !== next.showContext) {
+      configurePlanCamera(Math.abs(orthoCamera.zoom - 1) < 0.02);
+    }
 
     const basisDays = parseYmdDays(next.basis) ?? 0;
     const usedMonths = new Map<string, string>();
@@ -688,7 +848,7 @@ export function mountProgress3DScene(
     }
 
     dirtyBatches.forEach(batch => {
-      syncFloorBatch(batch, dark, hoveredEntry);
+      syncFloorBatch(batch, dark, hoveredEntry, planMode);
     });
 
     const envShadowChanged = !prev
@@ -699,7 +859,7 @@ export function mountProgress3DScene(
     if (envShadowChanged || shadowGeometryChanged) pendingShadowUpdate = true;
 
     const now = performance.now();
-    if (pendingShadowUpdate && (!next.playing || envShadowChanged || stoppedPlaying || now - lastShadowUpdateAt >= 140)) {
+    if (pendingShadowUpdate && !planMode && (!next.playing || envShadowChanged || stoppedPlaying || now - lastShadowUpdateAt >= 140)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdateAt = now;
       pendingShadowUpdate = false;
@@ -719,7 +879,7 @@ export function mountProgress3DScene(
     if (!rectW || !rectH) return;
     pointer.x = ((pendingClientX - rectLeft) / rectW) * 2 - 1;
     pointer.y = -((pendingClientY - rectTop) / rectH) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
+    raycaster.setFromCamera(pointer, getActiveCamera());
     const activeTargets = built.interactMeshes.filter(m => {
       if (!m.visible || m.count <= 0) return false;
       const batch = (m.userData as { batch?: FloorBatch }).batch;
@@ -763,12 +923,25 @@ export function mountProgress3DScene(
     camAnim = null;
     controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     renderer.domElement.style.cursor = 'grabbing';
-    callbacks.onManualCamera?.();
+    if (planMode) {
+      planDragPointerId = e.pointerId;
+      planDragStartX = e.clientX;
+      planDragStartY = e.clientY;
+      planDragLastX = e.clientX;
+      planDragLastY = e.clientY;
+      planDragKind = e.button === 2 ? 'pan' : 'exit';
+    } else {
+      callbacks.onManualCamera?.();
+    }
     clearHoverUi();
     scheduleRender();
   };
   const onPointerUp = (e: PointerEvent): void => {
     if (!activePointers.delete(e.pointerId)) return;
+    if (e.pointerId === planDragPointerId) {
+      planDragKind = 'none';
+      planDragPointerId = -1;
+    }
     pointerDown = activePointers.size > 0;
     if (!pointerDown) {
       renderer.domElement.style.cursor = 'grab';
@@ -778,12 +951,14 @@ export function mountProgress3DScene(
   const onWindowBlur = (): void => {
     if (activePointers.size === 0) return;
     activePointers.clear();
+    planDragKind = 'none';
+    planDragPointerId = -1;
     pointerDown = false;
     renderer.domElement.style.cursor = 'grab';
     scheduleRender();
   };
   const onWheel = (e: WheelEvent): void => {
-    if (disposed || !controls.enabled || !controls.enableZoom) return;
+    if (disposed || (!controls.enabled && !planMode) || !controls.enableZoom) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     const rawDelta = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
@@ -794,8 +969,10 @@ export function mountProgress3DScene(
       wheelZoomNdcY = -((e.clientY - rectTop) / rectH) * 2 + 1;
     }
     camAnim = null;
-    controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
-    callbacks.onManualCamera?.();
+    if (!planMode) {
+      controls.maxPolarAngle = currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+      callbacks.onManualCamera?.();
+    }
     wheelZoomRemaining = accumulateWheelZoomRemaining(
       wheelZoomRemaining,
       (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX,
@@ -804,6 +981,31 @@ export function mountProgress3DScene(
     scheduleRender();
   };
   const onPointerMove = (e: PointerEvent): void => {
+    if (planMode && pointerDown && e.pointerId === planDragPointerId) {
+      if (planDragKind === 'pan') {
+        const dxPx = e.clientX - planDragLastX;
+        const dyPx = e.clientY - planDragLastY;
+        planDragLastX = e.clientX;
+        planDragLastY = e.clientY;
+        if (rectW > 0 && rectH > 0) {
+          const nextCx = planCenterX - (dxPx * planHalfW * 2) / (rectW * orthoCamera.zoom);
+          const nextCz = planCenterZ - (dyPx * planHalfH * 2) / (rectH * orthoCamera.zoom);
+          const [clampedX, , clampedZ] = clampOrbitTarget([nextCx, 0, nextCz], data.centerX, data.centerZ, maxPanRadius, 0, 0);
+          planCenterX = clampedX;
+          planCenterZ = clampedZ;
+          const orthoY = Math.max(400, built.maxHeight + 250);
+          orthoCamera.position.set(planCenterX, orthoY, planCenterZ);
+          orthoCamera.lookAt(planCenterX, 0, planCenterZ);
+          scheduleRender();
+        }
+        return;
+      }
+      if (planDragKind === 'exit' && Math.hypot(e.clientX - planDragStartX, e.clientY - planDragStartY) >= 6) {
+        exitPlanMode(true);
+        callbacks.onManualCamera?.();
+      }
+      return;
+    }
     if (pointerDown || e.pointerType === 'touch') return;
     pendingClientX = e.clientX;
     pendingClientY = e.clientY;
@@ -811,6 +1013,9 @@ export function mountProgress3DScene(
     if (hoverRafId === 0) {
       hoverRafId = requestAnimationFrame(flushHover);
     }
+  };
+  const onContextMenu = (e: MouseEvent): void => {
+    if (planMode) e.preventDefault();
   };
   const onPointerLeave = (): void => {
     if (hoveredEntry?.poured) {
@@ -840,7 +1045,7 @@ export function mountProgress3DScene(
   const onWebGLContextRestored = (): void => {
     if (disposed) return;
     contextLost = false;
-    controls.enabled = true;
+    controls.enabled = !planMode;
     renderer.shadowMap.needsUpdate = true;
     prevView = null;
     update(currentView);
@@ -858,6 +1063,7 @@ export function mountProgress3DScene(
   window.addEventListener('blur', onWindowBlur);
   renderer.domElement.addEventListener('pointermove', onPointerMove);
   renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+  renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
   const resizeObserver = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver(() => {
@@ -872,6 +1078,7 @@ export function mountProgress3DScene(
       }
       renderer.setSize(w, h);
       syncViewportMetrics();
+      if (planMode) configurePlanCamera(false);
       scheduleRender();
     })
     : null;
@@ -884,11 +1091,12 @@ export function mountProgress3DScene(
   });
 
   const captureCurrentCanvas = (options: Progress3DExportOptions, compassDeg: number): string | null => {
-    renderer.render(scene, camera);
+    const activeCam = getActiveCamera();
+    renderer.render(scene, activeCam);
     return export3DCanvasPng({
       srcCanvas: renderer.domElement,
       anchors: built.anchors,
-      camera,
+      camera: activeCam,
       projVec,
       theme: currentView.theme,
       showLabels: currentView.showLabels,
@@ -899,15 +1107,17 @@ export function mountProgress3DScene(
 
   const exportPng = (options: Progress3DExportOptions): string | null => {
     if (disposed || contextLost) return null;
-    if (pendingShadowUpdate) {
+    if (pendingShadowUpdate && !planMode) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdateAt = performance.now();
       pendingShadowUpdate = false;
     }
-    const compassDeg = compute3DCompassDegrees(
-      camera.position.x - controls.target.x,
-      camera.position.z - controls.target.z,
-    );
+    const compassDeg = planMode
+      ? 0
+      : compute3DCompassDegrees(
+        camera.position.x - controls.target.x,
+        camera.position.z - controls.target.z,
+      );
     const prevDpr = renderer.getPixelRatio();
     const gl = renderer.getContext();
     const maxRb = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
@@ -930,7 +1140,7 @@ export function mountProgress3DScene(
       renderer.setSize(viewW, viewH, false);
       wireEdgeMat.opacity = Math.min(0.62, prevWireOpacity * lineBoost);
       contextEdgeMat.opacity = Math.min(0.68, prevCtxEdgeOpacity * lineBoost);
-      pouredLineMat.opacity = Math.min(0.44, prevPouredLineOpacity * lineBoost);
+      pouredLineMat.opacity = Math.min(planMode ? 0.88 : 0.44, prevPouredLineOpacity * lineBoost);
       pouredMajorLineMat.opacity = Math.min(0.88, prevPouredMajorOpacity * lineBoost);
       basementLineMat.opacity = Math.min(0.62, prevBasementLineOpacity * lineBoost);
       result = captureCurrentCanvas(options, compassDeg);
@@ -945,7 +1155,7 @@ export function mountProgress3DScene(
       renderer.setPixelRatio(prevDpr);
       renderer.setSize(viewW, viewH, false);
       if (result && !disposed && !contextLost) {
-        renderer.render(scene, camera);
+        renderer.render(scene, getActiveCamera());
       }
     }
     if (result) return result;
@@ -978,6 +1188,7 @@ export function mountProgress3DScene(
     activePointers.clear();
     renderer.domElement.removeEventListener('pointermove', onPointerMove);
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.removeEventListener('contextmenu', onContextMenu);
     controls.dispose();
     restorePointerCapture();
     callbacks.labelsContainer?.replaceChildren();

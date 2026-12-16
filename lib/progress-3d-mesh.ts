@@ -45,6 +45,7 @@ export interface FloorBatch {
   pouredBasementLines: THREE.LineSegments | null;
   pouredBasementPosAttr: THREE.BufferAttribute | null;
   perimeterTemplate: Float32Array;
+  isPenthouse: boolean;
   entries: FloorMeshEntry[];
   boundsDirty: boolean;
 }
@@ -225,6 +226,7 @@ function createFloorBatch(
   },
   parent: THREE.Group,
   disposables: SceneDisposables,
+  isPenthouse = false,
 ): FloorBatch {
   const cap = Math.max(1, floorCapacity);
   const unitGeo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 1 });
@@ -303,6 +305,7 @@ function createFloorBatch(
     pouredBasementLines: basement?.lines ?? null,
     pouredBasementPosAttr: basement?.attr ?? null,
     perimeterTemplate,
+    isPenthouse,
     entries: [],
     boundsDirty: true,
   };
@@ -328,6 +331,7 @@ export function syncFloorBatch(
   batch: FloorBatch,
   dark: boolean,
   hoveredEntry: FloorMeshEntry | null,
+  planMode = false,
 ): void {
   const slabColor = dark ? COLOR_SLAB_DARK : COLOR_SLAB_LIGHT;
   let pouredCount = 0;
@@ -345,57 +349,100 @@ export function syncFloorBatch(
     ? (batch.pouredBasementPosAttr.array as Float32Array)
     : null;
 
-  for (const entry of batch.entries) {
-    entry.pouredSlot = -1;
-    if (entry.poured) {
+  if (planMode) {
+    let topPoured: FloorMeshEntry | null = null;
+    let firstGlass: FloorMeshEntry | null = null;
+    for (const entry of batch.entries) {
+      entry.pouredSlot = -1;
+      if (entry.poured) {
+        if (!topPoured || (!entry.isBasement && topPoured.isBasement) || (entry.isBasement === topPoured.isBasement && entry.stage.order > topPoured.stage.order)) {
+          topPoured = entry;
+        }
+      } else if (entry.showGlass && !firstGlass) {
+        firstGlass = entry;
+      }
+    }
+    if (topPoured) {
       const slot = pouredCount++;
-      entry.pouredSlot = slot;
-      batch.pouredSlots[slot] = entry;
-      tmpPos.set(0, entry.y, 0);
-      tmpScale.set(1, entry.bodyH, 1);
+      topPoured.pouredSlot = slot;
+      batch.pouredSlots[slot] = topPoured;
+      tmpPos.set(0, topPoured.y, 0);
+      tmpScale.set(1, topPoured.bodyH, 1);
       tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
       batch.pouredInst.setMatrixAt(slot, tmpMatrix);
-      if (hoveredEntry === entry) {
-        tmpColor.copy(entry.baseColor).lerp(COLOR_HOVER_ACCENT, 0.55);
+      if (hoveredEntry === topPoured) {
+        tmpColor.copy(topPoured.baseColor).lerp(COLOR_HOVER_ACCENT, 0.55);
         batch.pouredInst.setColorAt(slot, tmpColor);
       } else {
-        batch.pouredInst.setColorAt(slot, entry.baseColor);
+        batch.pouredInst.setColorAt(slot, topPoured.baseColor);
       }
-      if (entry.slabY !== null) {
-        const sSlot = pouredCount++;
-        batch.pouredSlots[sSlot] = entry;
-        tmpPos.set(0, entry.slabY, 0);
-        tmpScale.set(1, SLAB_BAND_H, 1);
-        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-        batch.pouredInst.setMatrixAt(sSlot, tmpMatrix);
-        batch.pouredInst.setColorAt(sSlot, entry.isTopPoured ? COLOR_ACTIVE_CAP : slabColor);
-
-        if (!entry.isBasement && !entry.isTopPoured && perim.length > 0) {
-          const lineY = entry.slabY + SLAB_BAND_H;
-          const isMajorFloor = entry.stage.order > 0 && entry.stage.order < 1000 && entry.stage.order % 5 === 0;
-          if (isMajorFloor) {
-            majorOffset = appendPerimeterAtY(majorArr, majorOffset, perim, lineY);
-          } else {
-            minorOffset = appendPerimeterAtY(minorArr, minorOffset, perim, lineY);
-          }
-        }
-      } else if (entry.isBasement && !entry.isTopPoured && perim.length > 0 && basementArr) {
-        basementOffset = appendPerimeterAtY(basementArr, basementOffset, perim, entry.y + entry.bodyH);
+      if (perim.length > 0) {
+        majorOffset = appendPerimeterAtY(majorArr, majorOffset, perim, topPoured.y + topPoured.bodyH + 0.06);
       }
-    } else if (entry.showGlass) {
+    } else if (firstGlass && !batch.isPenthouse) {
       const gSlot = glassCount++;
-      batch.glassSlots[gSlot] = entry;
-      tmpPos.set(0, entry.y, 0);
-      tmpScale.set(1, entry.bodyH, 1);
+      batch.glassSlots[gSlot] = firstGlass;
+      tmpPos.set(0, firstGlass.y, 0);
+      tmpScale.set(1, firstGlass.bodyH, 1);
       tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
       batch.glassInst.setMatrixAt(gSlot, tmpMatrix);
+      if (perim.length > 0) {
+        minorOffset = appendPerimeterAtY(minorArr, minorOffset, perim, firstGlass.y + firstGlass.bodyH + 0.06);
+      }
     }
+  } else {
+    for (const entry of batch.entries) {
+      entry.pouredSlot = -1;
+      if (entry.poured) {
+        const slot = pouredCount++;
+        entry.pouredSlot = slot;
+        batch.pouredSlots[slot] = entry;
+        tmpPos.set(0, entry.y, 0);
+        tmpScale.set(1, entry.bodyH, 1);
+        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+        batch.pouredInst.setMatrixAt(slot, tmpMatrix);
+        if (hoveredEntry === entry) {
+          tmpColor.copy(entry.baseColor).lerp(COLOR_HOVER_ACCENT, 0.55);
+          batch.pouredInst.setColorAt(slot, tmpColor);
+        } else {
+          batch.pouredInst.setColorAt(slot, entry.baseColor);
+        }
+        if (entry.slabY !== null) {
+          const sSlot = pouredCount++;
+          batch.pouredSlots[sSlot] = entry;
+          tmpPos.set(0, entry.slabY, 0);
+          tmpScale.set(1, SLAB_BAND_H, 1);
+          tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+          batch.pouredInst.setMatrixAt(sSlot, tmpMatrix);
+          batch.pouredInst.setColorAt(sSlot, entry.isTopPoured ? COLOR_ACTIVE_CAP : slabColor);
 
-    if (entry.showEdge && tpl.length > 0) {
-      for (let k = 0; k < tpl.length; k += 3) {
-        wireArr[wireOffset++] = tpl[k];
-        wireArr[wireOffset++] = entry.y + tpl[k + 1] * entry.bodyH;
-        wireArr[wireOffset++] = tpl[k + 2];
+          if (!entry.isBasement && !entry.isTopPoured && perim.length > 0) {
+            const lineY = entry.slabY + SLAB_BAND_H;
+            const isMajorFloor = entry.stage.order > 0 && entry.stage.order < 1000 && entry.stage.order % 5 === 0;
+            if (isMajorFloor) {
+              majorOffset = appendPerimeterAtY(majorArr, majorOffset, perim, lineY);
+            } else {
+              minorOffset = appendPerimeterAtY(minorArr, minorOffset, perim, lineY);
+            }
+          }
+        } else if (entry.isBasement && !entry.isTopPoured && perim.length > 0 && basementArr) {
+          basementOffset = appendPerimeterAtY(basementArr, basementOffset, perim, entry.y + entry.bodyH);
+        }
+      } else if (entry.showGlass) {
+        const gSlot = glassCount++;
+        batch.glassSlots[gSlot] = entry;
+        tmpPos.set(0, entry.y, 0);
+        tmpScale.set(1, entry.bodyH, 1);
+        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+        batch.glassInst.setMatrixAt(gSlot, tmpMatrix);
+      }
+
+      if (entry.showEdge && tpl.length > 0) {
+        for (let k = 0; k < tpl.length; k += 3) {
+          wireArr[wireOffset++] = tpl[k];
+          wireArr[wireOffset++] = entry.y + tpl[k + 1] * entry.bodyH;
+          wireArr[wireOffset++] = tpl[k + 2];
+        }
       }
     }
   }
@@ -678,7 +725,7 @@ export function createBuildingMeshes(
       const phPerim = item.penthousePolygon
         ? buildPerimeterTemplate(item.penthousePolygon)
         : buildPerimeterTemplate(item.polygon, 0.56, [item.cx, item.cy]);
-      phBatch = createFloorBatch(phShape, phPerim, phStages.length, 0, shared, activeGroup, disposables);
+      phBatch = createFloorBatch(phShape, phPerim, phStages.length, 0, shared, activeGroup, disposables, true);
       batches.push(phBatch);
       interactMeshes.push(phBatch.pouredInst, phBatch.glassInst);
     }
