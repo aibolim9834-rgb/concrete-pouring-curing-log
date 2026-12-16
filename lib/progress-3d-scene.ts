@@ -20,6 +20,7 @@ import {
   Progress3DMode,
   Progress3DSun,
   Progress3DTheme,
+  resolve3DFloorHighlight,
   Resolved3DScene,
   todayYmd,
 } from './progress-3d';
@@ -773,6 +774,7 @@ export function mountProgress3DScene(
           if (!bTop || entry.stage.order > bTop.order) bTop = entry.stage;
         }
       }
+      const isBuildingComplete = anchor.floors.length > 0 && bDone >= anchor.floors.length;
       if (darkChanged) {
         for (const batch of anchor.batches) dirtyBatches.add(batch);
       }
@@ -783,7 +785,13 @@ export function mountProgress3DScene(
         const showBasement = entry.isBasement ? next.xray : true;
         const nextPoured = poured && showBasement;
         const nextTopPoured = nextPoured && Boolean(bTop && entry.stage.id === bTop.id);
-        const isRecent = poured && recDays !== null && basisDays - recDays >= 0 && basisDays - recDays <= 21;
+        const { isRecent, isActiveCap: nextActiveCap } = resolve3DFloorHighlight(
+          poured,
+          recDays,
+          basisDays,
+          nextTopPoured,
+          isBuildingComplete,
+        );
 
         let nextColor = entry.baseColor;
         let nextShowGlass = false;
@@ -811,6 +819,7 @@ export function mountProgress3DScene(
         const stateChanged = !entry.initialized
           || entry.poured !== nextPoured
           || entry.isTopPoured !== nextTopPoured
+          || entry.isActiveCap !== nextActiveCap
           || entry.showGlass !== nextShowGlass
           || entry.showEdge !== nextShowEdge
           || colorChanged;
@@ -818,6 +827,7 @@ export function mountProgress3DScene(
         if (entry.poured !== nextPoured) shadowGeometryChanged = true;
         entry.poured = nextPoured;
         entry.isTopPoured = nextTopPoured;
+        entry.isActiveCap = nextActiveCap;
         entry.showGlass = nextShowGlass;
         entry.showEdge = nextShowEdge;
         entry.rec = rec;

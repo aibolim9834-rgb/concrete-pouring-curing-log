@@ -1414,3 +1414,24 @@ export function computeXrayExitPose(
     target: [target[0], nextTargetY, target[2]],
   };
 }
+
+/** 3D 동·층의 최근 타설(주황) 강조와 최상단 활성 지붕 덮개 표시 여부를 판별한다. 100% 완공 동은 모두 끈다. */
+export function resolve3DFloorHighlight(
+  poured: boolean,
+  recDays: number | null,
+  basisDays: number,
+  isTopPoured: boolean,
+  isBuildingComplete: boolean,
+): { isRecent: boolean; isActiveCap: boolean } {
+  if (isBuildingComplete) {
+    return { isRecent: false, isActiveCap: false };
+  }
+  const isRecent = poured
+    && recDays !== null
+    && basisDays - recDays >= 0
+    && basisDays - recDays <= 21;
+  return {
+    isRecent,
+    isActiveCap: isTopPoured,
+  };
+}

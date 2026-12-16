@@ -62,6 +62,7 @@ export interface FloorMeshEntry {
   isBasement: boolean;
   poured: boolean;
   isTopPoured: boolean;
+  isActiveCap: boolean;
   showGlass: boolean;
   showEdge: boolean;
   initialized: boolean;
@@ -414,7 +415,7 @@ export function syncFloorBatch(
           tmpScale.set(1, SLAB_BAND_H, 1);
           tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
           batch.pouredInst.setMatrixAt(sSlot, tmpMatrix);
-          batch.pouredInst.setColorAt(sSlot, entry.isTopPoured ? COLOR_ACTIVE_CAP : slabColor);
+          batch.pouredInst.setColorAt(sSlot, entry.isActiveCap ? COLOR_ACTIVE_CAP : slabColor);
 
           if (!entry.isBasement && !entry.isTopPoured && perim.length > 0) {
             const lineY = entry.slabY + SLAB_BAND_H;
@@ -644,6 +645,7 @@ function buildFloorEntry(
     isBasement,
     poured: false,
     isTopPoured: false,
+    isActiveCap: false,
     showGlass: false,
     showEdge: false,
     initialized: false,

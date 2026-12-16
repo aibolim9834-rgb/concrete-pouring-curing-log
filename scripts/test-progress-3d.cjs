@@ -428,6 +428,23 @@ await check('resolves PNG dong label collisions without overlap and builds theme
   assert(planWithCtx.halfW > planPc.halfW, 'including distant context buildings expands plan frustum');
   assert(planWithCtx.cx > 20, 'including east context shifts plan center east');
 
+  // 100% completed building highlight suppression (removes orange recent tint & active cap)
+  const inProgressRecent = p3d.resolve3DFloorHighlight(true, 100, 110, true, false);
+  assert.equal(inProgressRecent.isRecent, true);
+  assert.equal(inProgressRecent.isActiveCap, true);
+  const inProgressOldTop = p3d.resolve3DFloorHighlight(true, 70, 110, true, false);
+  assert.equal(inProgressOldTop.isRecent, false);
+  assert.equal(inProgressOldTop.isActiveCap, true);
+  const inProgressLower = p3d.resolve3DFloorHighlight(true, 70, 110, false, false);
+  assert.equal(inProgressLower.isRecent, false);
+  assert.equal(inProgressLower.isActiveCap, false);
+  const completedTodayPh2 = p3d.resolve3DFloorHighlight(true, 110, 110, true, true);
+  assert.equal(completedTodayPh2.isRecent, false);
+  assert.equal(completedTodayPh2.isActiveCap, false);
+  const completedSimLater = p3d.resolve3DFloorHighlight(true, 110, 174, true, true);
+  assert.equal(completedSimLater.isRecent, false);
+  assert.equal(completedSimLater.isActiveCap, false);
+
   // 3D view preferences storage round-trip, validation, and resilience
   const mem = new Map();
   const mockStorage = {
