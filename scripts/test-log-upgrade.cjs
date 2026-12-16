@@ -2999,6 +2999,79 @@ function uiHarness(file, name, props, extra = {}) {
     tree=render();
     assert.equal(all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-retry-bar')).length,0);
   });
+  await check('SitePhotos viewer shows cached thumbnail immediately, swaps to direct presigned URL on load, recovers on error, and preloads neighbors',async()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(v){return bucket.refs[refCursor++] ||= {current:v};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const p1={id:'vp1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'first.jpg',size:100,createdAt:1000};
+    const p2={id:'vp2',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'second.jpg',size:100,createdAt:2000};
+    const prefetchedOriginals=[], preloadedNeighbors=[];
+    let origUrlCalls=0;
+    const api=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>true},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{
+        listPhotos:async()=>[p1,p2],
+        photoBlob:async()=>({size:10}),
+        readCachedPhotoThumbnailBlob:()=>({size:5}),
+        photoOriginalUrl:async(_p,opts)=>{origUrlCalls++;return {url:opts?.refreshRow?'https://s3.test/reduced-2048.jpg':'https://s3.test/original.jpg',revoke:false};},
+        prefetchPhotoThumbnails:async()=>{},
+        prefetchPhotoOriginals:async list=>{prefetchedOriginals.push(list.map(p=>p.id));},
+        preloadPhotoOriginals:async list=>{preloadedNeighbors.push(list.map(p=>p.id));},
+        photoStorageUsage:async()=>null,photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],
+      },
+    },{URL:{createObjectURL:()=>'blob:thumb-fast',revokeObjectURL(){}},window:{location:{href:'https://app.test/photos',search:''},history:{replaceState(){}},addEventListener(){},removeEventListener(){}}});
+
+    // 1) Group expand triggers prefetchPhotoOriginals, and viewer open triggers preloadPhotoOriginals for next photo.
+    const renderSite=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.SitePhotos({site,onWorkPending(){}});};
+    renderSite();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    let tree=renderSite();
+    all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
+    same(prefetchedOriginals,[['vp1','vp2']]);
+    tree=renderSite();
+    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='vp1')[0].props.onOpen();
+    renderSite();
+    bucket.effects[bucket.effects.length-2]();
+    same(preloadedNeighbors,[['vp2']]);
+
+    // 2) PhotoImage viewer shows cached thumbnail immediately, preloads presigned URL hidden, swaps onLoad, and recovers once onError.
+    bucket={states:[],refs:[],effects:[]};
+    const renderViewerImg=()=>{cursor=0;refCursor=0;bucket.effects=[];return api.PhotoImage({photo:p1,original:true,onToggleZoom(){}});};
+    renderViewerImg();
+    bucket.effects[0]();
+    await new Promise(r=>setImmediate(r));
+    let imgTree=renderViewerImg();
+    let imgs=all(imgTree,n=>n.type==='img');
+    assert.equal(imgs.length,2,'cached thumbnail + hidden presigned original coexist until loaded');
+    assert.equal(imgs[0].props.src,'blob:thumb-fast');
+    assert.equal(imgs[1].props.src,'https://s3.test/original.jpg');
+    assert.equal(imgs[1].props.className,'photo-well-preload');
+    // Error triggers 1 automatic refreshRow recovery.
+    imgs[1].props.onError();
+    await new Promise(r=>setImmediate(r));
+    imgTree=renderViewerImg();
+    imgs=all(imgTree,n=>n.type==='img');
+    assert.equal(origUrlCalls,2);
+    assert.equal(imgs[1].props.src,'https://s3.test/reduced-2048.jpg');
+    // onLoad removes thumbnail overlay and exposes high-res original.
+    imgs[1].props.onLoad();
+    imgTree=renderViewerImg();
+    imgs=all(imgTree,n=>n.type==='img');
+    assert.equal(imgs.length,1);
+    assert.equal(imgs[0].props.src,'https://s3.test/reduced-2048.jpg');
+    assert.equal(imgs[0].props.className,'is-zoom-in');
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

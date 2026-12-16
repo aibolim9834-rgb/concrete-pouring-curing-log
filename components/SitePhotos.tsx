@@ -16,10 +16,13 @@ import {
   PendingArchive,
   photoArchive,
   photoHash,
+  photoOriginalUrl,
   photoStorageUsage,
   prefetchPhotoOriginals,
   prefetchPhotoThumbnails,
+  preloadPhotoOriginals,
   readCachedPhotoList,
+  readCachedPhotoThumbnailBlob,
   savePhoto,
   storageUsageLabel,
   updatePhotoLocation,
@@ -391,33 +394,133 @@ interface PhotoImageProps {
   onToggleZoom?: () => void;
 }
 
+async function resolveViewerOriginal(
+  photo: SitePhoto,
+  refreshRow = false,
+): Promise<{ url: string; revoke: boolean }> {
+  if (typeof photoOriginalUrl === 'function') {
+    return photoOriginalUrl(photo, refreshRow ? { refreshRow: true } : undefined);
+  }
+  const blob = await photoBlob(photo, true);
+  return { url: URL.createObjectURL(blob), revoke: true };
+}
+
+interface PhotoLoadCallbacks {
+  isActive: () => boolean;
+  onPreview: (url: string) => void;
+  onOriginal: (url: string, revoke: boolean) => void;
+  onError: () => void;
+}
+
+function startPhotoLoad(photo: SitePhoto, original: boolean, cb: PhotoLoadCallbacks): void {
+  if (!original) {
+    photoBlob(photo, false)
+      .then(blob => {
+        if (cb.isActive()) cb.onOriginal(URL.createObjectURL(blob), true);
+      })
+      .catch(() => {
+        if (cb.isActive()) cb.onError();
+      });
+    return;
+  }
+  const cachedThumb = typeof readCachedPhotoThumbnailBlob === 'function' ? readCachedPhotoThumbnailBlob(photo) : null;
+  if (cachedThumb) {
+    cb.onPreview(URL.createObjectURL(cachedThumb));
+  } else {
+    photoBlob(photo, false)
+      .then(blob => {
+        if (cb.isActive()) cb.onPreview(URL.createObjectURL(blob));
+      })
+      .catch(() => { /* 선표시 썸네일 실패는 원본 로딩에 영향을 주지 않음 */ });
+  }
+  resolveViewerOriginal(photo)
+    .then(res => {
+      if (!cb.isActive()) {
+        if (res.revoke) URL.revokeObjectURL(res.url);
+        return;
+      }
+      cb.onOriginal(res.url, res.revoke);
+    })
+    .catch(() => {
+      if (cb.isActive()) cb.onError();
+    });
+}
+
 export function PhotoImage({ photo, original = false, onOpen, zoom = false, onToggleZoom }: PhotoImageProps) {
   const [url, setUrl] = useState('');
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [originalLoaded, setOriginalLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const photoRef = useRef(photo);
   photoRef.current = photo;
+  const activeRef = useRef(false);
+  const errorRetriedRef = useRef(false);
+  const revokeOriginalRef = useRef('');
 
   useEffect(() => {
     let active = true;
-    let objectUrl = '';
+    activeRef.current = true;
+    errorRetriedRef.current = false;
+    let previewObjectUrl = '';
     setUrl('');
+    setPreviewUrl('');
+    setOriginalLoaded(false);
     setFailed(false);
-    photoBlob(photoRef.current, original)
-      .then(blob => {
-        if (active) {
-          objectUrl = URL.createObjectURL(blob);
-          setUrl(objectUrl);
-        }
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+    startPhotoLoad(photoRef.current, original, {
+      isActive: () => active,
+      onPreview: nextPreview => {
+        previewObjectUrl = nextPreview;
+        setPreviewUrl(nextPreview);
+      },
+      onOriginal: (nextUrl, revoke) => {
+        if (revoke) revokeOriginalRef.current = nextUrl;
+        setUrl(nextUrl);
+        if (revoke) setOriginalLoaded(true);
+      },
+      onError: () => setFailed(true),
+    });
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      activeRef.current = false;
+      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      if (revokeOriginalRef.current) {
+        URL.revokeObjectURL(revokeOriginalRef.current);
+        revokeOriginalRef.current = '';
+      }
     };
   }, [photo.id, photo.siteId, original, attempt]);
+
+  const handleOriginalError = (): void => {
+    if (!original || !url) return;
+    if (errorRetriedRef.current || typeof photoOriginalUrl !== 'function') {
+      setFailed(true);
+      return;
+    }
+    errorRetriedRef.current = true;
+    const prevUrl = url;
+    resolveViewerOriginal(photoRef.current, true)
+      .then(res => {
+        if (!activeRef.current) {
+          if (res.revoke) URL.revokeObjectURL(res.url);
+          return;
+        }
+        if (res.url === prevUrl) {
+          setFailed(true);
+          return;
+        }
+        if (revokeOriginalRef.current) {
+          URL.revokeObjectURL(revokeOriginalRef.current);
+          revokeOriginalRef.current = '';
+        }
+        if (res.revoke) revokeOriginalRef.current = res.url;
+        setUrl(res.url);
+        if (res.revoke) setOriginalLoaded(true);
+      })
+      .catch(() => {
+        if (activeRef.current) setFailed(true);
+      });
+  };
 
   if (failed) {
     return (
@@ -446,21 +549,41 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
       </button>
     );
   }
-  if (url) {
-    return (
-      <img
-        src={url}
-        alt={photo.name}
-        draggable={false}
-        loading={original ? 'eager' : 'lazy'}
-        decoding="async"
-        className={onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined}
-        title={onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined}
-        onClick={onToggleZoom}
-      />
-    );
-  }
-  return <span>불러오는 중…</span>;
+  const zoomClass = onToggleZoom ? (zoom ? 'is-zoom-out' : 'is-zoom-in') : undefined;
+  const zoomTitle = onToggleZoom ? (zoom ? '눌러서 맞춤 보기' : '눌러서 확대') : undefined;
+  const waitingOriginal = Boolean(original && previewUrl && !originalLoaded);
+  if (!url && !previewUrl) return <span>불러오는 중…</span>;
+  return (
+    <>
+      {waitingOriginal && (
+        <img
+          src={previewUrl}
+          alt={photo.name}
+          draggable={false}
+          loading="eager"
+          decoding="async"
+          className={zoomClass}
+          title={zoomTitle}
+          onClick={onToggleZoom}
+        />
+      )}
+      {url && (
+        <img
+          src={url}
+          alt={waitingOriginal ? '' : photo.name}
+          aria-hidden={waitingOriginal || undefined}
+          draggable={false}
+          loading={original ? 'eager' : 'lazy'}
+          decoding="async"
+          className={waitingOriginal ? 'photo-well-preload' : zoomClass}
+          title={waitingOriginal ? undefined : zoomTitle}
+          onClick={waitingOriginal ? undefined : onToggleZoom}
+          onLoad={original ? () => setOriginalLoaded(true) : undefined}
+          onError={original ? handleOriginalError : undefined}
+        />
+      )}
+    </>
+  );
 }
 
 interface PhotoLocationEditorProps {
@@ -807,11 +930,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     return () => well.removeEventListener('wheel', onWheel);
   }, [viewId]);
 
-  useEffect(() => {
-    onWorkPending?.(photoBusy);
-    return () => onWorkPending?.(false);
-  }, [photoBusy, onWorkPending]);
-
   // 타설 사진(logId 있음)은 타설일지 전용이므로 제외하고, 현재 사진함 구분만 표시합니다.
   const activeVault = photoVaultOf(vault);
   const own = photos.filter(p => !p.logId);
@@ -847,6 +965,28 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   const allDisplayedSelected = dayPhotos.length > 0 && dayPhotos.every(p => selected.includes(p.id));
   const viewIndex = dayPhotos.findIndex(p => p.id === viewId);
   const view = dayPhotos[viewIndex];
+  const nextViewPhoto = viewIndex >= 0 ? dayPhotos[viewIndex + 1] : undefined;
+  const prevViewPhoto = viewIndex > 0 ? dayPhotos[viewIndex - 1] : undefined;
+  const nextViewPhotoRef = useRef<SitePhoto | undefined>(undefined);
+  const prevViewPhotoRef = useRef<SitePhoto | undefined>(undefined);
+  nextViewPhotoRef.current = nextViewPhoto;
+  prevViewPhotoRef.current = prevViewPhoto;
+
+  // 뷰어에서 보고 있는 사진의 다음·이전 1장 원본을 백그라운드로 선행 로드합니다.
+  useEffect(() => {
+    if (!viewId || viewIndex < 0) return;
+    const neighbors = [nextViewPhotoRef.current, prevViewPhotoRef.current].filter(
+      (p): p is SitePhoto => Boolean(p),
+    );
+    if (neighbors.length) void preloadPhotoOriginals?.(neighbors);
+  }, [viewId, viewIndex, nextViewPhoto?.id, prevViewPhoto?.id]);
+
+  // 기존 테스트가 마지막 effect 인덱스로 onWorkPending을 호출하므로 맨 마지막 위치를 유지합니다.
+  useEffect(() => {
+    onWorkPending?.(photoBusy);
+    return () => onWorkPending?.(false);
+  }, [photoBusy, onWorkPending]);
+
   const viewArchive = view ? photoArchive(view) : undefined;
   const months = Array.from(
     new Set([
@@ -1937,7 +2077,10 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                   aria-expanded={expanded}
                   onClick={() => {
                     const nextDay = day === g.key ? '' : g.key;
-                    if (nextDay) void prefetchPhotoThumbnails?.(g.photos);
+                    if (nextDay) {
+                      void prefetchPhotoThumbnails?.(g.photos);
+                      void prefetchPhotoOriginals?.(g.photos);
+                    }
                     setDay(nextDay);
                     setSelected([]);
                     setBulkError('');

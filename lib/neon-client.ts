@@ -377,7 +377,33 @@ export function createNeonStorage(localOnly: boolean) {
   };
   return {
     from(_bucket: string) {
+      const presignDownload = async (
+        objectPath: string,
+        opts?: { signal?: AbortSignal; force?: boolean },
+      ): Promise<DbResult<string>> => {
+        if (localOnly) {
+          return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 다운로드를 보내지 않습니다.' } };
+        }
+        if (opts?.force) {
+          presignedUrlCache.delete(objectPath);
+        } else {
+          const cached = getCachedPresignUrl(objectPath);
+          if (cached) return { data: cached, error: null };
+        }
+        const qs = new URLSearchParams({ path: objectPath });
+        const presign = await callApi<{ url?: string }>(
+          `/api/storage/presign-download?${qs.toString()}`,
+          { method: 'GET' },
+          opts?.signal,
+        );
+        if (presign.error || !presign.data?.url) {
+          return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
+        }
+        setCachedPresignUrl(objectPath, presign.data.url);
+        return { data: presign.data.url, error: null };
+      };
       return {
+        presignDownload,
         async presignDownloads(
           paths: string[],
           opts?: { signal?: AbortSignal },
@@ -482,20 +508,11 @@ export function createNeonStorage(localOnly: boolean) {
           if (localOnly) {
             return { data: null, error: { code: 'LOCAL_ONLY', message: '로컬 전용 실행에서는 다운로드를 보내지 않습니다.' } };
           }
-          let signedUrl = getCachedPresignUrl(objectPath);
-          if (!signedUrl) {
-            const qs = new URLSearchParams({ path: objectPath });
-            const presign = await callApi<{ url?: string }>(
-              `/api/storage/presign-download?${qs.toString()}`,
-              { method: 'GET' },
-              opts?.signal,
-            );
-            if (presign.error || !presign.data?.url) {
-              return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
-            }
-            signedUrl = presign.data.url;
-            setCachedPresignUrl(objectPath, signedUrl);
+          const presign = await presignDownload(objectPath, opts);
+          if (presign.error || !presign.data) {
+            return { data: null, error: presign.error ?? { code: 'PRESIGN_FAILED', message: '다운로드 주소를 받지 못했습니다.' } };
           }
+          const signedUrl = presign.data;
           try {
             const getRes = await fetch(signedUrl, { method: 'GET', signal: opts?.signal });
             if (!getRes.ok) {

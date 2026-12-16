@@ -135,6 +135,13 @@ async function serverRows(site:string, shouldCancel?: () => boolean):Promise<Pho
 }
 const blobCache = new Map<string,Blob>();
 const BLOB_CACHE_MAX = 120;
+const RECENT_ORIGINAL_MAX_ITEMS = 12;
+const RECENT_ORIGINAL_MAX_BYTES = 40 * 1024 * 1024;
+const RECENT_ORIGINAL_TTL_MS = 10 * 60 * 1000;
+const recentOriginalCache = new Map<string, { blob: Blob; size: number; at: number }>();
+let recentOriginalBytes = 0;
+const PRELOADED_URL_MAX = 30;
+const preloadedImageUrls = new Set<string>();
 const UPLOAD_TIMEOUT_MS = 60_000;
 const THUMB_DISK_CACHE = 'cp-site-photo-thumbs-v1';
 const THUMB_DISK_CACHE_MAX = 300;
@@ -150,6 +157,44 @@ function setMemBlob(path: string, blob: Blob): void {
   const oldest = blobCache.keys().next().value;
   if (oldest) blobCache.delete(oldest);
  }
+}
+
+/** 방금 업로드한 원본 파일만 단기 메모리 캐시에 보관해 업로드 직후 재다운로드를 막습니다. */
+function setRecentOriginalBlob(path: string, blob: Blob, now = Date.now()): void {
+ const size = typeof blob.size === 'number' && blob.size > 0 ? blob.size : 0;
+ if (size > RECENT_ORIGINAL_MAX_BYTES) return;
+ const prev = recentOriginalCache.get(path);
+ if (prev) {
+  recentOriginalBytes = Math.max(0, recentOriginalBytes - prev.size);
+  recentOriginalCache.delete(path);
+ }
+ recentOriginalCache.set(path, { blob, size, at: now });
+ recentOriginalBytes += size;
+ while (recentOriginalCache.size > RECENT_ORIGINAL_MAX_ITEMS || recentOriginalBytes > RECENT_ORIGINAL_MAX_BYTES) {
+  const oldestKey = recentOriginalCache.keys().next().value;
+  if (!oldestKey) break;
+  const oldest = recentOriginalCache.get(oldestKey);
+  recentOriginalCache.delete(oldestKey);
+  if (oldest) recentOriginalBytes = Math.max(0, recentOriginalBytes - oldest.size);
+ }
+}
+
+function getRecentOriginalBlob(path: string, now = Date.now()): Blob | null {
+ const entry = recentOriginalCache.get(path);
+ if (!entry) return null;
+ if (now - entry.at > RECENT_ORIGINAL_TTL_MS) {
+  recentOriginalCache.delete(path);
+  recentOriginalBytes = Math.max(0, recentOriginalBytes - entry.size);
+  return null;
+ }
+ return entry.blob;
+}
+
+/** 뷰어 선표시용으로 메모리에 이미 적재된 썸네일 Blob을 동기 조회합니다. */
+export function readCachedPhotoThumbnailBlob(photo: Pick<SitePhoto, 'id'>): Blob | null {
+ if (!cloudStorageEnabled()) return null;
+ const thumbPath = rows.get(photo.id)?.thumbnail_path;
+ return thumbPath ? (blobCache.get(thumbPath) ?? null) : null;
 }
 
 async function readDiskThumb(path: string): Promise<Blob | null> {
@@ -229,7 +274,7 @@ export async function prefetchPhotoOriginals(photos: SitePhoto[]): Promise<void>
 }
 
 async function download(path:string){
- const cached=blobCache.get(path);
+ const cached=blobCache.get(path) ?? getRecentOriginalBlob(path);
  if(cached)return cached;
  const wait=pendingThumbPrefetch.get(path);
  if(wait){
@@ -289,6 +334,9 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob):Promise<v
  const {error}=await timed(signal=>supabase.from('site_photos').insert(row).abortSignal(signal),WRITE_TIMEOUT_MESSAGE);
  if(error){if(error.code==='23505')return cloudSave(photo,original,thumbnail);throw dbError('사진 정보 저장에 실패했습니다.',error,row);}
  rows.set(photo.id,row);
+ setMemBlob(row.thumbnail_path,thumbnail);
+ void writeDiskThumb(row.thumbnail_path,thumbnail);
+ setRecentOriginalBlob(row.original_path,original);
  clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
 }
@@ -341,6 +389,86 @@ export async function photoBlob(photo:SitePhoto,original=false){
   const {data,error}=await timed(signal=>supabase.from('site_photos').select('*').eq('id',photo.id).eq('site_id',photo.siteId).abortSignal(signal).single(),READ_TIMEOUT_MESSAGE);
   if(error||!data||data.original_path===row.original_path)throw e;
   rows.set(photo.id,data as PhotoRow);return download((data as PhotoRow).original_path);
+ }
+}
+
+export interface PhotoOriginalUrlResult {
+ url: string;
+ revoke: boolean;
+}
+
+async function resolvePhotoRow(photo: SitePhoto, refreshRow: boolean): Promise<PhotoRow> {
+ const existing = rows.get(photo.id);
+ if (existing && !refreshRow) {
+  if (existing.site_id !== photo.siteId) throw Error('사진 현장 정보가 일치하지 않습니다.');
+  return existing;
+ }
+ const { data, error } = await timed(
+  signal => supabase.from('site_photos').select('*').eq('id', photo.id).eq('site_id', photo.siteId).abortSignal(signal).single(),
+  READ_TIMEOUT_MESSAGE,
+ );
+ if (error || !data) throw dbError('서버의 사진 정보를 확인하지 못했습니다.', error);
+ const row = data as PhotoRow;
+ if (row.site_id !== photo.siteId) throw Error('사진 현장 정보가 일치하지 않습니다.');
+ rows.set(photo.id, row);
+ return row;
+}
+
+/** 뷰어 표시용 원본 주소를 반환합니다. 방금 업로드한 원본은 로컬 Blob URL, 서버 원본은 Presigned URL을 직접 제공합니다. */
+export async function photoOriginalUrl(
+ photo: SitePhoto,
+ options?: { refreshRow?: boolean },
+): Promise<PhotoOriginalUrlResult> {
+ if (!cloudStorageEnabled()) {
+  const blob = await local.photoBlob(photo, true);
+  return { url: URL.createObjectURL(blob), revoke: true };
+ }
+ const row = await resolvePhotoRow(photo, Boolean(options?.refreshRow));
+ const recent = getRecentOriginalBlob(row.original_path);
+ if (recent) {
+  return { url: URL.createObjectURL(recent), revoke: true };
+ }
+ const storageBucket = bucket() as {
+  presignDownload?: (path: string, opts?: { signal?: AbortSignal; force?: boolean }) => Promise<{ data: string | null; error: unknown }>;
+ };
+ if (typeof storageBucket.presignDownload === 'function') {
+  const { data, error } = await timed(
+   signal => storageBucket.presignDownload!(row.original_path, { signal, force: Boolean(options?.refreshRow) }),
+   READ_TIMEOUT_MESSAGE,
+  );
+  if (error || !data) throw dbError('서버 사진 주소를 불러오지 못했습니다.', error);
+  return { url: data, revoke: false };
+ }
+ const blob = await photoBlob(photo, true);
+ return { url: URL.createObjectURL(blob), revoke: true };
+}
+
+/** 뷰어 인접 사진(다음·이전 1장)의 원본을 브라우저 HTTP 캐시에 미리 적재합니다. */
+export async function preloadPhotoOriginals(photos: SitePhoto[]): Promise<void> {
+ if (!cloudStorageEnabled() || !photos.length || typeof Image === 'undefined') return;
+ const targets = photos.slice(0, 2);
+ try {
+  await prefetchPhotoOriginals(targets);
+  await Promise.all(targets.map(async photo => {
+   const row = rows.get(photo.id);
+   if (!row || getRecentOriginalBlob(row.original_path)) return;
+   const result = await photoOriginalUrl(photo);
+   if (result.revoke) {
+    URL.revokeObjectURL(result.url);
+    return;
+   }
+   if (preloadedImageUrls.has(result.url)) return;
+   preloadedImageUrls.add(result.url);
+   if (preloadedImageUrls.size > PRELOADED_URL_MAX) {
+    const oldest = preloadedImageUrls.values().next().value;
+    if (oldest) preloadedImageUrls.delete(oldest);
+   }
+   const img = new Image();
+   img.decoding = 'async';
+   img.src = result.url;
+  }));
+ } catch {
+  // 선행 로드는 보조 최적화이므로 실패 시 뷰어 진입 경로에서 정상 로드합니다.
  }
 }
 // 원본 보관 지연: photos of every site (not marked deleted) whose original still waits on the server for the office PC,

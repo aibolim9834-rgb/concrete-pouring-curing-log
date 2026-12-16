@@ -523,5 +523,74 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(rem.parsePositiveVolume('NaN'),0);
   assert.equal(rem.sumLogVolumes([{volume:12.3},{volume:'4.1'},{volume:0.2},{volume:''},{volume:null},{volume:-3},{volume:'bad'}]),16.6);
  });
+ await check('photoOriginalUrl uses direct presigned URLs, refreshes on archived path change, caches freshly uploaded originals, and preloads up to 2 neighbors',async()=>{
+  const origA=`${site.id}/pA/original-${'a'.repeat(64)}`;
+  const reducedA=`${site.id}/pA/reduced-2048-${'d'.repeat(64)}`;
+  const thumbA=`${site.id}/pA/thumbnail-${'b'.repeat(64)}`;
+  const origB=`${site.id}/pB/original-${'c'.repeat(64)}`;
+  const thumbB=`${site.id}/pB/thumbnail-${'e'.repeat(64)}`;
+  const origC=`${site.id}/pC/original-${'f'.repeat(64)}`;
+  const thumbC=`${site.id}/pC/thumbnail-${'0'.repeat(64)}`;
+  let currentPathA=origA;
+  const dbRows=[
+   {id:'pA',site_id:site.id,metadata:{id:'pA',siteId:site.id,name:'a.jpg'},original_path:origA,thumbnail_path:thumbA,original_hash:'a'.repeat(64)},
+   {id:'pB',site_id:site.id,metadata:{id:'pB',siteId:site.id,name:'b.jpg'},original_path:origB,thumbnail_path:thumbB,original_hash:'c'.repeat(64)},
+   {id:'pC',site_id:site.id,metadata:{id:'pC',siteId:site.id,name:'c.jpg'},original_path:origC,thumbnail_path:thumbC,original_hash:'f'.repeat(64)},
+  ];
+  const presignCalls=[], batchPresignCalls=[], preloadedSrcs=[];
+  let blobUrlSeq=0;
+  function FakeImage(){this.decoding='';Object.defineProperty(this,'src',{set(v){preloadedSrcs.push(v);},get(){return '';}});}
+  const mod=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    async loadSitePhotos(){return {data:dbRows,error:null};},
+    from(){
+     let targetId='', isInsert=false;
+     const q={
+      select(){return q;},insert(){isInsert=true;return q;},eq(col,val){if(col==='id')targetId=val;return q;},abortSignal(){return q;},
+      async maybeSingle(){return {data:null,error:null};},
+      async single(){return {data:{...dbRows.find(r=>r.id===targetId),original_path:targetId==='pA'?currentPathA:origB},error:null};},
+      then(resolve){return Promise.resolve({data:isInsert?{id:'new'}:null,error:null}).then(resolve);}
+     };
+     return q;
+    },
+    storage:{from(){return {
+     async presignDownload(p,opts){presignCalls.push({p,force:Boolean(opts?.force)});return {data:`https://s3.test/${p}${opts?.force?'?r=1':''}`,error:null};},
+     async presignDownloads(paths){batchPresignCalls.push(paths);return {data:Object.fromEntries(paths.map(p=>[p,`https://s3.test/${p}`])),error:null};},
+     async upload(p,blob){return {data:{path:p,etag:md5.md5Hex(new Uint8Array(await blob.arrayBuffer()))},error:null};},
+     async download(){throw new Error('should not download');}
+    };}}
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true,blobHash:async b=>String(await b.text()).padEnd(64,'1').slice(0,64),canonical:JSON.stringify},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{Blob,Image:FakeImage,URL:{createObjectURL:()=>`blob:recent-${++blobUrlSeq}`,revokeObjectURL(){}}});
+  const list=await mod.listPhotos(site.id);
+  // 1) Direct presigned URL for server photo, then refreshRow picks up archived reduced-2048 path.
+  const first=await mod.photoOriginalUrl(list[0]);
+  assert.equal(first.url,`https://s3.test/${origA}`);
+  assert.equal(first.revoke,false);
+  currentPathA=reducedA;
+  const refreshed=await mod.photoOriginalUrl(list[0],{refreshRow:true});
+  assert.equal(refreshed.url,`https://s3.test/${reducedA}?r=1`);
+  assert.equal(refreshed.revoke,false);
+  assert.equal(presignCalls[1].force,true);
+  // 2) Preload caps at 2 neighbors and deduplicates repeated URLs.
+  await mod.preloadPhotoOriginals([list[1],list[2],list[0]]);
+  assert.equal(batchPresignCalls.length,1);
+  assert.equal(batchPresignCalls[0].length,2);
+  assert.equal(preloadedSrcs.length,2);
+  await mod.preloadPhotoOriginals([list[1],list[2]]);
+  assert.equal(preloadedSrcs.length,2);
+  // 3) Freshly uploaded photo serves cached thumbnail and original without server download/presign.
+  const freshPhoto={id:'pFresh',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'fresh.jpg',size:5,createdAt:1};
+  const origBlob=new Blob(['orig1'],{type:'image/jpeg'});
+  const thumbBlob=new Blob(['thmb1'],{type:'image/jpeg'});
+  await mod.savePhoto(freshPhoto,origBlob,thumbBlob);
+  assert.equal(await mod.readCachedPhotoThumbnailBlob(freshPhoto).text(),'thmb1');
+  const presignCountBefore=presignCalls.length;
+  const freshUrl=await mod.photoOriginalUrl(freshPhoto);
+  assert.equal(freshUrl.revoke,true);
+  assert.equal(presignCalls.length,presignCountBefore);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
