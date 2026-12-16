@@ -139,7 +139,7 @@ export function prefetchViewData(
     prefetchApiGet(`/api/db/progress?${qs}`);
   } else if (view === 'photos') {
     prefetchApiGet(`/api/db/photos?${qs}`);
-    prefetchApiGet('/api/db/photos?mode=pending-archive');
+    prefetchApiGet('/api/db/photos?mode=pending-archive&summary=1');
     prefetchApiGet('/api/storage/usage');
   }
 }
@@ -185,6 +185,7 @@ async function executeSelect<T>(s: QueryState): Promise<DbResult<T>> {
     const qs = new URLSearchParams();
     if ('archived_at' in s.isNulls && s.isNulls.archived_at === null) {
       qs.set('mode', 'pending-archive');
+      qs.set('summary', '1');
     } else {
       if (s.eqs.id != null) qs.set('id', String(s.eqs.id));
       if (s.eqs.site_id != null) qs.set('siteId', String(s.eqs.site_id));

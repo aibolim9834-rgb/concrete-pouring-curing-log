@@ -421,6 +421,7 @@ async function cloudSave(photo:SitePhoto,original:Blob,thumbnail:Blob,viewer?:Bl
  }
  clearCachedPhotoList(photo.siteId);
  invalidatePhotoStorageUsageCache();
+ invalidatePendingArchiveCache();
 }
 async function migrate(site:string, shouldCancel?: () => boolean):Promise<PhotoRow[]|null>{
  const source=await local.listPhotos(site);
@@ -591,12 +592,71 @@ export async function preloadPhotoOriginals(photos: SitePhoto[]): Promise<void> 
 // 원본 보관 지연: photos of every site (not marked deleted) whose original still waits on the server for the office PC,
 // and when the oldest of them was uploaded. null in browser-only mode, where nothing is archived.
 export type PendingArchive={count:number;oldest:number};
-export async function pendingArchive():Promise<PendingArchive|null>{
- if(!cloudStorageEnabled())return null;
- const {data,error}=await timed(signal=>supabase.from('site_photos').select('created:metadata->createdAt,deleted:metadata->deletedAt').is('archived_at',null).abortSignal(signal).limit(10000),READ_TIMEOUT_MESSAGE);
- if(error)throw Error('원본 보관 상태를 불러오지 못했습니다. '+error.message);
- const waiting=((data??[]) as {created:unknown;deleted:unknown}[]).filter(r=>typeof r.deleted!=='number'&&typeof r.created==='number').map(r=>r.created as number);
+const PENDING_ARCHIVE_CACHE_KEY='cp_photo_pending_archive_cache_v1';
+const PENDING_ARCHIVE_CACHE_TTL_MS=5*60*1000;
+let pendingArchiveMemCache:{value:PendingArchive;at:number}|null=null;
+let pendingArchiveInFlight:Promise<PendingArchive|null>|null=null;
+
+function readCachedPendingArchive(now=Date.now()):PendingArchive|null{
+ if(pendingArchiveMemCache && now-pendingArchiveMemCache.at<=PENDING_ARCHIVE_CACHE_TTL_MS)return pendingArchiveMemCache.value;
+ if(typeof window==='undefined'||!window.localStorage)return null;
+ try{
+  const raw=window.localStorage.getItem(PENDING_ARCHIVE_CACHE_KEY);
+  if(!raw)return null;
+  const parsed=JSON.parse(raw) as {value?:PendingArchive;at?:number};
+  if(parsed?.value && typeof parsed.value.count==='number' && typeof parsed.value.oldest==='number' && typeof parsed.at==='number' && now-parsed.at<=PENDING_ARCHIVE_CACHE_TTL_MS){
+   pendingArchiveMemCache={value:parsed.value,at:parsed.at};
+   return parsed.value;
+  }
+ }catch{
+  // 저장소 읽기 실패 시 서버에서 직접 조회한다.
+ }
+ return null;
+}
+
+function writeCachedPendingArchive(value:PendingArchive,at=Date.now()):void{
+ pendingArchiveMemCache={value,at};
+ if(typeof window==='undefined'||!window.localStorage)return;
+ try{window.localStorage.setItem(PENDING_ARCHIVE_CACHE_KEY,JSON.stringify({value,at}));}
+ catch{
+  // 시크릿 모드·저장 공간 제한 시 메모리 캐시만 유지한다.
+ }
+}
+
+/** 사진 업로드·삭제 후 다음 조회에서 최신 보관 대기 현황을 다시 계산하도록 캐시를 비웁니다. */
+export function invalidatePendingArchiveCache():void{
+ pendingArchiveMemCache=null;
+ if(typeof window==='undefined'||!window.localStorage)return;
+ try{window.localStorage.removeItem(PENDING_ARCHIVE_CACHE_KEY);}catch{/* 무시 */}
+}
+
+function parsePendingArchiveData(data:unknown):PendingArchive{
+ if(data && !Array.isArray(data) && typeof data==='object' && 'count' in data){
+  const obj=data as {count?:unknown;oldest?:unknown};
+  const count=Math.max(0,Number(obj.count??0)||0);
+  const oldest=count>0?(Number(obj.oldest??0)||0):0;
+  return {count,oldest};
+ }
+ const waiting=((Array.isArray(data)?data:[]) as {created:unknown;deleted:unknown}[]).filter(r=>typeof r.deleted!=='number'&&typeof r.created==='number').map(r=>r.created as number);
  return {count:waiting.length,oldest:waiting.length?Math.min(...waiting):0};
+}
+
+export async function pendingArchive(force=false):Promise<PendingArchive|null>{
+ if(!cloudStorageEnabled())return null;
+ if(!force){
+  const cached=readCachedPendingArchive();
+  if(cached)return cached;
+  if(pendingArchiveInFlight)return pendingArchiveInFlight;
+ }
+ const run=(async():Promise<PendingArchive|null>=>{
+  const {data,error}=await timed(signal=>supabase.from('site_photos').select('created:metadata->createdAt,deleted:metadata->deletedAt').is('archived_at',null).abortSignal(signal).limit(10000),READ_TIMEOUT_MESSAGE);
+  if(error)throw Error('원본 보관 상태를 불러오지 못했습니다. '+error.message);
+  const result=parsePendingArchiveData(data);
+  writeCachedPendingArchive(result);
+  return result;
+ })();
+ pendingArchiveInFlight=run;
+ try{return await run;}finally{if(pendingArchiveInFlight===run)pendingArchiveInFlight=null;}
 }
 // The archive runs every evening at 19:00 and at sign-in, so a wait past 48 hours means the office PC or its SSD needs a look.
 // days counts whole days waited (49h → 2, "2일째").
@@ -632,6 +692,7 @@ export async function markPhotosDeleted(photos:SitePhoto[],deleted:boolean){
  const deletedAt=Date.now(),deletionBatchId=crypto.randomUUID();
  const result=await changePhotos(photos,p=>{if(deleted?!!p.deletedAt:!p.deletedAt)throw Error('삭제 상태가 바뀌었습니다. 새로고침해주세요.');const next={...p};if(deleted){next.deletedAt=deletedAt;next.deletionBatchId=deletionBatchId;}else{delete next.deletedAt;delete next.deletionBatchId;}return next;});
  invalidatePhotoStorageUsageCache();
+ invalidatePendingArchiveCache();
  return result;
 }
 export async function updatePhotoLocations(photos:SitePhoto[],building:string,floor:string,detail?:string){

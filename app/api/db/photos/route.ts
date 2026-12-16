@@ -27,6 +27,21 @@ export async function GET(request: Request): Promise<Response> {
     const sql = getNeonSql();
 
     if (mode === 'pending-archive') {
+      if (params.get('summary') === '1') {
+        const rows = await sql.query(
+          `SELECT COUNT(*)::int AS count,
+                  COALESCE(MIN(FLOOR((metadata->>'createdAt')::numeric)::bigint), 0)::bigint AS oldest
+             FROM public.site_photos
+            WHERE archived_at IS NULL
+              AND jsonb_typeof(metadata->'deletedAt') IS DISTINCT FROM 'number'
+              AND jsonb_typeof(metadata->'createdAt') = 'number'`,
+        );
+        const row = (rows[0] as Record<string, unknown> | undefined) ?? {};
+        return noStoreJson({
+          data: { count: Number(row.count ?? 0), oldest: Number(row.oldest ?? 0) },
+          error: null,
+        });
+      }
       const rows = await sql.query(
         `SELECT metadata->'createdAt' AS created, metadata->'deletedAt' AS deleted
            FROM public.site_photos

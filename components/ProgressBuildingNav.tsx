@@ -226,7 +226,11 @@ export function ProgressBuildingNav({ wrapRef, buildings, activeId, selectedId, 
     if (e.pointerType === 'touch' && !isGrip) return;
     const box = chipsRef.current;
     if (!box) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* 비활성 포인터 ID 예외 방어 */
+    }
     // 그립(⋮⋮) 위에서는 3px만 움직여도 바로 잡히고, 동 이름 위에서는 오클릭 방지를 위해 8px 임계값을 둔다.
     dragRef.current = {
       pointerId: e.pointerId, fromIndex: i, fromId: b.id, startX: e.clientX, lastX: e.clientX,

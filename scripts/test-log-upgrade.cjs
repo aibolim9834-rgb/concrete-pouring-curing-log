@@ -3322,6 +3322,59 @@ function uiHarness(file, name, props, extra = {}) {
     tree=render();
     same(floorOpts(),['','B1F','2F','15F']);
   });
+  await check('SitePhotos viewer drag and ProgressBuildingNav chip drag guard setPointerCapture NotFoundError',()=>{
+    const all=(n,fn)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,fn)):[...(fn(n)?[n]:[]),...all(n.props?.children,fn)];
+    const notFound=Object.assign(new Error("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found."),{name:'NotFoundError'});
+
+    // 1) SitePhotos viewer drag pan does not throw when setPointerCapture throws NotFoundError.
+    let bucket={states:[],refs:[],effects:[]},cursor=0,refCursor=0;
+    const react={
+      useState(initial){const i=cursor++;if(!(i in bucket.states))bucket.states[i]=typeof initial==='function'?initial():initial;return [bucket.states[i],v=>{bucket.states[i]=typeof v==='function'?v(bucket.states[i]):v;}];},
+      useRef(v){return bucket.refs[refCursor++] ||= {current:v};},
+      useEffect(fn){bucket.effects.push(fn);},
+    };
+    react.default=react;react.Fragment='Fragment';
+    const jsx=(type,props)=>({type,props});
+    const photos=[{id:'p1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'a.jpg',size:100,createdAt:1000}];
+    const photoApi=load('components/SitePhotos.tsx',{
+      react,'@/lib/event-log':eventLogStub,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+      '@/lib/date-only':load('lib/date-only.ts'),'@/lib/floor':load('lib/floor.ts'),'@/lib/photo-zip':load('lib/photo-zip.ts'),
+      '@/lib/photo-duplicate':load('lib/photo-duplicate.ts'),'@/lib/clipboard-images':load('lib/clipboard-images.ts'),
+      '@/lib/photo-vaults':load('lib/photo-vaults.ts'),'@/lib/cloud-storage':{cloudStorageEnabled:()=>false},
+      './ConfirmDialog':{askConfirm:async()=>true},'./PhotoDuplicateModal':{PhotoDuplicateModal:'PhotoDuplicateModal'},
+      '@/lib/site-photos-cloud':{photoArchive:()=>undefined,pendingArchive:async()=>null,archiveDelay:()=>null,latestDeletedBatch:()=>[],photoBlob:async()=>({size:10})},
+    },{});
+    bucket={states:[photos,true],refs:[],effects:[]};
+    const renderPhoto=()=>{cursor=0;refCursor=0;return photoApi.SitePhotos({site,onWorkPending(){}});};
+    let tree=renderPhoto();
+    all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
+    tree=renderPhoto();
+    all(tree,n=>n.type===photoApi.PhotoImage&&typeof n.props?.onOpen==='function')[0].props.onOpen();
+    tree=renderPhoto();
+    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='확대')[0].props.onClick();
+    tree=renderPhoto();
+    const well=all(tree,n=>n.type==='div'&&String(n.props?.className||'').includes('photo-well'))[0];
+    assert.doesNotThrow(()=>{
+      well.props.onPointerDown({pointerType:'mouse',button:0,pointerId:9,clientX:100,clientY:100,preventDefault(){},currentTarget:{setPointerCapture(){throw notFound;}}});
+    });
+
+    // 2) ProgressBuildingNav chip pointerDown does not throw when setPointerCapture throws NotFoundError.
+    bucket={states:[],refs:[],effects:[]};
+    const navApi=load('components/ProgressBuildingNav.tsx',{react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'}},{});
+    const renderNav=()=>{cursor=0;refCursor=0;return navApi.ProgressBuildingNav({
+      buildings:[{id:'b1',label:'101동'},{id:'b2',label:'102동'}],
+      wrapRef:{current:null},
+      canReorder:true,
+      onReorder(){},
+    });};
+    const navTree=renderNav();
+    const chipsDiv=all(navTree,n=>n.type==='div'&&n.props?.className==='progress-building-chips')[0];
+    chipsDiv.props.ref.current={scrollLeft:0,clientWidth:300,scrollWidth:300};
+    const firstChip=all(navTree,n=>n.type==='button'&&n.props?.['data-building-id']==='b1')[0];
+    assert.doesNotThrow(()=>{
+      firstChip.props.onPointerDown({pointerType:'mouse',button:0,pointerId:7,clientX:50,target:{closest:()=>null},currentTarget:{setPointerCapture(){throw notFound;}}});
+    });
+  });
   console.log(`${count} upgrade checks passed; no network or real browser storage writes.`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

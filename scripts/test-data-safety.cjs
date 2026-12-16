@@ -164,7 +164,7 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   neonMod.prefetchViewData(false,'photos',uuid);
   assert.equal(fetchedUrls.length,5);
   assert.equal(fetchedUrls[2],`/api/db/photos?siteId=${uuid}`);
-  assert.equal(fetchedUrls[3],'/api/db/photos?mode=pending-archive');
+  assert.equal(fetchedUrls[3],'/api/db/photos?mode=pending-archive&summary=1');
   assert.equal(fetchedUrls[4],'/api/storage/usage');
   await neonMod.fetchSitePhotos(false,uuid);
   assert.equal(fetchedUrls.length,5); // reused prefetched photo list
@@ -785,6 +785,71 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   const list3=await mod2.listPhotos(site.id);
   await mod2.cachePhotoViewerFromUrl(list3[2],`https://s3.test/${site.id}/pExtra/reduced-2048-${extraHash}`);
   assert.equal(viewerStore.size,40);
+ });
+ await check('pending-archive summary=1 aggregates in SQL, preserves legacy route, and pendingArchive caches/coalesces until invalidated',async()=>{
+  // 1) /api/db/photos?mode=pending-archive&summary=1 returns single SQL aggregate object, while legacy omits summary.
+  const queries=[];
+  const routeMod=load('app/api/db/photos/route.ts',{
+   '@/lib/neon':{
+    dbErrorResponse:(e,m)=>({status:500,body:{error:m}}),
+    noStoreJson:(body,status=200)=>({status,body}),
+    toIsoStringOrNull:v=>v??null,
+    getNeonSql:()=>({async query(sql){
+     queries.push(sql);
+     if(sql.includes('COUNT(*)'))return [{count:'3',oldest:'1700000000000'}];
+     return [{created:1700000000000,deleted:null}];
+    }}),
+   },
+   '@/lib/neon-storage':{invalidateNeonBucketUsageCache(){}},
+  },{URL});
+  const sumRes=await routeMod.GET({url:'https://app.test/api/db/photos?mode=pending-archive&summary=1'});
+  assert.equal(sumRes.status,200);
+  assert.equal(JSON.stringify(sumRes.body.data),JSON.stringify({count:3,oldest:1700000000000}));
+  const legacyRes=await routeMod.GET({url:'https://app.test/api/db/photos?mode=pending-archive'});
+  assert.equal(legacyRes.status,200);
+  assert.equal(Array.isArray(legacyRes.body.data),true);
+  assert.equal(queries.length,2);
+
+  // 2) pendingArchive parses summary object, coalesces concurrent calls, caches 5m, and refreshes on invalidate/force.
+  let apiCalls=0;
+  const store=new Map();
+  const fakeLocalStorage={
+   getItem:k=>store.get(k)??null,
+   setItem:(k,v)=>store.set(k,v),
+   removeItem:k=>store.delete(k),
+  };
+  const mod=load('lib/site-photos-cloud.ts',{
+   './site-photos':{listPhotos:async()=>[]},
+   './supabase':{supabase:{
+    from(){
+     const q={
+      select(){return q;},is(){return q;},abortSignal(){return q;},
+      async limit(){
+       apiCalls++;
+       await new Promise(r=>setTimeout(r,5));
+       return {data:{count:apiCalls,oldest:1700000000000+apiCalls},error:null};
+      },
+     };
+     return q;
+    },
+   }},
+   './cloud-storage':{cloudStorageEnabled:()=>true},
+   './request-timeout':requestTimeout,'./db-error':dbError,'./md5':md5,'./floor':load('lib/floor.ts',{})
+  },{window:{localStorage:fakeLocalStorage}});
+  const [a,b]=await Promise.all([mod.pendingArchive(),mod.pendingArchive()]);
+  assert.equal(apiCalls,1);
+  assert.equal(JSON.stringify(a),JSON.stringify({count:1,oldest:1700000000001}));
+  assert.equal(JSON.stringify(b),JSON.stringify(a));
+  const cached=await mod.pendingArchive();
+  assert.equal(apiCalls,1);
+  assert.equal(cached.count,1);
+  mod.invalidatePendingArchiveCache();
+  const afterInvalid=await mod.pendingArchive();
+  assert.equal(apiCalls,2);
+  assert.equal(afterInvalid.count,2);
+  const forced=await mod.pendingArchive(true);
+  assert.equal(apiCalls,3);
+  assert.equal(forced.count,3);
  });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -883,7 +883,11 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       originY: viewerZoomRef.current.y,
     };
     setViewerDragging(true);
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* 비활성 포인터 ID 예외 방어 */
+    }
   }
 
   function handleViewerPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
