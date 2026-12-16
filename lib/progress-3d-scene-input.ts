@@ -1,0 +1,304 @@
+// 3D 씬 포인터·휠·호버 레이캐스팅·WebGL 컨텍스트 복구·ResizeObserver 바인딩 및 대칭 해제.
+import * as THREE from 'three';
+import {
+  accumulateWheelZoomRemaining,
+  clampOrbitTarget,
+  computePortraitCameraScale,
+} from './progress-3d';
+import { FloorBatch, FloorMeshEntry, setFloorEntryHover } from './progress-3d-mesh';
+import {
+  computeTargetPixelRatio,
+  DEFAULT_MAX_POLAR_ANGLE,
+  SceneRuntime,
+  WHEEL_ZOOM_MAX_REMAINING,
+  WHEEL_ZOOM_STEP_PER_100PX,
+  XRAY_MAX_POLAR_ANGLE,
+} from './progress-3d-scene-types';
+
+export interface Progress3DInputHooks {
+  getActiveCamera: () => THREE.Camera;
+  configurePlanCamera: (resetView: boolean) => void;
+  exitPlanMode: (syncPerspFromPlan: boolean) => void;
+  scheduleRender: () => void;
+  cancelRenderLoop: () => void;
+  resetPrevView: () => void;
+  reapplyCurrentView: () => void;
+}
+
+export interface Progress3DInputBinding {
+  clearHoverUi: () => void;
+  resetPlanDrag: () => void;
+  unbind: () => void;
+}
+
+const WHEEL_CAPTURE_OPTIONS = { capture: true } as const;
+
+/** DOM·Window·WebGL 이벤트와 ResizeObserver를 등록하고 일괄 해제 핸들을 반환한다. */
+export function bindProgress3DInput(
+  rt: SceneRuntime,
+  hooks: Progress3DInputHooks,
+): Progress3DInputBinding {
+  const activePointers = new Set<number>();
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2(-9, -9);
+  let hoverRafId = 0;
+  let hasPendingHover = false;
+  let planDragKind: 'none' | 'pan' | 'exit' = 'none';
+  let planDragPointerId = -1;
+  let planDragLastX = 0;
+  let planDragLastY = 0;
+  let planDragStartX = 0;
+  let planDragStartY = 0;
+
+  const resetPlanDrag = (): void => {
+    planDragKind = 'none';
+    planDragPointerId = -1;
+  };
+
+  const clearHoverUi = (): void => {
+    hasPendingHover = false;
+    if (hoverRafId !== 0) {
+      cancelAnimationFrame(hoverRafId);
+      hoverRafId = 0;
+    }
+    rt.domTooltip?.hide();
+  };
+
+  const flushHover = (): void => {
+    hoverRafId = 0;
+    if (rt.disposed || rt.contextLost || rt.pointerDown || !hasPendingHover) return;
+    hasPendingHover = false;
+    const { rectLeft, rectTop, rectW, rectH, viewW, viewH } = rt.metrics;
+    if (!rectW || !rectH) return;
+    pointer.x = ((rt.pendingClientX - rectLeft) / rectW) * 2 - 1;
+    pointer.y = -((rt.pendingClientY - rectTop) / rectH) * 2 + 1;
+    raycaster.setFromCamera(pointer, hooks.getActiveCamera());
+    const activeTargets = rt.built.interactMeshes.filter(m => {
+      if (!m.visible || m.count <= 0) return false;
+      const batch = (m.userData as { batch?: FloorBatch }).batch;
+      if (batch?.boundsDirty) {
+        if (batch.pouredInst.count > 0) {
+          batch.pouredInst.computeBoundingSphere();
+          batch.pouredInst.computeBoundingBox();
+        }
+        if (batch.glassInst.count > 0) {
+          batch.glassInst.computeBoundingSphere();
+          batch.glassInst.computeBoundingBox();
+        }
+        batch.boundsDirty = false;
+      }
+      return !m.boundingBox || raycaster.ray.intersectsBox(m.boundingBox);
+    });
+    const hits = activeTargets.length ? raycaster.intersectObjects(activeTargets, false) : [];
+    const hit = hits[0];
+    const slotEntries = hit ? (hit.object.userData as { slotEntries?: (FloorMeshEntry | null)[] }).slotEntries : undefined;
+    const nextEntry = hit && hit.instanceId !== undefined && slotEntries ? (slotEntries[hit.instanceId] ?? null) : null;
+
+    if (nextEntry !== rt.hoveredEntry) {
+      setFloorEntryHover(rt.hoveredEntry, false);
+      rt.hoveredEntry = nextEntry;
+      setFloorEntryHover(rt.hoveredEntry, true);
+      hooks.scheduleRender();
+    }
+    if (nextEntry) {
+      rt.renderer.domElement.style.cursor = 'pointer';
+      rt.domTooltip?.show(nextEntry, rt.pendingClientX, rt.pendingClientY, viewW, viewH);
+    } else {
+      rt.renderer.domElement.style.cursor = 'grab';
+      rt.domTooltip?.hide();
+    }
+  };
+
+  const onPointerDown = (e: PointerEvent): void => {
+    activePointers.add(e.pointerId);
+    rt.pointerDown = true;
+    rt.wheelZoomRemaining = 0;
+    rt.camAnim = null;
+    rt.controls.maxPolarAngle = rt.currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+    rt.renderer.domElement.style.cursor = 'grabbing';
+    if (rt.plan.mode) {
+      planDragPointerId = e.pointerId;
+      planDragStartX = e.clientX;
+      planDragStartY = e.clientY;
+      planDragLastX = e.clientX;
+      planDragLastY = e.clientY;
+      planDragKind = e.button === 2 ? 'pan' : 'exit';
+    } else {
+      rt.callbacks.onManualCamera?.();
+    }
+    clearHoverUi();
+    hooks.scheduleRender();
+  };
+
+  const onPointerUp = (e: PointerEvent): void => {
+    if (!activePointers.delete(e.pointerId)) return;
+    if (e.pointerId === planDragPointerId) {
+      resetPlanDrag();
+    }
+    rt.pointerDown = activePointers.size > 0;
+    if (!rt.pointerDown) {
+      rt.renderer.domElement.style.cursor = 'grab';
+      hooks.scheduleRender();
+    }
+  };
+
+  const onWindowBlur = (): void => {
+    if (activePointers.size === 0) return;
+    activePointers.clear();
+    resetPlanDrag();
+    rt.pointerDown = false;
+    rt.renderer.domElement.style.cursor = 'grab';
+    hooks.scheduleRender();
+  };
+
+  const onWheel = (e: WheelEvent): void => {
+    if (rt.disposed || (!rt.controls.enabled && !rt.plan.mode) || !rt.controls.enableZoom) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const rawDelta = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+    const clamped = Math.max(-260, Math.min(260, rawDelta));
+    if (clamped === 0) return;
+    const { rectLeft, rectTop, rectW, rectH } = rt.metrics;
+    if (rectW > 0 && rectH > 0) {
+      rt.wheelZoomNdcX = ((e.clientX - rectLeft) / rectW) * 2 - 1;
+      rt.wheelZoomNdcY = -((e.clientY - rectTop) / rectH) * 2 + 1;
+    }
+    rt.camAnim = null;
+    if (!rt.plan.mode) {
+      rt.controls.maxPolarAngle = rt.currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
+      rt.callbacks.onManualCamera?.();
+    }
+    rt.wheelZoomRemaining = accumulateWheelZoomRemaining(
+      rt.wheelZoomRemaining,
+      (clamped / 100) * WHEEL_ZOOM_STEP_PER_100PX,
+      WHEEL_ZOOM_MAX_REMAINING,
+    );
+    hooks.scheduleRender();
+  };
+
+  const onPointerMove = (e: PointerEvent): void => {
+    if (rt.plan.mode && rt.pointerDown && e.pointerId === planDragPointerId) {
+      if (planDragKind === 'pan') {
+        const dxPx = e.clientX - planDragLastX;
+        const dyPx = e.clientY - planDragLastY;
+        planDragLastX = e.clientX;
+        planDragLastY = e.clientY;
+        const { rectW, rectH } = rt.metrics;
+        if (rectW > 0 && rectH > 0) {
+          const nextCx = rt.plan.centerX - (dxPx * rt.plan.halfW * 2) / (rectW * rt.orthoCamera.zoom);
+          const nextCz = rt.plan.centerZ - (dyPx * rt.plan.halfH * 2) / (rectH * rt.orthoCamera.zoom);
+          const [clampedX, , clampedZ] = clampOrbitTarget([nextCx, 0, nextCz], rt.data.centerX, rt.data.centerZ, rt.maxPanRadius, 0, 0);
+          rt.plan.centerX = clampedX;
+          rt.plan.centerZ = clampedZ;
+          const orthoY = Math.max(400, rt.built.maxHeight + 250);
+          rt.orthoCamera.position.set(rt.plan.centerX, orthoY, rt.plan.centerZ);
+          rt.orthoCamera.lookAt(rt.plan.centerX, 0, rt.plan.centerZ);
+          hooks.scheduleRender();
+        }
+        return;
+      }
+      if (planDragKind === 'exit' && Math.hypot(e.clientX - planDragStartX, e.clientY - planDragStartY) >= 6) {
+        hooks.exitPlanMode(true);
+        rt.callbacks.onManualCamera?.();
+      }
+      return;
+    }
+    if (rt.pointerDown || e.pointerType === 'touch') return;
+    rt.pendingClientX = e.clientX;
+    rt.pendingClientY = e.clientY;
+    hasPendingHover = true;
+    if (hoverRafId === 0) {
+      hoverRafId = requestAnimationFrame(flushHover);
+    }
+  };
+
+  const onContextMenu = (e: MouseEvent): void => {
+    if (rt.plan.mode) e.preventDefault();
+  };
+
+  const onPointerLeave = (): void => {
+    if (rt.hoveredEntry?.poured) {
+      setFloorEntryHover(rt.hoveredEntry, false);
+      hooks.scheduleRender();
+    }
+    rt.hoveredEntry = null;
+    clearHoverUi();
+  };
+
+  const onWebGLContextLost = (e: Event): void => {
+    e.preventDefault();
+    if (rt.disposed || rt.contextLost) return;
+    rt.contextLost = true;
+    activePointers.clear();
+    rt.pointerDown = false;
+    rt.camAnim = null;
+    rt.wheelZoomRemaining = 0;
+    rt.controls.enabled = false;
+    hooks.cancelRenderLoop();
+    clearHoverUi();
+    rt.callbacks.onContextLost?.();
+  };
+
+  const onWebGLContextRestored = (): void => {
+    if (rt.disposed) return;
+    rt.contextLost = false;
+    rt.controls.enabled = !rt.plan.mode;
+    rt.renderer.shadowMap.needsUpdate = true;
+    hooks.resetPrevView();
+    hooks.reapplyCurrentView();
+    rt.callbacks.onContextRestored?.();
+  };
+
+  const canvasEl = rt.renderer.domElement;
+  rt.controls.addEventListener('change', hooks.scheduleRender);
+  rt.controls.addEventListener('start', hooks.scheduleRender);
+  canvasEl.addEventListener('webglcontextlost', onWebGLContextLost);
+  canvasEl.addEventListener('webglcontextrestored', onWebGLContextRestored);
+  canvasEl.addEventListener('wheel', onWheel, { passive: false, capture: WHEEL_CAPTURE_OPTIONS.capture });
+  canvasEl.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('blur', onWindowBlur);
+  canvasEl.addEventListener('pointermove', onPointerMove);
+  canvasEl.addEventListener('pointerleave', onPointerLeave);
+  canvasEl.addEventListener('contextmenu', onContextMenu);
+
+  const resizeObserver = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(() => {
+      const w = Math.max(1, rt.container.clientWidth);
+      const h = Math.max(1, rt.container.clientHeight);
+      rt.camera.aspect = w / h;
+      rt.camera.updateProjectionMatrix();
+      rt.controls.maxDistance = rt.baseMaxDistance * computePortraitCameraScale(w, h);
+      const nextDpr = computeTargetPixelRatio(w);
+      if (nextDpr !== rt.renderer.getPixelRatio()) {
+        rt.renderer.setPixelRatio(nextDpr);
+      }
+      rt.renderer.setSize(w, h);
+      rt.syncViewportMetrics();
+      if (rt.plan.mode) hooks.configurePlanCamera(false);
+      hooks.scheduleRender();
+    })
+    : null;
+  resizeObserver?.observe(rt.container);
+
+  const unbind = (): void => {
+    clearHoverUi();
+    resizeObserver?.disconnect();
+    rt.controls.removeEventListener('change', hooks.scheduleRender);
+    rt.controls.removeEventListener('start', hooks.scheduleRender);
+    canvasEl.removeEventListener('webglcontextlost', onWebGLContextLost);
+    canvasEl.removeEventListener('webglcontextrestored', onWebGLContextRestored);
+    canvasEl.removeEventListener('wheel', onWheel, WHEEL_CAPTURE_OPTIONS);
+    canvasEl.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('blur', onWindowBlur);
+    activePointers.clear();
+    canvasEl.removeEventListener('pointermove', onPointerMove);
+    canvasEl.removeEventListener('pointerleave', onPointerLeave);
+    canvasEl.removeEventListener('contextmenu', onContextMenu);
+  };
+
+  return { clearHoverUi, resetPlanDrag, unbind };
+}
