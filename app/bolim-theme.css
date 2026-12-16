@@ -1321,9 +1321,9 @@
   .concrete-app .log-period-preset-select {
     inline-size:90px;
   }
+  .concrete-app :is(input:not([type=checkbox]):not([type=color]), select, textarea)[aria-invalid="true"],
   .concrete-app .record-log-table .log-quick-add-row :is(input, select).is-quick-invalid,
-  .concrete-app .record-log-table input.is-temp-invalid[aria-invalid="true"],
-  .concrete-app .mobile-log-sheet .mobile-log-group input[aria-invalid="true"] {
+  .concrete-app .record-log-table input.is-temp-invalid[aria-invalid="true"] {
     border-color:var(--b-danger)!important;
     background:var(--b-danger-soft)!important;
     box-shadow:0 0 0 2px rgb(167 38 47 / .18);
