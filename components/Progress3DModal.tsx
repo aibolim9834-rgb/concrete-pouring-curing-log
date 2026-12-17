@@ -187,7 +187,7 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
       </div>
       <div className="p3d-seg" role="group" aria-label="3D 테마">
         <button type="button" className={props.theme === 'maquette' ? 'is-active' : undefined} aria-pressed={props.theme === 'maquette'} onClick={() => props.onTheme('maquette')}>건축 모형</button>
-        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} aria-pressed={props.theme === 'dark'} onClick={() => props.onTheme('dark')}>다크 스튜디오</button>
+        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} aria-pressed={props.theme === 'dark'} onClick={() => props.onTheme('dark')}>다크 모형</button>
         <button type="button" className={props.theme === 'month' ? 'is-active' : undefined} aria-pressed={props.theme === 'month'} onClick={() => props.onTheme('month')}>월별 색</button>
       </div>
       <div className="p3d-seg" role="group" aria-label="카메라 시점">
