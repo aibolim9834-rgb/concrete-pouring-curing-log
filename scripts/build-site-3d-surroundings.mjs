@@ -33,16 +33,95 @@ const ROAD_BASE_WIDTH = {
   unclassified: 7,
   service: 5,
 };
+const ONEWAY_BASE_WIDTH = {
+  motorway: 12,
+  trunk: 11,
+  primary: 10.5,
+  secondary: 8.6,
+  tertiary: 6.5,
+  residential: 5,
+  unclassified: 5,
+  service: 4,
+};
 const MAJOR_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
 const MAX_BUILDING_RADIUS = 420;
 const MIN_BUILDING_AREA = 35;
 
-function computeRoadWidth(tags) {
+function isOnewayRoad(tags) {
+  if (tags.oneway === 'no') return false;
+  return tags.oneway === 'yes'
+    || tags.oneway === '1'
+    || tags.oneway === '-1'
+    || tags.junction === 'roundabout'
+    || tags.highway === 'motorway';
+}
+
+function computeRoadWidth(tags, oneway) {
   const wNum = parseFloat(String(tags.width || '').replace(/[^\d.]/g, ''));
   if (Number.isFinite(wNum) && wNum >= 3 && wNum <= 45) return Number(wNum.toFixed(1));
   const lanes = parseFloat(String(tags.lanes || ''));
   if (Number.isFinite(lanes) && lanes >= 1 && lanes <= 12) return Number((lanes * 3.3 + 2.0).toFixed(1));
-  return ROAD_BASE_WIDTH[tags.highway] || 7;
+  return (oneway ? ONEWAY_BASE_WIDTH[tags.highway] : ROAD_BASE_WIDTH[tags.highway]) || (oneway ? 5 : 7);
+}
+
+function collectOnewayNeighborDists(rawRoads) {
+  const segs = [];
+  for (let ri = 0; ri < rawRoads.length; ri++) {
+    const r = rawRoads[ri];
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      if (len < 0.5) continue;
+      segs.push({ ri, a, b, ux: dx / len, uy: dy / len, nx: -dy / len, ny: dx / len, len });
+    }
+  }
+  const samples = Array.from({ length: rawRoads.length }, () => []);
+  for (const s of segs) {
+    const r = rawRoads[s.ri];
+    if (!r.oneway) continue;
+    let bestD = Infinity;
+    for (const o of segs) {
+      if (o.ri === s.ri || !rawRoads[o.ri].oneway) continue;
+      if (Math.abs(s.ux * o.ux + s.uy * o.uy) < 0.92) continue;
+      const projA = (o.a[0] - s.a[0]) * s.ux + (o.a[1] - s.a[1]) * s.uy;
+      const projB = (o.b[0] - s.a[0]) * s.ux + (o.b[1] - s.a[1]) * s.uy;
+      const ov = Math.min(s.len, Math.max(projA, projB)) - Math.max(0, Math.min(projA, projB));
+      if (ov <= Math.min(4, s.len * 0.35)) continue;
+      const mx = (o.a[0] + o.b[0]) * 0.5 - s.a[0];
+      const my = (o.a[1] + o.b[1]) * 0.5 - s.a[1];
+      const absPerp = Math.abs(mx * s.nx + my * s.ny);
+      if (absPerp >= 2.5 && absPerp < (r.w + rawRoads[o.ri].w) * 0.5 + 2.0 && absPerp < bestD) {
+        bestD = absPerp;
+      }
+    }
+    if (bestD < Infinity) samples[s.ri].push({ d: bestD, len: s.len });
+  }
+  return samples;
+}
+
+function clampParallelOnewayWidths(rawRoads) {
+  const samples = collectOnewayNeighborDists(rawRoads);
+  for (let ri = 0; ri < rawRoads.length; ri++) {
+    const r = rawRoads[ri];
+    const arr = samples[ri];
+    if (!r.oneway || arr.length === 0) continue;
+    arr.sort((a, b) => a.d - b.d);
+    const totalLen = arr.reduce((sum, x) => sum + x.len, 0);
+    let acc = 0;
+    let med = arr[0].d;
+    for (const x of arr) {
+      acc += x.len;
+      if (acc >= totalLen * 0.5) {
+        med = x.d;
+        break;
+      }
+    }
+    const maxW = Math.max(r.major ? 5.5 : 4.5, Number((med - 0.6).toFixed(1)));
+    if (r.w > maxW) r.w = maxW;
+  }
 }
 
 function pointToSegDist(p, a, b) {
@@ -187,6 +266,7 @@ async function buildSiteSurroundings(cfg) {
   });
   const bldgRadius = cfg.maxBldRadius ?? Math.min(cfg.radius, MAX_BUILDING_RADIUS);
 
+  const rawRoads = [];
   const roads = [];
   const buildings = [];
   const parks = [];
@@ -211,11 +291,11 @@ async function buildSiteSurroundings(cfg) {
     } else if (tags.highway && ROAD_BASE_WIDTH[tags.highway]) {
       const near = pts.some(p => Math.hypot(p[0], p[1]) <= cfg.radius + 90);
       if (!near) continue;
-      const w = computeRoadWidth(tags);
+      const oneway = isOnewayRoad(tags);
+      const directedPts = tags.oneway === '-1' ? pts.slice().reverse() : pts;
+      const w = computeRoadWidth(tags, oneway);
       const major = MAJOR_ROADS.has(tags.highway);
-      for (const chunk of splitCleanRoad(pts, sb, w)) {
-        roads.push(major ? { pts: chunk, w, major: true } : { pts: chunk, w });
-      }
+      rawRoads.push({ pts: directedPts, w, major, oneway });
     } else if (
       (tags.leisure === 'park' || tags.landuse === 'grass' || tags.landuse === 'forest' || tags.natural === 'wood')
       && pts.length >= 4 && el.nodes[0] === el.nodes[el.nodes.length - 1]
@@ -232,6 +312,16 @@ async function buildSiteSurroundings(cfg) {
       if (!near) continue;
       const closed = pts.length >= 4 && el.nodes[0] === el.nodes[el.nodes.length - 1];
       waters.push({ pts: closed ? pts.slice(0, -1) : pts, closed, w: tags.waterway === 'river' ? 18 : 8 });
+    }
+  }
+
+  clampParallelOnewayWidths(rawRoads);
+  for (const r of rawRoads) {
+    for (const chunk of splitCleanRoad(r.pts, sb, r.w)) {
+      const item = { pts: chunk, w: r.w };
+      if (r.major) item.major = true;
+      if (r.oneway) item.oneway = true;
+      roads.push(item);
     }
   }
 

@@ -21,6 +21,7 @@ interface RoadSegment {
   accStart: number;
   w: number;
   major: boolean;
+  oneway: boolean;
   minX: number;
   maxX: number;
   minY: number;
@@ -82,6 +83,7 @@ function buildRoadSegments(roads: readonly SurroundRoad[]): RoadSegment[] {
         accStart: acc,
         w: r.w,
         major: r.major === true,
+        oneway: r.oneway === true,
         minX: Math.min(a[0], b[0]),
         maxX: Math.max(a[0], b[0]),
         minY: Math.min(a[1], b[1]),
@@ -143,6 +145,10 @@ function forEachNearbySegment(
   }
 }
 
+function isDualEligible(s: RoadSegment): boolean {
+  return s.major || (s.oneway && s.w >= 7.5);
+}
+
 function findDualPartner(
   s: RoadSegment,
   segs: readonly RoadSegment[],
@@ -152,10 +158,12 @@ function findDualPartner(
 ): { side: number; dist: number } {
   let bestDist = Infinity;
   let bestSide = 0;
+  let samePosMin = Infinity;
+  let sameNegMin = Infinity;
   forEachNearbySegment(s, segs, grid, seen, stamp, o => {
-    if (!o.major) return;
-    if (Math.abs(s.ux * o.ux + s.uy * o.uy) < 0.92) return;
-    if (Math.abs(s.w - o.w) > Math.max(4.5, Math.min(s.w, o.w) * 0.6)) return;
+    if (!isDualEligible(o)) return;
+    const dot = s.ux * o.ux + s.uy * o.uy;
+    if (Math.abs(dot) < 0.92) return;
     const projA = (o.a[0] - s.a[0]) * s.ux + (o.a[1] - s.a[1]) * s.uy;
     const projB = (o.b[0] - s.a[0]) * s.ux + (o.b[1] - s.a[1]) * s.uy;
     const overlap = Math.min(s.len, Math.max(projA, projB)) - Math.max(0, Math.min(projA, projB));
@@ -164,6 +172,13 @@ function findDualPartner(
     const my = (o.a[1] + o.b[1]) * 0.5 - s.a[1];
     const perp = mx * s.nx + my * s.ny;
     const absPerp = Math.abs(perp);
+    if (dot >= 0.92) {
+      if (perp > 0 && absPerp < samePosMin) samePosMin = absPerp;
+      else if (perp < 0 && absPerp < sameNegMin) sameNegMin = absPerp;
+      return;
+    }
+    if (s.oneway && perp <= 0) return;
+    if (Math.abs(s.w - o.w) > Math.max(7.0, Math.min(s.w, o.w) * 0.85)) return;
     const minD = Math.max(3.5, (s.w + o.w) * 0.25);
     const maxD = (s.w + o.w) * 0.5 + 8.0;
     if (absPerp >= minD && absPerp <= maxD && absPerp < bestDist) {
@@ -171,6 +186,8 @@ function findDualPartner(
       bestSide = Math.sign(perp);
     }
   });
+  if (bestSide > 0 && samePosMin < bestDist - 1.0) return { side: 0, dist: 0 };
+  if (bestSide < 0 && sameNegMin < bestDist - 1.0) return { side: 0, dist: 0 };
   return bestSide !== 0 ? { side: bestSide, dist: bestDist } : { side: 0, dist: 0 };
 }
 
@@ -190,7 +207,7 @@ function detectDualCarriageways(
   }));
 
   for (const s of segs) {
-    if (!s.major) continue;
+    if (!isDualEligible(s)) continue;
     stamp++;
     const hit = findDualPartner(s, segs, grid, seen, stamp);
     s.dualSide = hit.side;
@@ -207,15 +224,30 @@ function detectDualCarriageways(
   }
 
   for (const s of segs) {
-    if (!s.major || s.dualSide !== 0) continue;
+    if (!isDualEligible(s)) continue;
     const st = stats[s.ri];
     if (st.totalLen <= 0) continue;
-    if (st.posLen / st.totalLen >= 0.6) {
-      s.dualSide = 1;
-      s.dualDist = st.posDistSum / st.posLen;
-    } else if (st.negLen / st.totalLen >= 0.6) {
-      s.dualSide = -1;
-      s.dualDist = st.negDistSum / st.negLen;
+    const posRatio = st.posLen / st.totalLen;
+    const negRatio = st.negLen / st.totalLen;
+    if (st.posLen > 0 && st.negLen > 0) {
+      if (posRatio >= 0.6 && st.posLen >= st.negLen) {
+        s.dualSide = 1;
+        s.dualDist = st.posDistSum / st.posLen;
+      } else if (negRatio >= 0.6 && st.negLen > st.posLen) {
+        s.dualSide = -1;
+        s.dualDist = st.negDistSum / st.negLen;
+      } else {
+        s.dualSide = 0;
+        s.dualDist = 0;
+      }
+    } else if (s.dualSide === 0) {
+      if (posRatio >= 0.6) {
+        s.dualSide = 1;
+        s.dualDist = st.posDistSum / st.posLen;
+      } else if (negRatio >= 0.6) {
+        s.dualSide = -1;
+        s.dualDist = st.negDistSum / st.negLen;
+      }
     }
   }
 }
@@ -286,6 +318,22 @@ function computeRoadLineSpecs(s: RoadSegment): RoadLineSpecs | null {
       dashes,
       edges: [{ offset: -s.dualSide * outerOff, width: 0.20 }],
     };
+  }
+
+  if (s.oneway) {
+    if (!s.major && s.w < 6.0) return null;
+    const edgeOff = hw - 0.45;
+    const usableW = Math.max(0, edgeOff * 2);
+    const lanes = Math.max(1, Math.min(5, Math.round(usableW / 3.4)));
+    const dashes: LineStripSpec[] = [];
+    for (let k = 1; k < lanes; k++) {
+      dashes.push({ offset: -edgeOff + (usableW * k) / lanes, width: 0.24 });
+    }
+    const edgeW = s.major ? 0.20 : 0.18;
+    const edges = edgeOff >= 1.5
+      ? [{ offset: -edgeOff, width: edgeW }, { offset: edgeOff, width: edgeW }]
+      : [];
+    return { centerY, whiteY, centers: [], dashes, edges };
   }
 
   if (s.w >= 14.0) {

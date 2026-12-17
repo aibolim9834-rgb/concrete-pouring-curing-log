@@ -77,7 +77,27 @@ await check('validates all official site CAD JSON files in public/site-3d and re
     for (let i = 0, j = b.polygon.length - 1; i < b.polygon.length; j = i++) {
       gArea += (b.polygon[j][0] + b.polygon[i][0]) * (b.polygon[j][1] - b.polygon[i][1]);
     }
-    assert(Math.abs(gArea) * 0.5 >= 450, `하남교산 ${b.dong} 면적이 450m2 이상이어야 한다: ${(Math.abs(gArea) * 0.5).toFixed(1)}`);
+    const roofArea = Math.abs(gArea) * 0.5;
+    assert(roofArea >= 450, `하남교산 ${b.dong} 면적이 450m2 이상이어야 한다: ${roofArea.toFixed(1)}`);
+    if (b.penthousePolygons) {
+      let phSum = 0;
+      for (const ph of b.penthousePolygons) {
+        let pA = 0;
+        for (let i = 0, j = ph.length - 1; i < ph.length; j = i++) {
+          pA += (ph[j][0] + ph[i][0]) * (ph[j][1] - ph[i][1]);
+        }
+        phSum += Math.abs(pA) * 0.5;
+      }
+      assert(phSum / roofArea <= 0.32, `하남교산 ${b.dong} 옥탑 합계 면적 비율이 32% 이하여야 한다: ${(phSum / roofArea * 100).toFixed(1)}%`);
+    }
+  }
+  for (const [bFile, bLabel] of [
+    ['1e228e5d-a69d-43d1-8193-13bcdaca3f09.json', '평택역 센트럴시티'],
+    ['8b27a12b-baf8-48f8-8663-d8b00339b8b9.json', '의왕역 SK'],
+    ['95b5a74c-0d18-447f-b4b8-f41791bf0cc1.json', '평촌 자이 퍼스니티'],
+  ]) {
+    const lay = p3d.validateSite3DLayout(JSON.parse(fs.readFileSync(path.join(dir, bFile), 'utf8')));
+    assert(lay && lay.basementBoundary && lay.basementBoundary.length >= 15, `${bLabel} basementBoundary가 15점 이상이어야 한다`);
   }
   const pyeongtaek = p3d.validateSite3DLayout(
     JSON.parse(fs.readFileSync(path.join(dir, '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json'), 'utf8')),
@@ -900,6 +920,18 @@ await check('validates all 11 site surroundings JSON files and verifies zero bou
   assert.equal(p3d.validateSite3DSurroundings(null), null);
   assert.equal(p3d.validateSite3DSurroundings({ version: 2, siteId: 'x', roads: [], buildings: [] }), null);
   assert.equal(p3d.validateSite3DSurroundings({ version: 1, siteId: 'x', roads: [], buildings: [] }), null);
+  const onewayParsed = p3d.validateSite3DSurroundings({
+    version: 1,
+    siteId: 'test-1w',
+    roads: [
+      { pts: [[0, 0], [40, 0]], w: 8.6, major: true, oneway: true },
+      { pts: [[0, 20], [40, 20]], w: 8.6 },
+    ],
+    buildings: [],
+    parks: [],
+    waters: [],
+  });
+  assert(onewayParsed && onewayParsed.roads[0].oneway === true && onewayParsed.roads[1].oneway === undefined);
 });
 
 await check('preserves backward compatibility for stored 3D prefs without surroundings toggles', () => {
@@ -1039,6 +1071,32 @@ await check('builds 3D ribbon road markings with dual-carriageway pairing, inter
   assert(Math.abs(minorMed.edgePositions[1] - (-0.160)) < 1e-5, 'minor whiteY must be -0.160');
   const alley = markings.buildRoadMarkingBuffers([{ pts: [[0, 0], [50, 0]], w: 5 }]);
   assert.equal(alley.centerPositions.length + alley.dashPositions.length + alley.edgePositions.length, 0);
+
+  // 5-2. 단독 일방통행(oneway=true, w=8.6, major): 황색 중앙선 0건, 백색 점선 + 양측 가장자리선만 생성
+  const soloOneway = markings.buildRoadMarkingBuffers([{ pts: [[0, 0], [80, 0]], w: 8.6, major: true, oneway: true }]);
+  assert.equal(soloOneway.centerPositions.length, 0, 'solo oneway road must not emit yellow centerline');
+  assert(soloOneway.dashPositions.length > 0, 'solo 2-lane oneway road must emit white dashes');
+  assert.equal(soloOneway.edgePositions.length, 2 * 18, 'solo oneway road must emit 2 outer white edge strips');
+  assertUpwardTriangles(soloOneway.dashPositions, 'soloOneway.dash');
+  assertUpwardTriangles(soloOneway.edgePositions, 'soloOneway.edge');
+
+  // 5-3. 4가닥 동대구로 구조(측도+X, 본선+X, 본선-X, 측도-X): 본선 사이에만 황색 중앙선 2줄, 측도에는 황색선 0건
+  const fourBand = markings.buildRoadMarkingBuffers([
+    { pts: [[0, 0], [100, 0]], w: 8.6, major: true, oneway: true },
+    { pts: [[0, 12], [100, 12]], w: 8.6, major: true, oneway: true },
+    { pts: [[100, 24], [0, 24]], w: 8.6, major: true, oneway: true },
+    { pts: [[100, 36], [0, 36]], w: 8.6, major: true, oneway: true },
+  ]);
+  assert.equal(fourBand.centerPositions.length, 2 * 18, '4-band boulevard emits yellow centerlines only between inner main carriageways');
+  for (let i = 2; i < fourBand.centerPositions.length; i += 3) {
+    const z = fourBand.centerPositions[i];
+    assert(z < -15 && z > -21, `4-band yellow lines must stay between main carriageways (z in -21..-15), got z=${z}`);
+  }
+  assert(fourBand.dashPositions.length > 0, '4-band boulevard emits white lane dashes');
+  assert.equal(fourBand.edgePositions.length, 6 * 18, '4-band boulevard emits 2 edges per frontage road + 1 outer edge per main carriageway');
+  assertUpwardTriangles(fourBand.centerPositions, 'fourBand.center');
+  assertUpwardTriangles(fourBand.dashPositions, 'fourBand.dash');
+  assertUpwardTriangles(fourBand.edgePositions, 'fourBand.edge');
 
   // 6. 11개 현장 실측 주변 JSON 전체에 대해 NaN 0건 및 점선·중앙선·가장자리선 생성 검증
   const surrDir = path.join(root, 'public/site-3d/surroundings');

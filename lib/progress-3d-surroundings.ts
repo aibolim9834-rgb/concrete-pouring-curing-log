@@ -5,6 +5,7 @@ export interface SurroundRoad {
   pts: Point2D[];
   w: number;
   major?: boolean;
+  oneway?: boolean;
 }
 
 export interface SurroundBuilding {
@@ -49,7 +50,10 @@ function isPolyline(v: unknown, minLen: number): v is Point2D[] {
 
 function parseRoad(raw: unknown): SurroundRoad | null {
   if (!isPlainObj(raw) || !isPolyline(raw.pts, 2) || !isFiniteNum(raw.w) || raw.w <= 0) return null;
-  return raw.major === true ? { pts: raw.pts, w: raw.w, major: true } : { pts: raw.pts, w: raw.w };
+  const road: SurroundRoad = { pts: raw.pts, w: raw.w };
+  if (raw.major === true) road.major = true;
+  if (raw.oneway === true) road.oneway = true;
+  return road;
 }
 
 function parseBuilding(raw: unknown): SurroundBuilding | null {
