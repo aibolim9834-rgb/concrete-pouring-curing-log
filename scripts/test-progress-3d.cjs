@@ -1199,6 +1199,7 @@ await check('validates penthousePolygons, keeps concave fallback 100% inside roo
     '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json', // 평택역 센트럴시티
     '1e51ea86-5e2b-4c4c-976a-f4f36eae7468.json', // 평택고덕 A-56BL
     '8b27a12b-baf8-48f8-8663-d8b00339b8b9.json', // 의왕역 SK
+    'e2b64a54-5b36-4c88-aff8-9f9cae65dcab.json', // 하남교산 A-2BL
   ]);
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
     const layout = p3d.validateSite3DLayout(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
