@@ -14,7 +14,6 @@ import {
   detect3DPngShareSupport,
   getCachedSite3DLayout,
   getCachedSite3DSurroundings,
-  hasOnlyBasementPours,
   hasSite3DSurroundings,
   loadProgress3DPrefs,
   loadSite3DLayout,
@@ -281,8 +280,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
   const [theme, setTheme] = useState<Progress3DTheme>(initialPrefs.theme);
   const [sun, setSun] = useState<Progress3DSun>(initialPrefs.sun);
   const [activeCamera, setActiveCamera] = useState<CameraPreset | null>('hero');
-  // 지상 타설 없이 지하(버림·기초·B1F~)만 완료된 초기 현장은 열자마자 타설 상태가 보이도록 지하 투시를 기본 활성화한다.
-  const [xray, setXray] = useState<boolean>(() => hasOnlyBasementPours(buildings, initialBasis));
+  // 지상 주변 도로·건물이 첫 진입부터 바로 보이도록 지하 투시는 기본 꺼짐으로 시작한다(필요 시 사용자가 수동 전환).
+  const [xray, setXray] = useState<boolean>(false);
   const [showContext, setShowContext] = useState(initialPrefs.showContext);
   const [showSurroundRoads, setShowSurroundRoads] = useState(initialPrefs.showSurroundRoads);
   const [showSurroundBuildings, setShowSurroundBuildings] = useState(initialPrefs.showSurroundBuildings);
