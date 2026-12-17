@@ -127,11 +127,11 @@ const Progress3DDisplayPopover = React.memo(function Progress3DDisplayPopover(pr
               </>
             )}
             <button type="button" role="switch" aria-checked={props.showWire} className={`p3d-popover-toggle${props.showWire ? ' is-on' : ''}`} onClick={props.onToggleWire}>
-              <span>미타설 유리</span>
+              <span>미타설 층</span>
               <span className="p3d-switch" aria-hidden="true" />
             </button>
             <button type="button" role="switch" aria-checked={props.showLabels} className={`p3d-popover-toggle${props.showLabels ? ' is-on' : ''}`} onClick={props.onToggleLabels}>
-              <span>동 라벨</span>
+              <span>동 표시</span>
               <span className="p3d-switch" aria-hidden="true" />
             </button>
           </div>
@@ -244,8 +244,8 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
                 <button type="button" className={`p3d-btn${props.showSurroundBuildings ? ' is-on' : ''}`} aria-pressed={props.showSurroundBuildings} onClick={props.onToggleSurroundBuildings}>주변 건물</button>
               </>
             )}
-            <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 유리</button>
-            <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 라벨</button>
+            <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 층</button>
+            <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 표시</button>
           </div>
         </>
       )}
