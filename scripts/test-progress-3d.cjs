@@ -961,6 +961,93 @@ await check('computeBuildingFocusPose preserves camera azimuth and clamps distan
   assert(lowDist >= 68 && lowDist <= 500, `portrait focus distance within bounds: ${lowDist}`);
 });
 
+await check('builds 3D ribbon road markings with dual-carriageway pairing, intersection clipping, continuous dashes, and +Y winding', () => {
+  const markings = load('lib/progress-3d-road-markings.ts', {}, { Float32Array, Int32Array });
+
+  const assertUpwardTriangles = (buf, label) => {
+    assert.equal(buf.length % 9, 0, `${label}: triangle vertex count must be multiple of 9 floats`);
+    for (let i = 0; i < buf.length; i += 9) {
+      const ax = buf[i], ay = buf[i + 1], az = buf[i + 2];
+      const bx = buf[i + 3], by = buf[i + 4], bz = buf[i + 5];
+      const cx = buf[i + 6], cy = buf[i + 7], cz = buf[i + 8];
+      for (const v of [ax, ay, az, bx, by, bz, cx, cy, cz]) {
+        assert(Number.isFinite(v), `${label}: non-finite vertex coordinate`);
+      }
+      const e1x = bx - ax, e1z = bz - az;
+      const e2x = cx - ax, e2z = cz - az;
+      // 3D 외적 (e1 x e2).y = e1z * e2x - e1x * e2z > 0 (+Y 상향)
+      const crossY = e1z * e2x - e1x * e2z;
+      assert(crossY > 0, `${label}: triangle must face +Y, got crossY=${crossY}`);
+    }
+  };
+
+  // 1. 단일 광폭 양방향 4차로(w=15, major): 황색 복선 + 백색 점선 + 백색 가장자리선
+  const singleWide = markings.buildRoadMarkingBuffers([{ pts: [[0, 0], [100, 0]], w: 15, major: true }]);
+  assert.equal(singleWide.centerPositions.length, 2 * 18, 'wide 2-way road emits 2 yellow centerline strips');
+  assert(singleWide.dashPositions.length > 0, 'wide 2-way road emits white lane dashes');
+  assert.equal(singleWide.edgePositions.length, 2 * 18, 'wide 2-way road emits 2 white outer edge strips');
+  assertUpwardTriangles(singleWide.centerPositions, 'singleWide.center');
+  assertUpwardTriangles(singleWide.dashPositions, 'singleWide.dash');
+  assertUpwardTriangles(singleWide.edgePositions, 'singleWide.edge');
+
+  // 2. 편도 분리 6차로(w=11.9 평행 2개, 간격 10.5m): 황색선은 두 차도 사이 중앙(y≈5.25), 차도당 2줄 점선 + 외측 1줄 가장자리선
+  const dual6 = markings.buildRoadMarkingBuffers([
+    { pts: [[0, 0], [100, 0]], w: 11.9, major: true },
+    { pts: [[100, 10.5], [0, 10.5]], w: 11.9, major: true },
+  ]);
+  assert.equal(dual6.centerPositions.length, 2 * 18, 'dual 6-lane emits 1 yellow strip per carriageway');
+  assert.equal(dual6.edgePositions.length, 2 * 18, 'dual 6-lane emits 1 outer edge strip per carriageway');
+  assert(dual6.dashPositions.length > 0, 'dual 6-lane (w=11.9) emits white lane dashes');
+  // 3D z = -y 이므로 두 차도 사이 중앙은 z ≈ -5.25 (각 차도 중심 z=0, z=-10.5가 아님)
+  for (let i = 2; i < dual6.centerPositions.length; i += 3) {
+    const z = dual6.centerPositions[i];
+    assert(z < -4.5 && z > -6.0, `dual yellow line must lie near median z≈-5.25, got z=${z}`);
+  }
+  assertUpwardTriangles(dual6.centerPositions, 'dual6.center');
+  assertUpwardTriangles(dual6.dashPositions, 'dual6.dash');
+  assertUpwardTriangles(dual6.edgePositions, 'dual6.edge');
+
+  // 3. 직교 교차 간선도로: 교차로 중심 [-5, 5] x [-5, 5] 내부에 정점 없음
+  const cross = markings.buildRoadMarkingBuffers([
+    { pts: [[-60, 0], [60, 0]], w: 15, major: true },
+    { pts: [[0, -60], [0, 60]], w: 15, major: true },
+  ]);
+  for (const buf of [cross.centerPositions, cross.dashPositions, cross.edgePositions]) {
+    for (let i = 0; i < buf.length; i += 3) {
+      const x = buf[i], z = buf[i + 2];
+      assert(!(Math.abs(x) < 5 && Math.abs(z) < 5), `intersection core must be clipped, found (${x}, ${z})`);
+    }
+  }
+
+  // 4. 짧은 세그먼트(<10m)로 나뉜 곡선 도로에서도 누적 호길이 기반 점선 정상 생성
+  const shortSegPts = Array.from({ length: 15 }, (_, idx) => [idx * 6, 0]);
+  const shortSegRoad = markings.buildRoadMarkingBuffers([{ pts: shortSegPts, w: 15, major: true }]);
+  assert(shortSegRoad.dashPositions.length > 0, 'short <10m segments must still produce continuous dashes');
+
+  // 5. 일반 중폭 도로(w=8.6, minor)는 -0.155/-0.160 높이, 좁은 골목(w=5, minor)은 표시 0건
+  const minorMed = markings.buildRoadMarkingBuffers([{ pts: [[0, 0], [50, 0]], w: 8.6 }]);
+  assert(minorMed.centerPositions.length > 0 && minorMed.edgePositions.length > 0);
+  assert(Math.abs(minorMed.centerPositions[1] - (-0.155)) < 1e-5, 'minor centerY must be -0.155');
+  assert(Math.abs(minorMed.edgePositions[1] - (-0.160)) < 1e-5, 'minor whiteY must be -0.160');
+  const alley = markings.buildRoadMarkingBuffers([{ pts: [[0, 0], [50, 0]], w: 5 }]);
+  assert.equal(alley.centerPositions.length + alley.dashPositions.length + alley.edgePositions.length, 0);
+
+  // 6. 11개 현장 실측 주변 JSON 전체에 대해 NaN 0건 및 점선·중앙선·가장자리선 생성 검증
+  const surrDir = path.join(root, 'public/site-3d/surroundings');
+  for (const file of fs.readdirSync(surrDir).filter(f => f.endsWith('.json')).sort()) {
+    const raw = JSON.parse(fs.readFileSync(path.join(surrDir, file), 'utf8'));
+    const res = markings.buildRoadMarkingBuffers(raw.roads);
+    assert(res.centerPositions.length > 0, `${file}: expected non-empty centerPositions`);
+    assert(res.dashPositions.length > 0, `${file}: expected non-empty dashPositions`);
+    assert(res.edgePositions.length > 0, `${file}: expected non-empty edgePositions`);
+    for (const buf of [res.centerPositions, res.dashPositions, res.edgePositions]) {
+      for (let i = 0; i < buf.length; i++) {
+        assert(Number.isFinite(buf[i]), `${file}: non-finite coordinate at ${i}`);
+      }
+    }
+  }
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

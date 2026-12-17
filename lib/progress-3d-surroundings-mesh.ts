@@ -1,7 +1,8 @@
-// 3D 타설현황 주변 아스팔트 도로(2단 보도·중앙선·점선) 및 주변 건물 정적 병합 메쉬 빌더.
+// 3D 타설현황 주변 아스팔트 도로(2단 보도·3D 리본 노면표시) 및 주변 건물 정적 병합 메쉬 빌더.
 import * as THREE from 'three';
 import type { Point2D } from './progress-3d-cad';
 import { mergeLineGeometries, mergeStaticMeshes } from './progress-3d-mesh';
+import { buildRoadMarkingBuffers } from './progress-3d-road-markings';
 import type { Site3DSurroundings, SurroundRoad } from './progress-3d-surroundings';
 
 export interface SurroundingsHandles {
@@ -14,8 +15,9 @@ export interface SurroundingsHandles {
   casingMat: THREE.MeshStandardMaterial;
   minorRoadMat: THREE.MeshStandardMaterial;
   majorRoadMat: THREE.MeshStandardMaterial;
-  centerLineMat: THREE.LineBasicMaterial;
-  dashLineMat: THREE.LineBasicMaterial;
+  centerLineMat: THREE.MeshStandardMaterial;
+  dashLineMat: THREE.MeshStandardMaterial;
+  edgeLineMat: THREE.MeshStandardMaterial;
   bldgMat: THREE.MeshStandardMaterial;
   bldgEdgeMat: THREE.LineBasicMaterial;
   parkMat: THREE.MeshStandardMaterial;
@@ -37,14 +39,10 @@ function buildRoadGeometries(roads: readonly SurroundRoad[]): {
   casingGeos: THREE.BufferGeometry[];
   minorGeos: THREE.BufferGeometry[];
   majorGeos: THREE.BufferGeometry[];
-  centerPts: number[];
-  dashPts: number[];
 } {
   const casingGeos: THREE.BufferGeometry[] = [];
   const minorGeos: THREE.BufferGeometry[] = [];
   const majorGeos: THREE.BufferGeometry[] = [];
-  const centerPts: number[] = [];
-  const dashPts: number[] = [];
 
   for (const r of roads) {
     const targetGeos = r.major ? majorGeos : minorGeos;
@@ -90,29 +88,26 @@ function buildRoadGeometries(roads: readonly SurroundRoad[]): {
         capEnd.translate(b[0], yRoad, -b[1]);
         targetGeos.push(capEnd);
       }
-
-      if (r.major) {
-        const ly = -0.10;
-        centerPts.push(a[0], ly, -a[1], b[0], ly, -b[1]);
-        if (r.w >= 12 && len >= 10) {
-          const ux = dx / len;
-          const uy = dy / len;
-          const nx = -uy * (r.w * 0.24);
-          const ny = ux * (r.w * 0.24);
-          for (let d = 4; d + 5.5 <= len - 4; d += 12) {
-            const x1 = a[0] + ux * d;
-            const y1 = a[1] + uy * d;
-            const x2 = a[0] + ux * (d + 5.5);
-            const y2 = a[1] + uy * (d + 5.5);
-            dashPts.push(x1 + nx, ly, -(y1 + ny), x2 + nx, ly, -(y2 + ny));
-            dashPts.push(x1 - nx, ly, -(y1 - ny), x2 - nx, ly, -(y2 - ny));
-          }
-        }
-      }
     }
   }
 
-  return { casingGeos, minorGeos, majorGeos, centerPts, dashPts };
+  return { casingGeos, minorGeos, majorGeos };
+}
+
+function createMarkingMesh(
+  positions: Float32Array,
+  mat: THREE.MeshStandardMaterial,
+  trackG: <T extends THREE.BufferGeometry>(g: T) => T,
+): THREE.Mesh {
+  const geo = trackG(new THREE.BufferGeometry());
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const normals = new Float32Array(positions.length);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 /** 검증된 주변 OSM 데이터로 아스팔트 도로·주변 건물·공원·하천 3D 그룹을 생성한다. */
@@ -131,15 +126,43 @@ export function createSurroundingsMeshes(data: Site3DSurroundings): Surroundings
   const casingMat = trackM(new THREE.MeshStandardMaterial({ color: 0x4E5A6E, roughness: 0.92, emissive: new THREE.Color(0x18202C), emissiveIntensity: 0.22 }));
   const minorRoadMat = trackM(new THREE.MeshStandardMaterial({ color: 0x262D3A, roughness: 0.9, emissive: new THREE.Color(0x12161E), emissiveIntensity: 0.35 }));
   const majorRoadMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1F2530, roughness: 0.88, emissive: new THREE.Color(0x0F131A), emissiveIntensity: 0.35 }));
-  const centerLineMat = trackM(new THREE.LineBasicMaterial({ color: 0xD4A44C, transparent: true, opacity: 0.85 }));
-  const dashLineMat = trackM(new THREE.LineBasicMaterial({ color: 0xCBD5E1, transparent: true, opacity: 0.45 }));
+  const centerLineMat = trackM(new THREE.MeshStandardMaterial({
+    color: 0xC99A3B,
+    roughness: 0.88,
+    metalness: 0,
+    emissive: new THREE.Color(0x5C4312),
+    emissiveIntensity: 0.32,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }));
+  const dashLineMat = trackM(new THREE.MeshStandardMaterial({
+    color: 0xB8C4D4,
+    roughness: 0.88,
+    metalness: 0,
+    emissive: new THREE.Color(0x3A4556),
+    emissiveIntensity: 0.25,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }));
+  const edgeLineMat = trackM(new THREE.MeshStandardMaterial({
+    color: 0x7E8C9E,
+    roughness: 0.88,
+    metalness: 0,
+    emissive: new THREE.Color(0x283240),
+    emissiveIntensity: 0.20,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }));
   const bldgMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1E2636, roughness: 0.88, transparent: true, opacity: 0.72 }));
   const bldgEdgeMat = trackM(new THREE.LineBasicMaterial({ color: 0x36435A, transparent: true, opacity: 0.38 }));
   const parkMat = trackM(new THREE.MeshStandardMaterial({ color: 0x16241F, roughness: 0.95 }));
   const waterMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1B3A54, roughness: 0.48, metalness: 0.12 }));
 
   if (data.roads.length > 0) {
-    const { casingGeos, minorGeos, majorGeos, centerPts, dashPts } = buildRoadGeometries(data.roads);
+    const { casingGeos, minorGeos, majorGeos } = buildRoadGeometries(data.roads);
     if (casingGeos.length) {
       const m = new THREE.Mesh(trackG(mergeStaticMeshes(casingGeos)), casingMat);
       m.receiveShadow = true;
@@ -155,15 +178,15 @@ export function createSurroundingsMeshes(data: Site3DSurroundings): Surroundings
       m.receiveShadow = true;
       roadGroup.add(m);
     }
-    if (centerPts.length) {
-      const g = trackG(new THREE.BufferGeometry());
-      g.setAttribute('position', new THREE.Float32BufferAttribute(centerPts, 3));
-      roadGroup.add(new THREE.LineSegments(g, centerLineMat));
+    const markings = buildRoadMarkingBuffers(data.roads);
+    if (markings.centerPositions.length > 0) {
+      roadGroup.add(createMarkingMesh(markings.centerPositions, centerLineMat, trackG));
     }
-    if (dashPts.length) {
-      const g = trackG(new THREE.BufferGeometry());
-      g.setAttribute('position', new THREE.Float32BufferAttribute(dashPts, 3));
-      roadGroup.add(new THREE.LineSegments(g, dashLineMat));
+    if (markings.dashPositions.length > 0) {
+      roadGroup.add(createMarkingMesh(markings.dashPositions, dashLineMat, trackG));
+    }
+    if (markings.edgePositions.length > 0) {
+      roadGroup.add(createMarkingMesh(markings.edgePositions, edgeLineMat, trackG));
     }
   }
 
@@ -261,6 +284,7 @@ export function createSurroundingsMeshes(data: Site3DSurroundings): Surroundings
     majorRoadMat,
     centerLineMat,
     dashLineMat,
+    edgeLineMat,
     bldgMat,
     bldgEdgeMat,
     parkMat,
@@ -285,10 +309,15 @@ export function syncSurroundingsStyle(
   h.majorRoadMat.color.setHex(dark ? 0x1F2530 : 0x5E646D);
   h.majorRoadMat.emissive.setHex(dark ? 0x0F131A : 0x000000);
   h.majorRoadMat.emissiveIntensity = dark ? 0.35 : 0;
-  h.centerLineMat.color.setHex(dark ? 0xD4A44C : 0xEAB308);
-  h.centerLineMat.opacity = dark ? 0.85 : 0.90;
-  h.dashLineMat.color.setHex(dark ? 0xCBD5E1 : 0xF8FAFC);
-  h.dashLineMat.opacity = dark ? 0.45 : 0.72;
+  h.centerLineMat.color.setHex(dark ? 0xC99A3B : 0xE5B124);
+  h.centerLineMat.emissive.setHex(dark ? 0x5C4312 : 0x000000);
+  h.centerLineMat.emissiveIntensity = dark ? 0.32 : 0;
+  h.dashLineMat.color.setHex(dark ? 0xB8C4D4 : 0xECEFF2);
+  h.dashLineMat.emissive.setHex(dark ? 0x3A4556 : 0x000000);
+  h.dashLineMat.emissiveIntensity = dark ? 0.25 : 0;
+  h.edgeLineMat.color.setHex(dark ? 0x7E8C9E : 0xCFD5DC);
+  h.edgeLineMat.emissive.setHex(dark ? 0x283240 : 0x000000);
+  h.edgeLineMat.emissiveIntensity = dark ? 0.20 : 0;
 
   h.bldgMat.color.setHex(dark ? 0x1E2636 : 0xDFDDD6);
   h.bldgMat.opacity = dark ? 0.72 : 0.65;
