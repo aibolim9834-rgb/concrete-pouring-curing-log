@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ProgressStage } from './pouring-progress';
 import {
+  computeSafePenthousePolygons,
   parseYmdDays,
   Point2D,
   Resolved3DBuilding,
@@ -212,9 +213,39 @@ export function createMonthColorCache(): (hex: string, dark: boolean) => THREE.C
   };
 }
 
+/** 여러 2D 외곽 폴리곤의 수평 경계선 템플릿을 단일 Float32Array로 병합한다. */
+function buildMultiPerimeterTemplate(polygons: readonly (readonly Point2D[])[]): Float32Array {
+  if (polygons.length === 1) return buildPerimeterTemplate(polygons[0]);
+  const parts = polygons.map(pts => buildPerimeterTemplate(pts));
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Float32Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+
+/** 1개 이상의 2D 폴리곤을 단위 높이(1m) 돌출 BufferGeometry로 생성·병합한다. */
+function buildUnitExtrudeGeometry(polygons: readonly (readonly Point2D[])[]): THREE.BufferGeometry {
+  if (polygons.length === 1) {
+    const geo = new THREE.ExtrudeGeometry(makeShape(polygons[0]), { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 1 });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }
+  const geos = polygons.map(pts => {
+    const geo = new THREE.ExtrudeGeometry(makeShape(pts), { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 1 });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  });
+  return mergeStaticMeshes(geos);
+}
+
 /** 동별 단위 높이 지오메트리를 공유하는 InstancedMesh(타설/미타설 유리)와 병합 와이어프레임·수평 층선을 생성한다. */
 function createFloorBatch(
-  shape: THREE.Shape,
+  polygons: readonly (readonly Point2D[])[],
   perimeterTemplate: Float32Array,
   floorCapacity: number,
   basementCapacity: number,
@@ -231,8 +262,7 @@ function createFloorBatch(
   isPenthouse = false,
 ): FloorBatch {
   const cap = Math.max(1, floorCapacity);
-  const unitGeo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 1 });
-  unitGeo.rotateX(-Math.PI / 2);
+  const unitGeo = buildUnitExtrudeGeometry(polygons);
   disposables.geometries.push(unitGeo);
 
   // 각 층 본체 + 슬래브 띠를 한 InstancedMesh에 담아 동당 1 드로우콜로 합친다.
@@ -739,21 +769,16 @@ export function createBuildingMeshes(
     const phStages = above.filter(s => s.order >= 1000 || /^PH|옥탑/i.test(s.name));
     const mainCount = below.length + (above.length - phStages.length);
 
-    const mainShape = makeShape(item.polygon);
     const mainPerim = buildPerimeterTemplate(item.polygon);
-    const mainBatch = createFloorBatch(mainShape, mainPerim, mainCount, below.length, shared, activeGroup, disposables);
+    const mainBatch = createFloorBatch([item.polygon], mainPerim, mainCount, below.length, shared, activeGroup, disposables);
     const batches: FloorBatch[] = [mainBatch];
     interactMeshes.push(mainBatch.pouredInst, mainBatch.glassInst);
 
     let phBatch: FloorBatch | null = null;
     if (phStages.length > 0) {
-      const phShape = item.penthousePolygon
-        ? makeShape(item.penthousePolygon)
-        : makeShape(item.polygon, 0.56, [item.cx, item.cy]);
-      const phPerim = item.penthousePolygon
-        ? buildPerimeterTemplate(item.penthousePolygon)
-        : buildPerimeterTemplate(item.polygon, 0.56, [item.cx, item.cy]);
-      phBatch = createFloorBatch(phShape, phPerim, phStages.length, 0, shared, activeGroup, disposables, true);
+      const phPolygons = computeSafePenthousePolygons(item.polygon, item.penthousePolygons, item.penthousePolygon);
+      const phPerim = buildMultiPerimeterTemplate(phPolygons);
+      phBatch = createFloorBatch(phPolygons, phPerim, phStages.length, 0, shared, activeGroup, disposables, true);
       batches.push(phBatch);
       interactMeshes.push(phBatch.pouredInst, phBatch.glassInst);
     }

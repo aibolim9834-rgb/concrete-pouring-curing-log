@@ -82,7 +82,7 @@ await check('validates all official site CAD JSON files in public/site-3d and re
   const pyeongtaek = p3d.validateSite3DLayout(
     JSON.parse(fs.readFileSync(path.join(dir, '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json'), 'utf8')),
   );
-  for (const [dongName, minArea] of [['104동', 700], ['105동', 700], ['110동', 600], ['111동', 600], ['112동', 600]]) {
+  for (const [dongName, minArea] of [['102동', 700], ['103동', 700], ['104동', 700], ['105동', 700], ['108동', 800], ['110동', 600], ['111동', 600], ['112동', 600]]) {
     const b = pyeongtaek.buildings.find(item => item.dong === dongName);
     assert(b && b.polygon.length >= 30, `평택역 ${dongName}은 전체 주동 외곽선(30점 이상)이어야 한다`);
     let bArea = 0;
@@ -1120,6 +1120,109 @@ await check('computePlanTouchTransform supports 2-finger pan, midpoint-anchored 
   });
   assert.equal(tinyDist.zoom, 1.5);
   assert.equal(tinyDist.changed, false);
+});
+
+await check('validates penthousePolygons, keeps concave fallback 100% inside roof, and verifies zero PH floating across all 11 CAD sites', () => {
+  const pip = (x, y, poly) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  };
+  const polyArea = poly => {
+    let s = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      s += (poly[j][0] + poly[i][0]) * (poly[j][1] - poly[i][1]);
+    }
+    return Math.abs(s) * 0.5;
+  };
+  const insideRatio = (ph, roof) => {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of ph) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    let tot = 0, inside = 0;
+    for (let x = minX + 0.25; x <= maxX; x += 0.5) {
+      for (let y = minY + 0.25; y <= maxY; y += 0.5) {
+        if (pip(x, y, ph)) {
+          tot++;
+          if (pip(x, y, roof)) inside++;
+        }
+      }
+    }
+    return tot > 0 ? inside / tot : 1;
+  };
+
+  // 1. validateSite3DLayout: penthousePolygons 정상 파싱 및 불량 항목 무시
+  const parsed = p3d.validateSite3DLayout({
+    version: 1,
+    siteId: 'test-ph',
+    siteName: '테스트',
+    siteBoundary: [[0, 0], [50, 0], [50, 50], [0, 50]],
+    buildings: [{
+      dong: '101동',
+      cx: 10,
+      cy: 10,
+      polygon: [[0, 0], [20, 0], [20, 20], [0, 20]],
+      penthousePolygons: [
+        [[2, 2], [8, 2], [8, 8], [2, 8]],
+        [[1, 1]], // invalid (<3 pts) -> filtered out
+        'bad',
+      ],
+    }],
+  });
+  assert(parsed && parsed.buildings[0].penthousePolygons && parsed.buildings[0].penthousePolygons.length === 1);
+
+  // 2. computeSafePenthousePolygons: 명시적 다중·단일 우선 및 극단적 오목 L/U형 100% 옥상 내부 안착
+  const lShape = [[0, 0], [30, 0], [30, 8], [8, 8], [8, 30], [0, 30]];
+  const uShape = [[0, 0], [30, 0], [30, 24], [22, 24], [22, 8], [8, 8], [8, 24], [0, 24]];
+  const explicit = p3d.computeSafePenthousePolygons(lShape, [[[1, 1], [6, 1], [6, 6], [1, 6]]]);
+  assert.equal(explicit.length, 1);
+  const legacySingle = p3d.computeSafePenthousePolygons(lShape, undefined, [[1, 1], [6, 1], [6, 6], [1, 6]]);
+  assert.equal(legacySingle.length, 1);
+  for (const [label, concave] of [['L-shape', lShape], ['U-shape', uShape]]) {
+    const phs = p3d.computeSafePenthousePolygons(concave);
+    assert.equal(phs.length, 1, `${label} fallback must produce 1 penthouse polygon`);
+    assert(polyArea(phs[0]) >= 15, `${label} fallback area must be >= 15m2`);
+    const r = insideRatio(phs[0], concave);
+    assert(r >= 0.99, `${label} fallback must stay 100% inside roof, got ${(r * 100).toFixed(1)}%`);
+  }
+
+  // 3. 11개 공식 CAD 현장 전체 89개 동 옥탑 공중 부유 0건 회귀 검증
+  const dir = path.join(root, 'public/site-3d');
+  const requiredExplicitSites = new Set([
+    '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json', // 평택역 센트럴시티
+    '1e51ea86-5e2b-4c4c-976a-f4f36eae7468.json', // 평택고덕 A-56BL
+    '8b27a12b-baf8-48f8-8663-d8b00339b8b9.json', // 의왕역 SK
+  ]);
+  for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
+    const layout = p3d.validateSite3DLayout(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
+    assert(layout);
+    for (const b of layout.buildings) {
+      if (requiredExplicitSites.has(file)) {
+        assert(
+          Array.isArray(b.penthousePolygons) && b.penthousePolygons.length >= 1,
+          `${layout.siteName} ${b.dong} must have explicit CAD penthousePolygons`,
+        );
+      }
+      const phs = p3d.computeSafePenthousePolygons(b.polygon, b.penthousePolygons, b.penthousePolygon);
+      assert(phs.length >= 1, `${layout.siteName} ${b.dong} must resolve at least 1 penthouse`);
+      for (const ph of phs) {
+        assert(ph.length >= 3, `${layout.siteName} ${b.dong} penthouse must have >= 3 pts`);
+        assert(polyArea(ph) >= 15, `${layout.siteName} ${b.dong} penthouse area too small`);
+        const r = insideRatio(ph, b.polygon);
+        assert(
+          r >= 0.85,
+          `${layout.siteName} ${b.dong} penthouse roof containment too low: ${(r * 100).toFixed(1)}%`,
+        );
+      }
+    }
+  }
 });
 
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);

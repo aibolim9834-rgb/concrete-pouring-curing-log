@@ -30,6 +30,7 @@ export interface Site3DBuildingShape {
   cy: number;
   polygon: Point2D[];
   penthousePolygon?: Point2D[];
+  penthousePolygons?: Point2D[][];
   contextFloors?: number;
 }
 
@@ -73,6 +74,12 @@ function isPoint2D(value: unknown): value is Point2D {
 
 function isPolygon(value: unknown): value is Point2D[] {
   return Array.isArray(value) && value.length >= 3 && value.every(isPoint2D);
+}
+
+function parsePolygonList(value: unknown): Point2D[][] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list = value.filter(isPolygon);
+  return list.length > 0 ? list : undefined;
 }
 
 function parseRoad(raw: unknown): Site3DRoad | null {
@@ -119,6 +126,7 @@ export function validateSite3DLayout(raw: unknown): Site3DLayout | null {
       cy: item.cy,
       polygon: item.polygon,
       penthousePolygon: isPolygon(item.penthousePolygon) ? item.penthousePolygon : undefined,
+      penthousePolygons: parsePolygonList(item.penthousePolygons),
       contextFloors: isPositiveNumber(item.contextFloors) ? item.contextFloors : undefined,
     });
   }

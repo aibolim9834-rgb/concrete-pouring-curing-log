@@ -32,6 +32,7 @@ export interface Resolved3DBuilding {
   cy: number;
   polygon: Point2D[];
   penthousePolygon?: Point2D[];
+  penthousePolygons?: Point2D[][];
   matchedFromCad: boolean;
   isHorizontalZone: boolean;
   simRecords: Record<string, SimFloorRecord>;
@@ -230,6 +231,7 @@ export function resolve3DScene(
         cy: hit.shape.cy,
         polygon: hit.shape.polygon,
         penthousePolygon: hit.shape.penthousePolygon,
+        penthousePolygons: hit.shape.penthousePolygons,
         matchedFromCad: true,
         isHorizontalZone: isHorizontalStructure(b.name, b.stages),
         simRecords: buildSimRecords(b, fallbackDate),
@@ -696,4 +698,199 @@ export function resolve3DFloorHighlight(
     isRecent,
     isActiveCap: isTopPoured,
   };
+}
+
+function pointInPolygon2D(px: number, py: number, poly: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const yi = poly[i][1];
+    const xj = poly[j][0];
+    const yj = poly[j][1];
+    if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function distPointToSegSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const qx = ax + t * dx;
+  const qy = ay + t * dy;
+  return (px - qx) * (px - qx) + (py - qy) * (py - qy);
+}
+
+function minDistToPolygonEdges(px: number, py: number, poly: readonly Point2D[]): number {
+  let minSq = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const d = distPointToSegSq(px, py, poly[j][0], poly[j][1], poly[i][0], poly[i][1]);
+    if (d < minSq) minSq = d;
+  }
+  return Math.sqrt(minSq);
+}
+
+function segmentsProperlyIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): boolean {
+  const cross = (ux: number, uy: number, vx: number, vy: number): number => ux * vy - uy * vx;
+  const d1 = cross(bx - ax, by - ay, cx - ax, cy - ay);
+  const d2 = cross(bx - ax, by - ay, dx - ax, dy - ay);
+  const d3 = cross(dx - cx, dy - cy, ax - cx, ay - cy);
+  const d4 = cross(dx - cx, dy - cy, bx - cx, by - cy);
+  return ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9))
+    && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9));
+}
+
+function isPolygonContainedIn(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  const n = inner.length;
+  if (n < 3) return false;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = inner[i];
+    const b = inner[(i + 1) % n];
+    sx += a[0];
+    sy += a[1];
+    if (!pointInPolygon2D(a[0], a[1], outer)) return false;
+    if (!pointInPolygon2D((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, outer)) return false;
+    for (let j = 0, k = outer.length - 1; j < outer.length; k = j++) {
+      if (segmentsProperlyIntersect(a[0], a[1], b[0], b[1], outer[k][0], outer[k][1], outer[j][0], outer[j][1])) {
+        return false;
+      }
+    }
+  }
+  return pointInPolygon2D(sx / n, sy / n, outer);
+}
+
+function findInteriorPole(poly: readonly Point2D[]): { x: number; y: number; radius: number } {
+  const b = computePointBounds(poly);
+  if (!b) return { x: 0, y: 0, radius: 1 };
+  const steps = 24;
+  const stepX = (b.maxX - b.minX) / steps;
+  const stepY = (b.maxY - b.minY) / steps;
+  let bestX = (b.minX + b.maxX) * 0.5;
+  let bestY = (b.minY + b.maxY) * 0.5;
+  let bestR = -1;
+  for (let ix = 0; ix <= steps; ix++) {
+    const x = b.minX + ix * stepX;
+    for (let iy = 0; iy <= steps; iy++) {
+      const y = b.minY + iy * stepY;
+      if (!pointInPolygon2D(x, y, poly)) continue;
+      const r = minDistToPolygonEdges(x, y, poly);
+      if (r > bestR) { bestR = r; bestX = x; bestY = y; }
+    }
+  }
+  if (bestR < 0) return { x: bestX, y: bestY, radius: 0.5 };
+  let rx = stepX;
+  let ry = stepY;
+  for (let iter = 0; iter < 2; iter++) {
+    const subX = rx * 0.5;
+    const subY = ry * 0.5;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        const x = bestX + dx * subX;
+        const y = bestY + dy * subY;
+        if (!pointInPolygon2D(x, y, poly)) continue;
+        const r = minDistToPolygonEdges(x, y, poly);
+        if (r > bestR) { bestR = r; bestX = x; bestY = y; }
+      }
+    }
+    rx = subX;
+    ry = subY;
+  }
+  return { x: bestX, y: bestY, radius: bestR };
+}
+
+function orientedRect(cx: number, cy: number, hw: number, hd: number, cosA: number, sinA: number): Point2D[] {
+  const ux = cosA * hw;
+  const uy = sinA * hw;
+  const vx = -sinA * hd;
+  const vy = cosA * hd;
+  return [
+    [cx - ux - vx, cy - uy - vy],
+    [cx + ux - vx, cy + uy - vy],
+    [cx + ux + vx, cy + uy + vy],
+    [cx - ux + vx, cy - uy + vy],
+  ];
+}
+
+function buildInscribedPenthouseRect(poly: readonly Point2D[]): Point2D[] {
+  const pole = findInteriorPole(poly);
+  const b = computePointBounds(poly);
+  const spanX = b ? b.maxX - b.minX : 20;
+  const spanY = b ? b.maxY - b.minY : 20;
+  const maxHw = Math.min(9.5, Math.max(4.5, spanX * 0.24));
+  const maxHd = Math.min(6.5, Math.max(3.5, spanY * 0.18));
+  let bestPoly: Point2D[] | null = null;
+  let bestArea = 0;
+
+  for (let k = 0; k < 8; k++) {
+    const ang = (k * Math.PI) / 8;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    let lo = 0.2;
+    let hi = 1.0;
+    let validScale = 0;
+    for (let it = 0; it < 10; it++) {
+      const mid = (lo + hi) * 0.5;
+      const cand = orientedRect(pole.x, pole.y, maxHw * mid, maxHd * mid, cosA, sinA);
+      if (isPolygonContainedIn(cand, poly)) {
+        validScale = mid;
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    if (validScale > 0) {
+      const hw = maxHw * validScale;
+      const hd = maxHd * validScale;
+      const area = 4 * hw * hd;
+      if (area > bestArea) {
+        bestArea = area;
+        bestPoly = orientedRect(pole.x, pole.y, hw, hd, cosA, sinA);
+      }
+    }
+  }
+  if (bestPoly) return bestPoly;
+  const safeHalf = Math.max(0.5, pole.radius * 0.65);
+  return rectPolygon(pole.x, pole.y, safeHalf, safeHalf);
+}
+
+/** 주동 옥탑(PH) 폴리곤 목록을 반환한다. 실측 옥탑이 없으면 오목 주동에서도 옥상 밖으로 뜨지 않는 내부 폴리곤을 생성한다. */
+export function computeSafePenthousePolygons(
+  polygon: readonly Point2D[],
+  explicitMulti?: readonly (readonly Point2D[])[],
+  explicitSingle?: readonly Point2D[],
+): Point2D[][] {
+  if (explicitMulti && explicitMulti.length > 0) {
+    const valid = explicitMulti.filter(p => p.length >= 3).map(p => p.map(([x, y]): Point2D => [x, y]));
+    if (valid.length > 0) return valid;
+  }
+  if (explicitSingle && explicitSingle.length >= 3) {
+    return [explicitSingle.map(([x, y]): Point2D => [x, y])];
+  }
+  if (polygon.length < 3) return [];
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    cx += polygon[i][0];
+    cy += polygon[i][1];
+  }
+  cx /= polygon.length;
+  cy /= polygon.length;
+  const scaled: Point2D[] = polygon.map(([x, y]): Point2D => [cx + (x - cx) * 0.56, cy + (y - cy) * 0.56]);
+  if (isPolygonContainedIn(scaled, polygon)) return [scaled];
+  return [buildInscribedPenthouseRect(polygon)];
 }
