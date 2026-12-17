@@ -71,6 +71,18 @@ await check('validates all official site CAD JSON files in public/site-3d and re
   assert.equal(gyosan.buildings.length, 10);
   assert.equal(gyosan.siteBoundary.length, 8);
   assert(gyosan.basementBoundary && gyosan.basementBoundary.length >= 20);
+  const pyeongtaek = p3d.validateSite3DLayout(
+    JSON.parse(fs.readFileSync(path.join(dir, '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json'), 'utf8')),
+  );
+  for (const [dongName, minArea] of [['104동', 700], ['105동', 700], ['110동', 600], ['111동', 600], ['112동', 600]]) {
+    const b = pyeongtaek.buildings.find(item => item.dong === dongName);
+    assert(b && b.polygon.length >= 30, `평택역 ${dongName}은 전체 주동 외곽선(30점 이상)이어야 한다`);
+    let bArea = 0;
+    for (let i = 0, j = b.polygon.length - 1; i < b.polygon.length; j = i++) {
+      bArea += (b.polygon[j][0] + b.polygon[i][0]) * (b.polygon[j][1] - b.polygon[i][1]);
+    }
+    assert(Math.abs(bArea) * 0.5 >= minArea, `평택역 ${dongName} 면적이 ${minArea}m2 이상이어야 한다: ${(Math.abs(bArea) * 0.5).toFixed(1)}`);
+  }
   assert.equal(p3d.validateSite3DLayout(null), null);
   assert.equal(p3d.validateSite3DLayout({ version: 2 }), null);
   assert.equal(p3d.validateSite3DLayout({ version: 1, siteId: 'x', siteBoundary: [[0, 0]], buildings: [] }), null);
