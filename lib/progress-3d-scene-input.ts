@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   accumulateWheelZoomRemaining,
   clampOrbitTarget,
+  computePlanTouchTransform,
   computePortraitCameraScale,
   isTouchTapGesture,
 } from './progress-3d';
@@ -44,12 +45,16 @@ export function bindProgress3DInput(
   const pointer = new THREE.Vector2(-9, -9);
   let hoverRafId = 0;
   let hasPendingHover = false;
-  let planDragKind: 'none' | 'pan' | 'exit' = 'none';
+  let planDragKind: 'none' | 'pan' | 'pinch' | 'exit' = 'none';
   let planDragPointerId = -1;
   let planDragLastX = 0;
   let planDragLastY = 0;
   let planDragStartX = 0;
   let planDragStartY = 0;
+  const planTouchPts = new Map<number, { x: number; y: number }>();
+  let prevPinchMidX = 0;
+  let prevPinchMidY = 0;
+  let prevPinchDist = 0;
   let touchTapId = -1;
   let touchStartX = 0;
   let touchStartY = 0;
@@ -66,6 +71,62 @@ export function bindProgress3DInput(
   const resetPlanDrag = (): void => {
     planDragKind = 'none';
     planDragPointerId = -1;
+    planTouchPts.clear();
+    prevPinchDist = 0;
+  };
+
+  const applyPlanCameraTransform = (nextCx: number, nextCz: number, nextZoom?: number): void => {
+    const [clampedX, , clampedZ] = clampOrbitTarget([nextCx, 0, nextCz], rt.data.centerX, rt.data.centerZ, rt.maxPanRadius, 0, 0);
+    rt.plan.centerX = clampedX;
+    rt.plan.centerZ = clampedZ;
+    if (nextZoom !== undefined) {
+      rt.orthoCamera.zoom = nextZoom;
+      rt.orthoCamera.updateProjectionMatrix();
+    }
+    const orthoY = Math.max(400, rt.built.maxHeight + 250);
+    rt.orthoCamera.position.set(rt.plan.centerX, orthoY, rt.plan.centerZ);
+    rt.orthoCamera.lookAt(rt.plan.centerX, 0, rt.plan.centerZ);
+    hooks.scheduleRender();
+  };
+
+  const syncPinchAnchor = (): void => {
+    const pts = Array.from(planTouchPts.values());
+    if (pts.length < 2) return;
+    prevPinchMidX = (pts[0].x + pts[1].x) * 0.5;
+    prevPinchMidY = (pts[0].y + pts[1].y) * 0.5;
+    prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
+
+  const handlePlanPinchMove = (): void => {
+    const pts = Array.from(planTouchPts.values());
+    if (pts.length < 2) return;
+    const nextMidX = (pts[0].x + pts[1].x) * 0.5;
+    const nextMidY = (pts[0].y + pts[1].y) * 0.5;
+    const nextDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    const { rectLeft, rectTop, rectW, rectH } = rt.metrics;
+    const next = computePlanTouchTransform({
+      centerX: rt.plan.centerX,
+      centerZ: rt.plan.centerZ,
+      zoom: rt.orthoCamera.zoom,
+      halfW: rt.plan.halfW,
+      halfH: rt.plan.halfH,
+      rectLeft,
+      rectTop,
+      rectW,
+      rectH,
+      prevMidX: prevPinchMidX,
+      prevMidY: prevPinchMidY,
+      nextMidX,
+      nextMidY,
+      prevDist: prevPinchDist,
+      nextDist,
+    });
+    prevPinchMidX = nextMidX;
+    prevPinchMidY = nextMidY;
+    prevPinchDist = nextDist;
+    if (next.changed) {
+      applyPlanCameraTransform(next.centerX, next.centerZ, next.zoom);
+    }
   };
 
   const clearHoverUi = (): void => {
@@ -146,12 +207,26 @@ export function bindProgress3DInput(
     rt.controls.maxPolarAngle = rt.currentView.xray ? XRAY_MAX_POLAR_ANGLE : DEFAULT_MAX_POLAR_ANGLE;
     rt.renderer.domElement.style.cursor = 'grabbing';
     if (rt.plan.mode) {
-      planDragPointerId = e.pointerId;
-      planDragStartX = e.clientX;
-      planDragStartY = e.clientY;
-      planDragLastX = e.clientX;
-      planDragLastY = e.clientY;
-      planDragKind = e.button === 2 ? 'pan' : 'exit';
+      if (e.pointerType === 'touch') {
+        planTouchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (planTouchPts.size === 1) {
+          planDragPointerId = e.pointerId;
+          planDragLastX = e.clientX;
+          planDragLastY = e.clientY;
+          planDragKind = 'pan';
+        } else {
+          planDragKind = 'pinch';
+          touchHadMulti = true;
+          syncPinchAnchor();
+        }
+      } else {
+        planDragPointerId = e.pointerId;
+        planDragStartX = e.clientX;
+        planDragStartY = e.clientY;
+        planDragLastX = e.clientX;
+        planDragLastY = e.clientY;
+        planDragKind = e.button === 2 ? 'pan' : 'exit';
+      }
     } else {
       rt.callbacks.onManualCamera?.();
     }
@@ -165,7 +240,17 @@ export function bindProgress3DInput(
 
   const onPointerUp = (e: PointerEvent): void => {
     if (!activePointers.delete(e.pointerId)) return;
-    if (e.pointerId === planDragPointerId) {
+    if (e.pointerType === 'touch') {
+      planTouchPts.delete(e.pointerId);
+    }
+    if (rt.plan.mode && e.pointerType === 'touch' && planTouchPts.size === 1) {
+      const [[remId, remPt]] = Array.from(planTouchPts.entries());
+      planDragKind = 'pan';
+      planDragPointerId = remId;
+      planDragLastX = remPt.x;
+      planDragLastY = remPt.y;
+      prevPinchDist = 0;
+    } else if (e.pointerId === planDragPointerId || (e.pointerType === 'touch' && planTouchPts.size === 0)) {
       resetPlanDrag();
     }
     rt.pointerDown = activePointers.size > 0;
@@ -227,8 +312,18 @@ export function bindProgress3DInput(
   };
 
   const onPointerMove = (e: PointerEvent): void => {
-    if (rt.plan.mode && rt.pointerDown && e.pointerId === planDragPointerId) {
-      if (planDragKind === 'pan') {
+    if (rt.plan.mode && rt.pointerDown) {
+      if (e.pointerType === 'touch') {
+        planTouchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (e.pointerId === touchTapId && !touchMoved && Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY) >= 8) {
+          touchMoved = true;
+        }
+      }
+      if (planDragKind === 'pinch' && planTouchPts.size >= 2) {
+        handlePlanPinchMove();
+        return;
+      }
+      if (planDragKind === 'pan' && e.pointerId === planDragPointerId) {
         const dxPx = e.clientX - planDragLastX;
         const dyPx = e.clientY - planDragLastY;
         planDragLastX = e.clientX;
@@ -237,17 +332,11 @@ export function bindProgress3DInput(
         if (rectW > 0 && rectH > 0) {
           const nextCx = rt.plan.centerX - (dxPx * rt.plan.halfW * 2) / (rectW * rt.orthoCamera.zoom);
           const nextCz = rt.plan.centerZ - (dyPx * rt.plan.halfH * 2) / (rectH * rt.orthoCamera.zoom);
-          const [clampedX, , clampedZ] = clampOrbitTarget([nextCx, 0, nextCz], rt.data.centerX, rt.data.centerZ, rt.maxPanRadius, 0, 0);
-          rt.plan.centerX = clampedX;
-          rt.plan.centerZ = clampedZ;
-          const orthoY = Math.max(400, rt.built.maxHeight + 250);
-          rt.orthoCamera.position.set(rt.plan.centerX, orthoY, rt.plan.centerZ);
-          rt.orthoCamera.lookAt(rt.plan.centerX, 0, rt.plan.centerZ);
-          hooks.scheduleRender();
+          applyPlanCameraTransform(nextCx, nextCz);
         }
         return;
       }
-      if (planDragKind === 'exit' && Math.hypot(e.clientX - planDragStartX, e.clientY - planDragStartY) >= 6) {
+      if (planDragKind === 'exit' && e.pointerId === planDragPointerId && Math.hypot(e.clientX - planDragStartX, e.clientY - planDragStartY) >= 6) {
         hooks.exitPlanMode(true);
         rt.callbacks.onManualCamera?.();
       }

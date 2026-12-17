@@ -572,6 +572,59 @@ export function resolveLiveDomPinLayout(seeds: readonly LivePinSeed[]): LivePinP
   }));
 }
 
+export interface PlanTouchTransformInput {
+  centerX: number;
+  centerZ: number;
+  zoom: number;
+  halfW: number;
+  halfH: number;
+  rectLeft: number;
+  rectTop: number;
+  rectW: number;
+  rectH: number;
+  prevMidX: number;
+  prevMidY: number;
+  nextMidX: number;
+  nextMidY: number;
+  prevDist: number;
+  nextDist: number;
+  minZoom?: number;
+  maxZoom?: number;
+}
+
+export interface PlanTouchTransformResult {
+  centerX: number;
+  centerZ: number;
+  zoom: number;
+  changed: boolean;
+}
+
+/** 평면(직교) 모드에서 두 손가락 핀치 줌과 중심점 이동을 손가락 기준 월드 좌표로 계산한다. */
+export function computePlanTouchTransform(input: PlanTouchTransformInput): PlanTouchTransformResult {
+  const { centerX, centerZ, zoom, halfW, halfH, rectLeft, rectTop, rectW, rectH } = input;
+  if (rectW <= 0 || rectH <= 0 || zoom <= 0) {
+    return { centerX, centerZ, zoom, changed: false };
+  }
+  const minZoom = input.minZoom ?? 0.45;
+  const maxZoom = input.maxZoom ?? 6;
+  const prevNdcX = ((input.prevMidX - rectLeft) / rectW) * 2 - 1;
+  const prevNdcY = -((input.prevMidY - rectTop) / rectH) * 2 + 1;
+  const worldX = centerX + (prevNdcX * halfW) / zoom;
+  const worldZ = centerZ - (prevNdcY * halfH) / zoom;
+
+  const nextZoom = input.prevDist >= 10 && input.nextDist >= 10
+    ? Math.max(minZoom, Math.min(maxZoom, zoom * (input.nextDist / input.prevDist)))
+    : zoom;
+  const nextNdcX = ((input.nextMidX - rectLeft) / rectW) * 2 - 1;
+  const nextNdcY = -((input.nextMidY - rectTop) / rectH) * 2 + 1;
+  const nextCenterX = worldX - (nextNdcX * halfW) / nextZoom;
+  const nextCenterZ = worldZ + (nextNdcY * halfH) / nextZoom;
+  const changed = Math.abs(nextZoom - zoom) > 1e-4
+    || Math.abs(nextCenterX - centerX) > 1e-4
+    || Math.abs(nextCenterZ - centerZ) > 1e-4;
+  return { centerX: nextCenterX, centerZ: nextCenterZ, zoom: nextZoom, changed };
+}
+
 /** 고해상도 3D PNG 캡처 시 기기 GPU 한계와 메모리 안전 범위 안에서 목표 픽셀 배율을 산출한다. */
 export function compute3DExportPixelRatio(
   viewW: number,

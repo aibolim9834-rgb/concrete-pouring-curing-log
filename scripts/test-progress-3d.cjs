@@ -1080,6 +1080,48 @@ await check('resolveLiveDomPinLayout lifts colliding pins vertically with leader
   assert.equal(byIdx.get(3).hasLeader, false);
 });
 
+await check('computePlanTouchTransform supports 2-finger pan, midpoint-anchored pinch zoom, and safe zoom clamping', () => {
+  // 1. 순수 이동(동일 거리, 중심점 우측 50px 이동 -> centerX 좌측 이동)
+  const panned = p3d.computePlanTouchTransform({
+    centerX: 0, centerZ: 0, zoom: 1, halfW: 100, halfH: 50,
+    rectLeft: 0, rectTop: 0, rectW: 400, rectH: 200,
+    prevMidX: 200, prevMidY: 100, nextMidX: 250, nextMidY: 100,
+    prevDist: 100, nextDist: 100,
+  });
+  assert.equal(panned.zoom, 1);
+  assert(Math.abs(panned.centerX - (-25)) < 1e-4, `expected centerX=-25, got ${panned.centerX}`);
+  assert(Math.abs(panned.centerZ) < 1e-4);
+  assert.equal(panned.changed, true);
+
+  // 2. 손가락 중심(300, 100 -> ndcX=0.5) 기준 거리 2배 확대 -> zoom=2, 월드 X=50 고정
+  const zoomed = p3d.computePlanTouchTransform({
+    centerX: 0, centerZ: 0, zoom: 1, halfW: 100, halfH: 50,
+    rectLeft: 0, rectTop: 0, rectW: 400, rectH: 200,
+    prevMidX: 300, prevMidY: 100, nextMidX: 300, nextMidY: 100,
+    prevDist: 80, nextDist: 160,
+  });
+  assert.equal(zoomed.zoom, 2);
+  // worldXAfter = zoomed.centerX + (0.5 * 100) / 2 = 25 + 25 = 50 (이동 전 worldX=50과 일치)
+  assert(Math.abs(zoomed.centerX - 25) < 1e-4, `expected centerX=25, got ${zoomed.centerX}`);
+
+  // 3. 극단 확대/축소 클램프 [0.45, 6] 및 작은 거리(<10px) 방어
+  const clampedMax = p3d.computePlanTouchTransform({
+    centerX: 0, centerZ: 0, zoom: 4, halfW: 100, halfH: 50,
+    rectLeft: 0, rectTop: 0, rectW: 400, rectH: 200,
+    prevMidX: 200, prevMidY: 100, nextMidX: 200, nextMidY: 100,
+    prevDist: 50, nextDist: 200,
+  });
+  assert.equal(clampedMax.zoom, 6);
+  const tinyDist = p3d.computePlanTouchTransform({
+    centerX: 10, centerZ: 20, zoom: 1.5, halfW: 100, halfH: 50,
+    rectLeft: 0, rectTop: 0, rectW: 400, rectH: 200,
+    prevMidX: 200, prevMidY: 100, nextMidX: 200, nextMidY: 100,
+    prevDist: 2, nextDist: 5,
+  });
+  assert.equal(tinyDist.zoom, 1.5);
+  assert.equal(tinyDist.changed, false);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 
