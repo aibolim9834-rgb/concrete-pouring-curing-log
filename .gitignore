@@ -37,3 +37,9 @@ Thumbs.db
 
 # Local presentation slides
 /presentation/
+
+# Playwright & isolated QA build
+/.next-qa/
+/playwright-report/
+/test-results/
+/blob-report/

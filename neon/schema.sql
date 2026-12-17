@@ -2,6 +2,7 @@
 -- 운영 Supabase(uibxoupqmjhotswsgcdn) 실스키마 기준으로 동일하게 구성
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 -- 1. 현장 (sites)
 CREATE TABLE IF NOT EXISTS public.sites (
