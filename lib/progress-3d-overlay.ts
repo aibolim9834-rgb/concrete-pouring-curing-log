@@ -5,7 +5,7 @@ import type { BuildingAnchor, FloorMeshEntry } from './progress-3d-mesh';
 
 export interface DomPinEntry {
   anchor: BuildingAnchor;
-  el: HTMLDivElement;
+  el: HTMLElement;
   subEl: HTMLSpanElement | null;
   lastSub: string;
   lastDone: boolean;
@@ -19,12 +19,26 @@ export interface DomTooltipController {
 }
 
 /** 3D 동 라벨 핀 DOM 노드를 한 번만 생성해 프레임마다 React 리렌더 없이 위치만 갱신한다. */
-export function createDomPins(container: HTMLElement, anchors: readonly BuildingAnchor[]): DomPinEntry[] {
+export function createDomPins(
+  container: HTMLElement,
+  anchors: readonly BuildingAnchor[],
+  onSelectAnchor?: (buildingId: string) => void,
+): DomPinEntry[] {
   container.replaceChildren();
   const frag = document.createDocumentFragment();
   const pins: DomPinEntry[] = [];
   for (const anchor of anchors) {
-    const el = document.createElement('div');
+    const interactive = !anchor.context && Boolean(onSelectAnchor);
+    const el: HTMLElement = interactive ? document.createElement('button') : document.createElement('div');
+    if (el instanceof HTMLButtonElement) {
+      el.type = 'button';
+      el.setAttribute('aria-label', `${anchor.text} 확대 보기`);
+      el.addEventListener('pointerdown', e => { e.stopPropagation(); });
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        onSelectAnchor?.(anchor.id);
+      });
+    }
     el.className = `p3d-pin${anchor.context ? ' is-context' : ''}`;
     el.style.left = '0px';
     el.style.top = '0px';
@@ -151,8 +165,11 @@ export function createDomTooltip(el: HTMLElement): DomTooltipController {
           diff.val.className = diffDays <= 0 ? 'is-fast' : 'is-late';
         }
       }
-      const left = Math.round(Math.min(viewW - 205, Math.max(12, x + 14)));
-      const top = Math.round(Math.min(viewH - 135, Math.max(12, y - 12)));
+      const isCompact = viewW <= 760;
+      const minTop = isCompact ? 66 : 12;
+      const bottomReserve = isCompact ? 195 : 135;
+      const left = Math.round(Math.min(Math.max(12, viewW - 205), Math.max(12, x + 14)));
+      const top = Math.round(Math.min(Math.max(minTop, viewH - bottomReserve), Math.max(minTop, y - 12)));
       const tf = `translate3d(${left}px,${top}px,0)`;
       if (tf !== lastTransform) {
         el.style.transform = tf;

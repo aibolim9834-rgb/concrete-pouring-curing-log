@@ -494,3 +494,61 @@ export function computeXrayExitPose(
     target: [target[0], nextTargetY, target[2]],
   };
 }
+
+export interface TouchTapGestureInput {
+  dx: number;
+  dy: number;
+  durationMs: number;
+  hadMultiTouch: boolean;
+  maxDistance?: number;
+  maxDurationMs?: number;
+}
+
+/** 단일 터치가 드래그·핀치가 아닌 짧은 탭 제스처인지 판별한다. */
+export function isTouchTapGesture(input: TouchTapGestureInput): boolean {
+  const maxDist = input.maxDistance ?? 8;
+  const maxDur = input.maxDurationMs ?? 400;
+  return !input.hadMultiTouch
+    && Number.isFinite(input.dx)
+    && Number.isFinite(input.dy)
+    && Math.hypot(input.dx, input.dy) < maxDist
+    && input.durationMs >= 0
+    && input.durationMs <= maxDur;
+}
+
+export interface BuildingFocusPoseInput {
+  cx: number;
+  cz: number;
+  width: number;
+  depth: number;
+  height: number;
+  camPos: readonly [number, number, number];
+  target: readonly [number, number, number];
+  viewW: number;
+  viewH: number;
+  maxDistance: number;
+}
+
+/** 특정 동 라벨 클릭 시 현재 수평 방위각을 유지한 채 해당 동을 확대 포커스하는 카메라 포즈를 산출한다. */
+export function computeBuildingFocusPose(input: BuildingFocusPoseInput): CameraPose3D {
+  const safeHeight = Number.isFinite(input.height) && input.height > 0 ? input.height : 12;
+  const targetY = Math.max(8, Math.min(safeHeight * 0.48, safeHeight - 4));
+  const bldSpan = Math.max(20, input.width, input.depth);
+  const portraitScale = computePortraitCameraScale(input.viewW, input.viewH);
+  const rawDist = Math.max(68, bldSpan * 2.5, safeHeight * 1.95) * portraitScale;
+  const dist = Math.min(Math.max(68, input.maxDistance), rawDist);
+
+  const dx = input.camPos[0] - input.target[0];
+  const dz = input.camPos[2] - input.target[2];
+  const horizLen = Math.hypot(dx, dz);
+  const ux = horizLen > 1e-4 ? dx / horizLen : 0.55;
+  const uz = horizLen > 1e-4 ? dz / horizLen : 0.835;
+
+  const elevY = Math.max(22, dist * 0.52);
+  const horiz = Math.sqrt(Math.max(100, dist * dist - elevY * elevY));
+
+  return {
+    pos: [input.cx + ux * horiz, targetY + elevY, input.cz + uz * horiz],
+    target: [input.cx, targetY, input.cz],
+  };
+}

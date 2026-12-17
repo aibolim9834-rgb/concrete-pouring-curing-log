@@ -139,7 +139,10 @@ export function mountProgress3DScene(
   const maxBasementDepth = Math.max(6.4, maxBelowCount * BASEMENT_H + 0.6);
   const env = createEnvironment(scene, data, maxBasementDepth, disposables);
   const built = createBuildingMeshes(scene, data, materials, disposables);
-  const domPins = callbacks.labelsContainer ? createDomPins(callbacks.labelsContainer, built.anchors) : null;
+  let focusBuildingFn: (buildingId: string) => void = () => {};
+  const domPins = callbacks.labelsContainer
+    ? createDomPins(callbacks.labelsContainer, built.anchors, id => focusBuildingFn(id))
+    : null;
   const domTooltip = callbacks.tooltipElement ? createDomTooltip(callbacks.tooltipElement) : null;
 
   const initW = Math.max(1, container.clientWidth);
@@ -229,6 +232,7 @@ export function mountProgress3DScene(
     syncPlanVisualStyle: dark => updater?.syncPlanVisualStyle(dark),
     resetPlanDrag: () => input?.resetPlanDrag(),
   });
+  focusBuildingFn = cameraCtrl.focusBuilding;
   updater = createProgress3DUpdater(rt, {
     syncFog: dark => cameraCtrl.syncFog(dark),
     configurePlanCamera: resetView => cameraCtrl.configurePlanCamera(resetView),
@@ -305,6 +309,7 @@ export function mountProgress3DScene(
     update: activeUpdater.update,
     setSurroundings,
     setCameraPreset: cameraCtrl.setCameraPreset,
+    focusBuilding: cameraCtrl.focusBuilding,
     alignNorth: cameraCtrl.alignNorth,
     getCameraPose: cameraCtrl.getCameraPose,
     exportPng,

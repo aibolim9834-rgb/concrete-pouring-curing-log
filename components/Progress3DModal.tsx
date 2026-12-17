@@ -818,7 +818,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
         </div>
       )}
 
-      <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || sceneUnavailable} aria-hidden="true" />
+      <div ref={labelsRef} className="p3d-labels-layer" hidden={!showLabels || sceneUnavailable} />
 
       <div ref={tooltipRef} className="p3d-tooltip" role="status" hidden />
 

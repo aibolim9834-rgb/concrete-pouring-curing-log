@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Site } from '@/lib/types';
 import { cloudStorageEnabled } from '@/lib/cloud-storage';
 import { describeError, isPageLeaving, logEvent } from '@/lib/event-log';
-import { isProgressMismatchError, loadProgress, ProgressSnapshot, readCachedProgress } from '@/lib/progress-storage';
+import { fetchCloudProgress, isProgressMismatchError, loadProgress, ProgressSnapshot, readCachedProgress } from '@/lib/progress-storage';
 import { hasSite3DSurroundings, loadSite3DSurroundings, prefetchSite3DLayout } from '@/lib/progress-3d';
 
 const Progress3DModal = dynamic(
@@ -36,6 +36,10 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
   ));
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const snapshotRef = useRef<ProgressSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+  const lastSyncAtRef = useRef(0);
+  const initialLoadingRef = useRef(false);
 
   const reload = useCallback((): void => {
     setError('');
@@ -58,15 +62,21 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
       void loadSite3DSurroundings(site.id);
     }
 
+    initialLoadingRef.current = true;
+    lastSyncAtRef.current = Date.now();
     loadProgress(site.id, useCloud)
       .then(value => {
         if (!active) return;
+        initialLoadingRef.current = false;
+        lastSyncAtRef.current = Date.now();
         if (cached && value.mode === cached.mode && value.revision === cached.revision) return;
         setSnapshot(value);
         setError('');
       })
       .catch(e => {
         if (!active || isPageLeaving()) return;
+        initialLoadingRef.current = false;
+        lastSyncAtRef.current = Date.now();
         const d = describeError(e);
         logEvent({
           page: '3D보기',
@@ -88,9 +98,40 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
     window.addEventListener('storage', onStorage);
     return () => {
       active = false;
+      initialLoadingRef.current = false;
       window.removeEventListener('storage', onStorage);
     };
   }, [site.id, reloadKey]);
+
+  // 다른 창·탭에서 타설현황을 수정한 뒤 복귀하면 5초 간격으로 최신 revision을 조용히 확인해 반영한다.
+  useEffect(() => {
+    if (!cloudStorageEnabled()) return;
+    let active = true;
+    const refreshOnReturn = (): void => {
+      if (window.document.visibilityState === 'hidden' || initialLoadingRef.current) return;
+      const current = snapshotRef.current;
+      if (!current || current.mode !== 'cloud') return;
+      if (Date.now() - lastSyncAtRef.current < 5000) return;
+      lastSyncAtRef.current = Date.now();
+      void fetchCloudProgress(site.id)
+        .then(latest => {
+          if (!active || initialLoadingRef.current) return;
+          const now = snapshotRef.current;
+          if (!now || latest.revision <= now.revision) return;
+          lastSyncAtRef.current = Date.now();
+          setSnapshot(latest);
+          setError('');
+        })
+        .catch(() => { /* 백그라운드 복귀 확인 실패는 무시한다. */ });
+    };
+    window.document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('focus', refreshOnReturn);
+    return () => {
+      active = false;
+      window.document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('focus', refreshOnReturn);
+    };
+  }, [site.id]);
 
   if (error && !snapshot) {
     return (

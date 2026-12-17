@@ -5,6 +5,7 @@ import {
   CameraPose3D,
   clampOrbitTarget,
   compute3DFogRange,
+  computeBuildingFocusPose,
   computeOptimalFrontCameraPose,
   computeOrbitDampingFactor,
   computePlanOrthoFrustum,
@@ -78,6 +79,7 @@ export interface Progress3DCameraController {
   scheduleRender: () => void;
   cancelRenderLoop: () => void;
   setCameraPreset: (preset: CameraPreset) => void;
+  focusBuilding: (buildingId: string) => void;
   alignNorth: () => void;
   getCameraPose: () => CameraPose3D;
 }
@@ -408,6 +410,53 @@ export function createProgress3DCameraController(
     scheduleRender();
   };
 
+  const focusBuilding = (buildingId: string): void => {
+    const anchor = rt.built.anchors.find(a => !a.context && a.id === buildingId);
+    const item = rt.data.buildings.find(b => b.building.id === buildingId);
+    if (!anchor || !item) return;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [px, py] of item.polygon) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    const width = Number.isFinite(maxX - minX) ? maxX - minX : 24;
+    const depth = Number.isFinite(maxY - minY) ? maxY - minY : 24;
+    const height = Math.max(8, anchor.y - 4);
+
+    if (rt.plan.mode) {
+      exitPlanMode(true);
+    }
+    rt.wheelZoomRemaining = 0;
+    const next = computeBuildingFocusPose({
+      cx: anchor.x,
+      cz: anchor.z,
+      width,
+      depth,
+      height,
+      camPos: [rt.camera.position.x, rt.camera.position.y, rt.camera.position.z],
+      target: [rt.controls.target.x, rt.controls.target.y, rt.controls.target.z],
+      viewW: rt.container.clientWidth,
+      viewH: rt.container.clientHeight,
+      maxDistance: rt.controls.maxDistance,
+    });
+    rt.camAnim = {
+      t0: performance.now(),
+      dur: 560,
+      p0: rt.camera.position.clone(),
+      p1: new THREE.Vector3(...next.pos),
+      t0v: rt.controls.target.clone(),
+      t1v: new THREE.Vector3(...next.target),
+    };
+    rt.callbacks.onManualCamera?.();
+    scheduleRender();
+  };
+
   const alignNorth = (): void => {
     if (rt.plan.mode) {
       rt.wheelZoomRemaining = 0;
@@ -445,6 +494,7 @@ export function createProgress3DCameraController(
     scheduleRender,
     cancelRenderLoop,
     setCameraPreset,
+    focusBuilding,
     alignNorth,
     getCameraPose,
   };

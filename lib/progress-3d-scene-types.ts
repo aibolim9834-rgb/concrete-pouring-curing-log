@@ -38,6 +38,7 @@ export interface Progress3DController {
   update: (next: Progress3DViewState) => { usedMonths: [string, string][] };
   setSurroundings: (data: Site3DSurroundings | null) => void;
   setCameraPreset: (preset: CameraPreset) => void;
+  focusBuilding: (buildingId: string) => void;
   alignNorth: () => void;
   getCameraPose: () => CameraPose3D;
   exportPng: (options: Progress3DExportOptions) => string | null;

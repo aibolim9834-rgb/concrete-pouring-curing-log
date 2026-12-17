@@ -882,6 +882,57 @@ await check('preserves backward compatibility for stored 3D prefs without surrou
   assert.equal(reloaded.showSurroundBuildings, false);
 });
 
+await check('isTouchTapGesture accepts short single taps and rejects drags, pinch, or long presses', () => {
+  assert.equal(p3d.isTouchTapGesture({ dx: 2, dy: -3, durationMs: 120, hadMultiTouch: false }), true);
+  assert.equal(p3d.isTouchTapGesture({ dx: 0, dy: 0, durationMs: 400, hadMultiTouch: false }), true);
+  assert.equal(p3d.isTouchTapGesture({ dx: 8, dy: 0, durationMs: 100, hadMultiTouch: false }), false);
+  assert.equal(p3d.isTouchTapGesture({ dx: 1, dy: 1, durationMs: 100, hadMultiTouch: true }), false);
+  assert.equal(p3d.isTouchTapGesture({ dx: 1, dy: 1, durationMs: 450, hadMultiTouch: false }), false);
+});
+
+await check('computeBuildingFocusPose preserves camera azimuth and clamps distance for low/tall/mobile buildings', () => {
+  const pose = p3d.computeBuildingFocusPose({
+    cx: 40,
+    cz: -30,
+    width: 30,
+    depth: 18,
+    height: 90,
+    camPos: [100, 140, 100],
+    target: [0, 20, 0],
+    viewW: 1440,
+    viewH: 900,
+    maxDistance: 600,
+  });
+  assert.equal(pose.target[0], 40);
+  assert.equal(pose.target[2], -30);
+  assert(pose.target[1] >= 8 && pose.target[1] <= 90, 'targetY within building height');
+  // Azimuth dx === dz (45 deg) should be preserved
+  const adx = pose.pos[0] - pose.target[0];
+  const adz = pose.pos[2] - pose.target[2];
+  assert(Math.abs(adx - adz) < 0.01, `azimuth preserved: dx=${adx}, dz=${adz}`);
+  assert(pose.pos[1] > pose.target[1], 'camera stays above target');
+
+  const lowPose = p3d.computeBuildingFocusPose({
+    cx: 0,
+    cz: 0,
+    width: 10,
+    depth: 10,
+    height: 0,
+    camPos: [0, 100, 0],
+    target: [0, 0, 0],
+    viewW: 390,
+    viewH: 844,
+    maxDistance: 500,
+  });
+  assert(lowPose.target[1] >= 8, 'low/zero-height building keeps safe min targetY');
+  const lowDist = Math.hypot(
+    lowPose.pos[0] - lowPose.target[0],
+    lowPose.pos[1] - lowPose.target[1],
+    lowPose.pos[2] - lowPose.target[2],
+  );
+  assert(lowDist >= 68 && lowDist <= 500, `portrait focus distance within bounds: ${lowDist}`);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

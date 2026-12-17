@@ -4,6 +4,7 @@ import {
   accumulateWheelZoomRemaining,
   clampOrbitTarget,
   computePortraitCameraScale,
+  isTouchTapGesture,
 } from './progress-3d';
 import { FloorBatch, FloorMeshEntry, setFloorEntryHover } from './progress-3d-mesh';
 import {
@@ -49,6 +50,18 @@ export function bindProgress3DInput(
   let planDragLastY = 0;
   let planDragStartX = 0;
   let planDragStartY = 0;
+  let touchTapId = -1;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchStartAt = 0;
+  let touchMoved = false;
+  let touchHadMulti = false;
+
+  const resetTouchTap = (): void => {
+    touchTapId = -1;
+    touchMoved = false;
+    touchHadMulti = false;
+  };
 
   const resetPlanDrag = (): void => {
     planDragKind = 'none';
@@ -64,14 +77,11 @@ export function bindProgress3DInput(
     rt.domTooltip?.hide();
   };
 
-  const flushHover = (): void => {
-    hoverRafId = 0;
-    if (rt.disposed || rt.contextLost || rt.pointerDown || !hasPendingHover) return;
-    hasPendingHover = false;
+  const pickAndShowHover = (clientX: number, clientY: number): void => {
     const { rectLeft, rectTop, rectW, rectH, viewW, viewH } = rt.metrics;
     if (!rectW || !rectH) return;
-    pointer.x = ((rt.pendingClientX - rectLeft) / rectW) * 2 - 1;
-    pointer.y = -((rt.pendingClientY - rectTop) / rectH) * 2 + 1;
+    pointer.x = ((clientX - rectLeft) / rectW) * 2 - 1;
+    pointer.y = -((clientY - rectTop) / rectH) * 2 + 1;
     raycaster.setFromCamera(pointer, hooks.getActiveCamera());
     const activeTargets = rt.built.interactMeshes.filter(m => {
       if (!m.visible || m.count <= 0) return false;
@@ -102,15 +112,34 @@ export function bindProgress3DInput(
     }
     if (nextEntry) {
       rt.renderer.domElement.style.cursor = 'pointer';
-      rt.domTooltip?.show(nextEntry, rt.pendingClientX - rectLeft, rt.pendingClientY - rectTop, viewW, viewH);
+      rt.domTooltip?.show(nextEntry, clientX - rectLeft, clientY - rectTop, viewW, viewH);
     } else {
       rt.renderer.domElement.style.cursor = 'grab';
       rt.domTooltip?.hide();
     }
   };
 
+  const flushHover = (): void => {
+    hoverRafId = 0;
+    if (rt.disposed || rt.contextLost || rt.pointerDown || !hasPendingHover) return;
+    hasPendingHover = false;
+    pickAndShowHover(rt.pendingClientX, rt.pendingClientY);
+  };
+
   const onPointerDown = (e: PointerEvent): void => {
     activePointers.add(e.pointerId);
+    if (e.pointerType === 'touch') {
+      if (activePointers.size === 1) {
+        touchTapId = e.pointerId;
+        touchStartX = e.clientX;
+        touchStartY = e.clientY;
+        touchStartAt = performance.now();
+        touchMoved = false;
+        touchHadMulti = false;
+      } else {
+        touchHadMulti = true;
+      }
+    }
     rt.pointerDown = true;
     rt.wheelZoomRemaining = 0;
     rt.camAnim = null;
@@ -126,6 +155,10 @@ export function bindProgress3DInput(
     } else {
       rt.callbacks.onManualCamera?.();
     }
+    if (rt.hoveredEntry) {
+      setFloorEntryHover(rt.hoveredEntry, false);
+      rt.hoveredEntry = null;
+    }
     clearHoverUi();
     hooks.scheduleRender();
   };
@@ -136,6 +169,22 @@ export function bindProgress3DInput(
       resetPlanDrag();
     }
     rt.pointerDown = activePointers.size > 0;
+    if (e.pointerType === 'touch' && !rt.pointerDown) {
+      const shouldPick = e.pointerId === touchTapId
+        && !touchMoved
+        && isTouchTapGesture({
+          dx: e.clientX - touchStartX,
+          dy: e.clientY - touchStartY,
+          durationMs: performance.now() - touchStartAt,
+          hadMultiTouch: touchHadMulti,
+        });
+      resetTouchTap();
+      if (shouldPick && !rt.disposed && !rt.contextLost) {
+        rt.pendingClientX = e.clientX;
+        rt.pendingClientY = e.clientY;
+        pickAndShowHover(e.clientX, e.clientY);
+      }
+    }
     if (!rt.pointerDown) {
       rt.renderer.domElement.style.cursor = 'grab';
       hooks.scheduleRender();
@@ -146,6 +195,7 @@ export function bindProgress3DInput(
     if (activePointers.size === 0) return;
     activePointers.clear();
     resetPlanDrag();
+    resetTouchTap();
     rt.pointerDown = false;
     rt.renderer.domElement.style.cursor = 'grab';
     hooks.scheduleRender();
@@ -203,7 +253,13 @@ export function bindProgress3DInput(
       }
       return;
     }
-    if (rt.pointerDown || e.pointerType === 'touch') return;
+    if (e.pointerType === 'touch') {
+      if (e.pointerId === touchTapId && !touchMoved && Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY) >= 8) {
+        touchMoved = true;
+      }
+      return;
+    }
+    if (rt.pointerDown) return;
     rt.pendingClientX = e.clientX;
     rt.pendingClientY = e.clientY;
     hasPendingHover = true;

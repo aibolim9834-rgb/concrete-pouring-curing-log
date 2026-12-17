@@ -186,7 +186,7 @@
    Table internals, in-cell editors, swatches and the picker icon inside date fields keep their compact sizes. */
 @media screen and (pointer:coarse) {
   .concrete-app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),select,textarea) { font-size:16px!important; }
-  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.summary-compact-more,.photo-retry-remove,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close,.photo-zoom-btn,.log-search-clear,.site-search-clear,.p3d-btn,.p3d-seg-btn) { min-block-size:44px; }
+  .concrete-app :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])):not(:is(table,.inline-cell-edit,.progress-swatches,.progress-pour-chip) *):not(.short-date-picker,.progress-cell-add,.app-home-button,.weather-hourly-toggle,.summary-compact-more,.photo-retry-remove,.volume-month-chip,.volume-tab-btn,.volume-summary-close,.photo-zip-close,.photo-zoom-btn,.log-search-clear,.site-search-clear,.p3d-btn,.p3d-seg-btn,.p3d-pin) { min-block-size:44px; }
   .concrete-app summary { padding-block:13px; }
 }
 
@@ -1840,6 +1840,22 @@
 .p3d-pin b { display:block; font-size:11.5px; font-weight:800; line-height:1.2; }
 .p3d-pin span { display:block; font-size:10px; font-weight:700; color:var(--p3d-brand); line-height:1.2; }
 .p3d-pin.is-done span { color:#22C55E; }
+button.p3d-pin {
+  pointer-events:auto;
+  cursor:pointer;
+  font-family:inherit;
+  min-block-size:0;
+  appearance:none;
+  transition:border-color 0.14s ease, box-shadow 0.14s ease;
+}
+button.p3d-pin:hover {
+  border-color:var(--p3d-brand);
+  box-shadow:0 6px 16px rgba(0,0,0,0.24);
+}
+button.p3d-pin:focus-visible {
+  outline:2px solid var(--p3d-brand);
+  outline-offset:2px;
+}
 .p3d-pin.is-context {
   background:rgba(255,255,255,0.68);
   border:1px solid #C4C1B8;
