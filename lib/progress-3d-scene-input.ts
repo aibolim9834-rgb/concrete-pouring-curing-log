@@ -102,7 +102,7 @@ export function bindProgress3DInput(
     }
     if (nextEntry) {
       rt.renderer.domElement.style.cursor = 'pointer';
-      rt.domTooltip?.show(nextEntry, rt.pendingClientX, rt.pendingClientY, viewW, viewH);
+      rt.domTooltip?.show(nextEntry, rt.pendingClientX - rectLeft, rt.pendingClientY - rectTop, viewW, viewH);
     } else {
       rt.renderer.domElement.style.cursor = 'grab';
       rt.domTooltip?.hide();

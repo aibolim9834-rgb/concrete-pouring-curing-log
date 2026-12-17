@@ -5,12 +5,13 @@ import { Site } from '@/lib/types';
 import { Building2, ChevronLeft, ChevronRight, Database } from 'lucide-react';
 import { PwaInstallButton, PwaInstallGuideModal, usePwaInstall } from './PwaInstallButton';
 
-type AppPage = 'logs' | 'progress' | 'photos';
+export type AppPage = 'logs' | 'progress' | 'progress3d' | 'photos';
 // One tab per page, in the same place on every page; the current one is marked with aria-current.
 const PAGES: [AppPage, string, string, string][] = [
   ['logs', '01', '타설일지', '/'],
   ['progress', '02', '타설현황', '/progress'],
-  ['photos', '03', '현장사진', '/photos'],
+  ['progress3d', '03', '3D보기', '/3d'],
+  ['photos', '04', '현장사진', '/photos'],
 ];
 const SIDEBAR_KEY = 'cp_sidebar_collapsed';
 

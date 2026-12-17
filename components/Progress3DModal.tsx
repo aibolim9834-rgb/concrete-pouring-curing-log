@@ -61,7 +61,8 @@ export interface Progress3DModalProps {
   site: Site;
   buildings: ProgressBuilding[];
   initialBasis: string;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
 }
 
 const CAMERA_PRESETS: readonly { key: CameraPreset; label: string }[] = [
@@ -252,7 +253,7 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
   );
 });
 
-export function Progress3DModal({ site, buildings, initialBasis, onClose }: Progress3DModalProps): React.ReactElement {
+export function Progress3DModal({ site, buildings, initialBasis, onClose, embedded = false }: Progress3DModalProps): React.ReactElement {
   const overlayRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
@@ -474,8 +475,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     setPlaying(prev => !prev);
   }, [timeline.length]);
 
-  // 모달 열림 시 키보드 포커스를 내부로 이동하고 닫힐 때 원래 버튼으로 복원한다.
+  // 모달 열림 시 키보드 포커스를 내부로 이동하고 닫힐 때 원래 버튼으로 복원한다(인라인 페이지에서는 생략).
   useEffect(() => {
+    if (embedded) return undefined;
     const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     overlayRef.current?.focus({ preventScroll: true });
     return () => {
@@ -483,7 +485,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         prevFocused.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [embedded]);
 
   // 키보드 단축키 및 모달 내부 Tab 포커스 순환: Esc(닫기), Space(재생·일시정지), ←/→(기준일 이동), N(정북 정렬)
   useEffect(() => {
@@ -491,7 +493,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       keyboardFocusRef.current = false;
     };
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Tab' && overlayRef.current) {
+      if (!embedded && e.key === 'Tab' && overlayRef.current) {
         keyboardFocusRef.current = true;
         const focusables = Array.from(
           overlayRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
@@ -515,6 +517,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         return;
       }
       const target = e.target as HTMLElement | null;
+      if (embedded && target && target !== document.body && !overlayRef.current?.contains(target)) {
+        return;
+      }
       let targetFocusVisible = false;
       if (target && keyboardFocusRef.current) {
         try {
@@ -541,7 +546,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           setDisplayOpen(false);
           return;
         }
-        onClose();
+        if (drawerOpen) {
+          setDrawerOpen(false);
+          return;
+        }
+        onClose?.();
         return;
       }
       if (action === 'alignNorth') {
@@ -568,7 +577,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose, timeline.length, togglePlay]);
+  }, [drawerOpen, embedded, onClose, timeline.length, togglePlay]);
 
   useEffect(() => {
     const prevTimeline = prevTimelineRef.current;
@@ -783,20 +792,29 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const isDark = theme === 'dark';
 
   const content = (
-    <div ref={overlayRef} tabIndex={-1} className={`p3d-overlay${isDark ? ' is-dark' : ''}`} role="dialog" aria-modal="true" aria-label={`${site.name} 3D 타설현황`}>
+    <div
+      ref={overlayRef}
+      tabIndex={embedded ? undefined : -1}
+      className={`p3d-overlay${embedded ? ' is-embedded' : ''}${isDark ? ' is-dark' : ''}`}
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={embedded ? undefined : true}
+      aria-label={`${site.name} 3D 타설현황`}
+    >
       <div ref={viewportRef} className="p3d-viewport" />
 
       {sceneUnavailable && (
         <div className="p3d-error-box" role="alert">
           <p>{webglError || '3D 그래픽 연결이 끊어졌습니다.'}</p>
           <div className="p3d-error-actions">
-            {contextLost && (
+            {(contextLost || !onClose) && (
               <button type="button" className="p3d-btn is-accent" onClick={handleRetryScene}>
                 <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>다시 불러오기</span>
               </button>
             )}
-            <button type="button" className={`p3d-btn${contextLost ? '' : ' is-accent'}`} onClick={onClose}>닫기</button>
+            {onClose && (
+              <button type="button" className={`p3d-btn${contextLost ? '' : ' is-accent'}`} onClick={onClose}>닫기</button>
+            )}
           </div>
         </div>
       )}
@@ -840,9 +858,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>PNG</span>
             </button>
-            <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {onClose && (
+              <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <div className="p3d-card p3d-mob-actions">
@@ -870,9 +890,11 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
                 ? <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
                 : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
             </button>
-            <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {onClose && (
+              <button type="button" className="p3d-btn p3d-close-btn" aria-label="3D 닫기" onClick={onClose}>
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </header>
 
@@ -1020,5 +1042,5 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     </div>
   );
 
-  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
+  return !embedded && typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

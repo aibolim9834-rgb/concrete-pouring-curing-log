@@ -1,0 +1,133 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { Site } from '@/lib/types';
+import { cloudStorageEnabled } from '@/lib/cloud-storage';
+import { describeError, isPageLeaving, logEvent } from '@/lib/event-log';
+import { isProgressMismatchError, loadProgress, ProgressSnapshot, readCachedProgress } from '@/lib/progress-storage';
+import { hasSite3DSurroundings, loadSite3DSurroundings, prefetchSite3DLayout } from '@/lib/progress-3d';
+
+const Progress3DModal = dynamic(
+  () => import('./Progress3DModal').then(m => m.Progress3DModal),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p3d-page-state">
+        <p className="ui-note" role="status">3D 화면을 준비하는 중입니다.</p>
+      </div>
+    ),
+  },
+);
+
+const todayYmd = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export interface Progress3DPageProps {
+  site: Site;
+  onOpenProgress: () => void;
+}
+
+export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): React.ReactElement {
+  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => (
+    cloudStorageEnabled() && typeof readCachedProgress === 'function' ? readCachedProgress(site.id) : null
+  ));
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const reload = useCallback((): void => {
+    setError('');
+    setReloadKey(k => k + 1);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const useCloud = cloudStorageEnabled();
+    const cached = useCloud && typeof readCachedProgress === 'function' ? readCachedProgress(site.id) : null;
+    if (cached) {
+      setSnapshot(cached);
+      setError('');
+    } else {
+      setSnapshot(null);
+      setError('');
+    }
+    prefetchSite3DLayout(site.id);
+    if (hasSite3DSurroundings(site.id)) {
+      void loadSite3DSurroundings(site.id);
+    }
+
+    loadProgress(site.id, useCloud)
+      .then(value => {
+        if (!active) return;
+        if (cached && value.mode === cached.mode && value.revision === cached.revision) return;
+        setSnapshot(value);
+        setError('');
+      })
+      .catch(e => {
+        if (!active || isPageLeaving()) return;
+        const d = describeError(e);
+        logEvent({
+          page: '3D보기',
+          action: '타설현황 불러오기',
+          outcome: isProgressMismatchError(e) ? 'warn' : 'error',
+          siteId: site.id,
+          message: d.message,
+          code: d.code,
+          detail: d.detail,
+        });
+        setError(e instanceof Error ? e.message : '타설현황을 불러오지 못했습니다. 다시 불러오기를 눌러주세요.');
+      });
+
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key === null || e.key === `cp_pouring_progress_v1:${site.id}`) {
+        setReloadKey(k => k + 1);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [site.id, reloadKey]);
+
+  if (error && !snapshot) {
+    return (
+      <div className="p3d-page-state">
+        <div className="progress-error">
+          <p role="alert">{error}</p>
+          <button type="button" className="ui-button" onClick={reload}>다시 불러오기</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!snapshot) {
+    return (
+      <div className="p3d-page-state">
+        <p className="ui-note" role="status">3D 현황을 불러오는 중입니다.</p>
+      </div>
+    );
+  }
+
+  if (snapshot.document.buildings.length === 0) {
+    return (
+      <div className="p3d-page-state">
+        <div className="progress-empty">
+          <h2 className="ui-page-title">등록된 동이 없습니다</h2>
+          <button type="button" className="ui-button ui-primary" onClick={onOpenProgress}>타설현황에서 동 추가</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Progress3DModal
+      site={site}
+      buildings={snapshot.document.buildings}
+      initialBasis={todayYmd()}
+      embedded
+    />
+  );
+}

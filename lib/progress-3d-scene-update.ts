@@ -268,7 +268,13 @@ export function createProgress3DUpdater(
         rt.renderer.domElement.style.cursor = 'grab';
         hooks.clearHoverUi();
       } else if (rt.domTooltip && rt.callbacks.tooltipElement && !rt.callbacks.tooltipElement.hidden) {
-        rt.domTooltip.show(rt.hoveredEntry, rt.pendingClientX, rt.pendingClientY, rt.metrics.viewW, rt.metrics.viewH);
+        rt.domTooltip.show(
+          rt.hoveredEntry,
+          rt.pendingClientX - rt.metrics.rectLeft,
+          rt.pendingClientY - rt.metrics.rectTop,
+          rt.metrics.viewW,
+          rt.metrics.viewH,
+        );
       }
     }
 

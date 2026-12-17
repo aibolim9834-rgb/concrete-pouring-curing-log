@@ -170,6 +170,9 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(fetchedUrls.length,5); // reused prefetched photo list
   await neonMod.createNeonRpc('photo_storage_usage',undefined,false);
   assert.equal(fetchedUrls.length,5); // reused prefetched storage usage
+  neonMod.prefetchViewData(false,'progress3d',uuid);
+  assert.equal(fetchedUrls.length,6);
+  assert.equal(fetchedUrls[5],`/api/db/progress?siteId=${uuid}`);
  });
  await check('MD5 ETag helper matches RFC 1321 test vectors for zero-egress upload verification',()=>{
   const enc=s=>new TextEncoder().encode(s);

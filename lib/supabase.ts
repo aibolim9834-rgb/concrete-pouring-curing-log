@@ -19,7 +19,7 @@ export const supabase = {
     : (siteId: string, signal?: AbortSignal) => fetchSitePhotos(false, siteId, signal),
   prefetchView: localOnly
     ? undefined
-    : (view: 'logs' | 'progress' | 'photos', siteId: string | null | undefined) => prefetchViewData(false, view, siteId),
+    : (view: 'logs' | 'progress' | 'progress3d' | 'photos', siteId: string | null | undefined) => prefetchViewData(false, view, siteId),
 };
 
 export const checkSupabaseHealth = async (): Promise<boolean> => {

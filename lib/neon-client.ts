@@ -125,17 +125,17 @@ export function prefetchApiGet(url: string): void {
   });
 }
 
-/** 타설현황·현장 사진 첫 진입/새로고침 시 sites 조회와 병렬로 본문 API를 선행 요청합니다. */
+/** 타설현황·3D보기·현장 사진 첫 진입/새로고침 시 sites 조회와 병렬로 본문 API를 선행 요청합니다. */
 export function prefetchViewData(
   localOnly: boolean,
-  view: 'logs' | 'progress' | 'photos',
+  view: 'logs' | 'progress' | 'progress3d' | 'photos',
   siteId: string | null | undefined,
 ): void {
   if (localOnly || typeof window === 'undefined') return;
   const id = (siteId ?? '').trim();
   if (!PREFETCH_UUID_PATTERN.test(id)) return;
   const qs = new URLSearchParams({ siteId: id }).toString();
-  if (view === 'progress') {
+  if (view === 'progress' || view === 'progress3d') {
     prefetchApiGet(`/api/db/progress?${qs}`);
   } else if (view === 'photos') {
     prefetchApiGet(`/api/db/photos?${qs}`);

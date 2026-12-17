@@ -81,7 +81,7 @@ function appHarness(result, local = false, overrides = {}) {
   deps['@/lib/request-timeout']=load('lib/request-timeout.ts',{},{AbortSignal,AbortController,setTimeout,clearTimeout});
   deps['@/lib/use-site-weather']={useTodayWeather:()=>({grid:'',weather:null,at:0,error:''}),useWeatherWarnings:()=>({code:'',data:null,error:''})};
   Object.assign(deps,overrides);
-  for(const name of ['Header','SummaryCards','RecordTable','SiteModal','PrintView','PouringProgress','SitePhotos'])deps[`@/components/${name}`]={[name]:name};
+  for(const name of ['Header','SummaryCards','RecordTable','SiteModal','PrintView','PouringProgress','Progress3DPage','SitePhotos'])deps[`@/components/${name}`]={[name]:name};
   const location={search:'',assign:url=>navigation.push(url)};
   const app=load('components/ConcreteApp.tsx',deps,{confirm:()=>true,alert:message=>alerts.push(message),window:{location,addEventListener(){},removeEventListener(){}},URLSearchParams,setTimeout:()=>{},Blob:class{constructor(parts){csv=parts.join('');}},URL:{createObjectURL:()=> 'blob:test'},document:{createElement:()=>({setAttribute(){},click(){}}),body:{appendChild(){},removeChild(){}}}});
   return {states,navigation,alerts,location,get csv(){return csv;},get effects(){return effects;},render(){cursor=0;refCursor=0;effects=[];return app.ConcreteApp({initialView:arguments[0]||'logs'});}};
@@ -1846,25 +1846,45 @@ function uiHarness(file, name, props, extra = {}) {
     h.effects[0]();
     await new Promise(setImmediate);
     same(calls[0],{sitesOnly:true});
+    // /3d (progress3d) calls loadCloudLogData({ sitesOnly: true })
+    h.render('progress3d');
+    h.effects[0]();
+    await new Promise(setImmediate);
+    same(calls[1],{sitesOnly:true});
     // /photos calls loadCloudLogData({ sitesOnly: true })
     h.render('photos');
     h.effects[0]();
     await new Promise(setImmediate);
-    same(calls[1],{sitesOnly:true});
+    same(calls[2],{sitesOnly:true});
     // / (logs) calls loadCloudLogData without sitesOnly
     h.render('logs');
     h.effects[0]();
     await new Promise(setImmediate);
-    assert.equal(calls[2],null);
+    assert.equal(calls[3],null);
     // Tab navigation uses Next.js router.push (not window.location.assign) and next mount resets pageLeaving
     const tree=h.render('logs');
-    find(tree,'Header').props.onNavigate('progress');
-    same(navCalls,[`/progress?site=${encodeURIComponent(site.id)}`]);
+    find(tree,'Header').props.onNavigate('progress3d');
+    same(navCalls,[`/3d?site=${encodeURIComponent(site.id)}`]);
     assert.equal(assignCalls.length,0);
     assert.equal(eventLogStub.isPageLeaving(),true);
-    h.render('progress');
+    h.render('progress3d');
     h.effects[0]();
     assert.equal(eventLogStub.isPageLeaving(),false);
+  });
+  await check('Header navigation lists 01 타설일지, 02 타설현황, 03 3D보기, 04 현장사진 in order',()=>{
+    const headerH=uiHarness('components/Header.tsx','Header',{
+      sites:[site],selectedSiteId:site.id,onSelectSite(){},onOpenAddSite(){},onOpenHome(){},
+      isSupabase:true,current:'progress3d',onNavigate(){},
+    },{'./PwaInstallButton':{PwaInstallButton:'PwaInstallButton',PwaInstallGuideModal:'PwaInstallGuideModal',usePwaInstall:()=>({})}});
+    const tree=headerH.render();
+    const all=(n,type)=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(x=>all(x,type)):[...(n.type===type?[n]:[]),...all(n.props?.children,type)];
+    const links=all(tree,'a');
+    same(links.map(a=>[a.props.href,a.props['aria-current']??null,a.props.children.map(c=>c.props.children).join(' ')]),[
+      [`/?site=${site.id}`,null,'01 타설일지'],
+      [`/progress?site=${site.id}`,null,'02 타설현황'],
+      [`/3d?site=${site.id}`,'page','03 3D보기'],
+      [`/photos?site=${site.id}`,null,'04 현장사진'],
+    ]);
   });
   await check('PWA install mode resolves PC/Android prompt, iOS Safari guide, KakaoTalk in-app guide, and hides when standalone',()=>{
     const pwa=load('lib/pwa-install.ts');

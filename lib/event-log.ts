@@ -140,7 +140,7 @@ export async function tracked<T>(info: Omit<EventInput, 'outcome' | 'message' | 
   }
 }
 
-const pageName = (path = typeof location === 'undefined' ? '/' : location.pathname) => path.startsWith('/progress') ? '타설현황' : path.startsWith('/photos') ? '사진' : '일지';
+const pageName = (path = typeof location === 'undefined' ? '/' : location.pathname) => path.startsWith('/progress') ? '타설현황' : path.startsWith('/3d') ? '3D보기' : path.startsWith('/photos') ? '사진' : '일지';
 
 // Once per app load: send what earlier visits left, send again when the connection returns, and record unexpected script errors.
 // 페이지 이탈(탭 전환·새로고침·창 닫기) 중 브라우저가 중단한 조회 요청은 가짜 오류로 남기지 않는다.

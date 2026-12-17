@@ -10,7 +10,7 @@ import type { DbResult, TableRowMap } from '@/lib/neon-client';
 import { dbError } from '@/lib/db-error';
 import { describeError, isPageLeaving, logEvent, markPageLeaving, noteAction, resetPageLeaving, startEventLog, tracked } from '@/lib/event-log';
 import { RequestTimeoutError, timed, WRITE_TIMEOUT_MESSAGE } from '@/lib/request-timeout';
-import { Header } from '@/components/Header';
+import { Header, type AppPage } from '@/components/Header';
 import { SiteModal } from '@/components/SiteModal';
 
 import { archiveSite, assertNewSiteName, isClosedSite, listSiteArchives, pickerSites, removeLocalSite, restoreLocalSite, SiteArchive, sortSites } from '@/lib/site-archive';
@@ -38,6 +38,9 @@ const RecordTable = dynamic(() => import('@/components/RecordTable').then(m => m
 const PouringProgress = dynamic(() => import('@/components/PouringProgress').then(m => m.PouringProgress), {
   loading: () => <p className="ui-note" role="status">타설현황을 불러오는 중입니다.</p>,
 });
+const Progress3DPage = dynamic(() => import('@/components/Progress3DPage').then(m => m.Progress3DPage), {
+  loading: () => <div className="p3d-page-state"><p className="ui-note" role="status">3D 화면을 불러오는 중입니다.</p></div>,
+});
 const SitePhotos = dynamic(() => import('@/components/SitePhotos').then(m => m.SitePhotos), {
   loading: () => <p className="ui-note" role="status">사진 화면을 불러오는 중입니다.</p>,
 });
@@ -47,21 +50,30 @@ const PrintView = dynamic(() => import('@/components/PrintView').then(m => m.Pri
 const BackupManager = dynamic(() => import('./BackupManager').then(m => m.BackupManager));
 
 /** 현재 또는 이동 예정 탭의 동적 컴포넌트 청크를 API 응답 전에 병렬로 미리 내려받는다. */
-function preloadViewChunks(view: 'logs' | 'progress' | 'photos'): void {
+function preloadViewChunks(view: AppPage): void {
   if (typeof window === 'undefined') return;
   if (view === 'logs') {
     void import('@/components/RecordTable').catch(() => {});
     void import('@/components/SummaryCards').catch(() => {});
   } else if (view === 'progress') {
     void import('@/components/PouringProgress').catch(() => {});
+  } else if (view === 'progress3d') {
+    void import('@/components/Progress3DPage').catch(() => {});
+    void import('@/components/Progress3DModal').catch(() => {});
   } else if (view === 'photos') {
     void import('@/components/SitePhotos').catch(() => {});
   }
 }
 
-export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | 'progress' | 'photos' }) {
+export function ConcreteApp({ initialView = 'logs' }: { initialView?: AppPage }) {
   // 작업 기록 (lib/event-log.ts): which screen an event came from.
-  const appPage = initialView === 'progress' ? '타설현황' : initialView === 'photos' ? '사진' : '일지';
+  const appPage = initialView === 'progress'
+    ? '타설현황'
+    : initialView === 'progress3d'
+      ? '3D보기'
+      : initialView === 'photos'
+        ? '사진'
+        : '일지';
   const needLogs = initialView === 'logs';
   // 클라이언트 탭 전환 시 이전 화면에서 로드한 현장·일지 캐시가 있으면 즉시 복원하고 뒤에서 최신본을 동기화한다.
   const warmCache = typeof readCloudLogTabCache === 'function' ? readCloudLogTabCache() : null;
@@ -243,10 +255,10 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     markPageLeaving();
     router.push(url);
   };
-  const viewPath = (view: 'logs' | 'progress' | 'photos'): string =>
-    view === 'photos' ? '/photos' : view === 'progress' ? '/progress' : '/';
+  const viewPath = (view: AppPage): string =>
+    view === 'photos' ? '/photos' : view === 'progress3d' ? '/3d' : view === 'progress' ? '/progress' : '/';
   const prefetchedRoutesRef = useRef(new Set<string>());
-  const prefetchViewRoute = (view: 'logs' | 'progress' | 'photos', siteId?: string): void => {
+  const prefetchViewRoute = (view: AppPage, siteId?: string): void => {
     const basePath = viewPath(view);
     const targetUrl = siteId ? `${basePath}?site=${encodeURIComponent(siteId)}` : basePath;
     if (typeof router.prefetch === 'function') {
@@ -264,7 +276,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   useEffect(() => {
     if (loading || !ready || typeof window === 'undefined' || typeof router.prefetch !== 'function') return;
     const siteId = currentSite?.id || selectedSiteId || '';
-    const others: ('logs' | 'progress' | 'photos')[] = (['logs', 'progress', 'photos'] as const).filter(v => v !== initialView);
+    const others: AppPage[] = (['logs', 'progress', 'progress3d', 'photos'] as const).filter(v => v !== initialView);
     const run = (): void => {
       for (const view of others) {
         const basePath = viewPath(view);
@@ -282,15 +294,21 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
     const timer = setTimeout(run, 350);
     return () => clearTimeout(timer);
   }, [loading, ready, initialView, currentSite?.id, selectedSiteId, router]);
-  const prefetchPage = (view: 'logs' | 'progress' | 'photos'): void => {
+  const prefetchPage = (view: AppPage): void => {
     const siteId = currentSite?.id || selectedSiteId || '';
     prefetchViewRoute(view, siteId);
     preloadViewChunks(view);
     if (siteId && view !== 'logs') {
       supabase.prefetchView?.(view, siteId);
     }
+    if (siteId && view === 'progress3d') {
+      void import('@/lib/progress-3d').then(m => {
+        m.prefetchSite3DLayout(siteId);
+        if (m.hasSite3DSurroundings(siteId)) void m.loadSite3DSurroundings(siteId);
+      }).catch(() => {});
+    }
   };
-  const openPage = (view: 'logs' | 'progress' | 'photos'): void => {
+  const openPage = (view: AppPage): void => {
     if (!canLeavePhotos()) return;
     const path = viewPath(view);
     // 현장 목록 초기 로딩 중에는 URL의 ?site= 값을 유지해 즉시 탭 이동을 허용한다.
@@ -585,7 +603,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
   }
 
   return (
-    <div className="concrete-app min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <div className={`concrete-app min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans${initialView === 'progress3d' ? ' is-view-3d' : ''}`}>
       {process.env.NEXT_PUBLIC_CON1_QA === 'true' && <div className="app-qa-banner bg-slate-800 text-slate-300 px-4 py-2 text-xs print:hidden">검증용 분리 실행 · 운영 DB 미연결 · 이 포트의 브라우저 데이터만 사용합니다.</div>}
       
       {/* Header Navigation (PC: Left Collapsible Sidebar, Mobile: Top Header) */}
@@ -634,7 +652,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: 'logs' | '
         )}
 
         {/* Concrete Pouring & Curing Log Table */}
-        {initialView === 'photos' ? loading ? <p role="status">현장을 불러오는 중입니다.</p> : currentSite ? <SitePhotos key={currentSite.id} site={currentSite} blocked={!ready || !!dataIssue || readOnly} onWorkPending={value=>{photoWorkPending.current=value;}} /> : <div className="progress-empty">현장을 먼저 선택하거나 추가해주세요.</div> : initialView === 'progress' ? loading ? <p className="ui-note" role="status">현장을 불러오는 중입니다.</p> : currentSite ? <PouringProgress key={currentSite.id} site={currentSite} readOnly={readOnly} onPrint={printPage} onWorkPending={value=>{progressWorkPending.current=value;}} /> : <div className="progress-empty"><h2 className="ui-page-title">현장을 먼저 추가해주세요</h2><button className="ui-button ui-primary" onClick={openSiteManager}>현장 추가</button></div> : loading ? <p role="status">일지를 불러오는 중입니다.</p> : <RecordTable
+        {initialView === 'photos' ? loading ? <p role="status">현장을 불러오는 중입니다.</p> : currentSite ? <SitePhotos key={currentSite.id} site={currentSite} blocked={!ready || !!dataIssue || readOnly} onWorkPending={value=>{photoWorkPending.current=value;}} /> : <div className="progress-empty">현장을 먼저 선택하거나 추가해주세요.</div> : initialView === 'progress3d' ? loading ? <div className="p3d-page-state"><p className="ui-note" role="status">현장을 불러오는 중입니다.</p></div> : currentSite ? <Progress3DPage key={currentSite.id} site={currentSite} onOpenProgress={() => openPage('progress')} /> : <div className="p3d-page-state"><div className="progress-empty"><h2 className="ui-page-title">현장을 먼저 추가해주세요</h2><button className="ui-button ui-primary" onClick={openSiteManager}>현장 추가</button></div></div> : initialView === 'progress' ? loading ? <p className="ui-note" role="status">현장을 불러오는 중입니다.</p> : currentSite ? <PouringProgress key={currentSite.id} site={currentSite} readOnly={readOnly} onPrint={printPage} onWorkPending={value=>{progressWorkPending.current=value;}} /> : <div className="progress-empty"><h2 className="ui-page-title">현장을 먼저 추가해주세요</h2><button className="ui-button ui-primary" onClick={openSiteManager}>현장 추가</button></div> : loading ? <p role="status">일지를 불러오는 중입니다.</p> : <RecordTable
           key={currentSite?.id || 'empty'}
           logs={siteLogs}
           filters={filters}

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { difference, gap, shortDate } from '@/lib/date-only';
 import { previousStageId } from '@/lib/progress-schedule';
 import { ShortDateInput } from './ShortDateInput';
@@ -26,48 +25,6 @@ import { XLSX_TYPE, xlsxFile } from '@/lib/xlsx';
 import { progressImage } from '@/lib/progress-image';
 
 import { progressEditor, visibleSelection } from '@/lib/progress-editor';
-import { prefetchSite3DLayout } from '@/lib/progress-3d';
-
-const loadProgress3DModal = (): Promise<typeof import('./Progress3DModal')> => import('./Progress3DModal');
-const Progress3DModal = dynamic(() => loadProgress3DModal().then(m => m.Progress3DModal), { ssr: false });
-
-/** 3D 모달 열림 상태를 격리해 버튼 클릭 시 타설현황 표 전체가 리렌더링되지 않게 한다. */
-function Progress3DLauncher({
-  site,
-  buildings,
-  basis,
-  disabled,
-  canOpen,
-}: {
-  site: Site;
-  buildings: ProgressDocument['buildings'];
-  basis: string;
-  disabled: boolean;
-  canOpen: boolean;
-}): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  useEffect(() => { setOpen(false); }, [site.id]);
-  const prefetch = (): void => {
-    if (!canOpen) return;
-    void loadProgress3DModal();
-    prefetchSite3DLayout(site.id);
-  };
-  return (
-    <>
-      <button
-        type="button"
-        className="ui-button progress-3d-trigger"
-        disabled={disabled}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
-        onClick={() => setOpen(true)}
-      >3D 보기</button>
-      {open && canOpen && (
-        <Progress3DModal site={site} buildings={buildings} initialBasis={basis} onClose={() => setOpen(false)} />
-      )}
-    </>
-  );
-}
 
 const cn = (...values: (string | false | null | undefined)[]) => twMerge(clsx(values));
 const defaultColor = '#ffffff';
@@ -780,13 +737,6 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
         <button type="button" className={cn('ui-button progress-structure-top-btn', panel && 'is-panel-open')} aria-expanded={!!panel} aria-controls="structure-panel" disabled={!snapshot || saving || !!inlineEdit} onClick={toggleStructurePanel}>동·층 관리</button>
         <button type="button" className="ui-button ui-primary progress-add-trigger" disabled={!snapshot || saving || stale || readOnly || !!inlineEdit} aria-expanded={addingBuilding} aria-controls="structure-panel" onClick={openBuildingForm}>+ 동 추가</button>
         <span className="progress-heading-divider" aria-hidden="true" />
-        <Progress3DLauncher
-          site={site}
-          buildings={document.buildings}
-          basis={basis}
-          disabled={!snapshot || !document.buildings.length || saving || !!inlineEdit}
-          canOpen={Boolean(snapshot && document.buildings.length > 0)}
-        />
         <ExportMenu className="page-output-button" busy={imaging ? '이미지 만드는 중…' : undefined} items={[
           ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
           { text: '이미지', run: () => { void saveImage(); }, disabled: !snapshot || !visible.length, title: '인쇄 양식 그대로 JPG 이미지로 저장합니다.' },
