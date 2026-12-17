@@ -932,6 +932,17 @@ await check('validates all 11 site surroundings JSON files and verifies zero bou
     waters: [],
   });
   assert(onewayParsed && onewayParsed.roads[0].oneway === true && onewayParsed.roads[1].oneway === undefined);
+  const daeguSurr = JSON.parse(fs.readFileSync(path.join(dir, '049a3f6b-bdbc-477e-8908-fc58ecaa55cb.json'), 'utf8'));
+  const dongdaeguMain = daeguSurr.roads.filter(r => {
+    if (!r.major || !r.oneway || r.w >= 12) return false;
+    let len = 0;
+    for (let i = 0; i < r.pts.length - 1; i++) len += Math.hypot(r.pts[i + 1][0] - r.pts[i][0], r.pts[i + 1][1] - r.pts[i][1]);
+    return len >= 250;
+  });
+  assert(dongdaeguMain.length >= 4, `대구 범어 동대구로 4가닥 이상이어야 한다: ${dongdaeguMain.length}`);
+  for (const r of dongdaeguMain) {
+    assert.equal(r.w, 8.6, `대구 범어 동대구로 4가닥 폭은 8.6m로 균형을 이루어야 한다: ${r.w}`);
+  }
 });
 
 await check('preserves backward compatibility for stored 3D prefs without surroundings toggles', () => {

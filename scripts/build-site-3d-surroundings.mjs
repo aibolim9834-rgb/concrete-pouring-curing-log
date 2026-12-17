@@ -46,6 +46,7 @@ const ONEWAY_BASE_WIDTH = {
 const MAJOR_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
 const MAX_BUILDING_RADIUS = 420;
 const MIN_BUILDING_AREA = 35;
+const MIN_CLOSE_LEN_RATIO = 0.35;
 
 function isOnewayRoad(tags) {
   if (tags.oneway === 'no') return false;
@@ -66,6 +67,7 @@ function computeRoadWidth(tags, oneway) {
 
 function collectOnewayNeighborDists(rawRoads) {
   const segs = [];
+  const totalLens = new Array(rawRoads.length).fill(0);
   for (let ri = 0; ri < rawRoads.length; ri++) {
     const r = rawRoads[ri];
     for (let i = 0; i < r.pts.length - 1; i++) {
@@ -75,6 +77,7 @@ function collectOnewayNeighborDists(rawRoads) {
       const dy = b[1] - a[1];
       const len = Math.hypot(dx, dy);
       if (len < 0.5) continue;
+      totalLens[ri] += len;
       segs.push({ ri, a, b, ux: dx / len, uy: dy / len, nx: -dy / len, ny: dx / len, len });
     }
   }
@@ -99,22 +102,23 @@ function collectOnewayNeighborDists(rawRoads) {
     }
     if (bestD < Infinity) samples[s.ri].push({ d: bestD, len: s.len });
   }
-  return samples;
+  return { samples, totalLens };
 }
 
 function clampParallelOnewayWidths(rawRoads) {
-  const samples = collectOnewayNeighborDists(rawRoads);
+  const { samples, totalLens } = collectOnewayNeighborDists(rawRoads);
   for (let ri = 0; ri < rawRoads.length; ri++) {
     const r = rawRoads[ri];
     const arr = samples[ri];
-    if (!r.oneway || arr.length === 0) continue;
+    if (!r.oneway || arr.length === 0 || totalLens[ri] <= 0) continue;
+    const closeLen = arr.reduce((sum, x) => sum + x.len, 0);
+    if (closeLen / totalLens[ri] < MIN_CLOSE_LEN_RATIO) continue;
     arr.sort((a, b) => a.d - b.d);
-    const totalLen = arr.reduce((sum, x) => sum + x.len, 0);
     let acc = 0;
     let med = arr[0].d;
     for (const x of arr) {
       acc += x.len;
-      if (acc >= totalLen * 0.5) {
+      if (acc >= closeLen * 0.5) {
         med = x.d;
         break;
       }
