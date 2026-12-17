@@ -492,6 +492,29 @@ export function setFloorEntryHover(entry: FloorMeshEntry | null, active: boolean
   }
 }
 
+const COLOR_GRID_DARK_CENTER = new THREE.Color(0x30394D);
+const COLOR_GRID_DARK_SUB = new THREE.Color(0x202736);
+const COLOR_GRID_LIGHT_CENTER = new THREE.Color(0xD2CEC5);
+const COLOR_GRID_LIGHT_SUB = new THREE.Color(0xDCD8D0);
+
+/** 테마(다크/라이트)에 맞춰 바닥 GridHelper 정점 색상을 갱신한다. */
+export function updateGridTheme(grid: THREE.GridHelper, dark: boolean): void {
+  const colorAttr = grid.geometry.getAttribute('color');
+  if (!colorAttr) return;
+  const center = dark ? COLOR_GRID_DARK_CENTER : COLOR_GRID_LIGHT_CENTER;
+  const sub = dark ? COLOR_GRID_DARK_SUB : COLOR_GRID_LIGHT_SUB;
+  const lineCount = Math.floor(colorAttr.count / 4);
+  const centerIdx = Math.floor(lineCount / 2);
+  for (let i = 0; i < lineCount; i++) {
+    const col = i === centerIdx ? center : sub;
+    const base = i * 4;
+    for (let k = 0; k < 4; k++) {
+      colorAttr.setXYZ(base + k, col.r, col.g, col.b);
+    }
+  }
+  colorAttr.needsUpdate = true;
+}
+
 /** 대지·도로·공원·지하주차장 외곽·부대시설 환경 메쉬를 생성한다. */
 export function createEnvironment(
   scene: THREE.Scene,
@@ -514,6 +537,7 @@ export function createEnvironment(
 
   const grid = new THREE.GridHelper(Math.round(data.span * 2.4), 32, 0x30394D, 0x202736);
   grid.position.set(data.centerX, -0.38, data.centerZ);
+  updateGridTheme(grid, false);
   group.add(grid);
 
   const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92 }));

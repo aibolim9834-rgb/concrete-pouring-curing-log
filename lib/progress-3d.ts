@@ -495,6 +495,83 @@ export function resolvePngLabelBoxes(
   return placed;
 }
 
+export interface LivePinSeed {
+  index: number;
+  ax: number;
+  ay: number;
+  z: number;
+  bw: number;
+  bh: number;
+  context: boolean;
+}
+
+export interface LivePinPlaced {
+  index: number;
+  ax: number;
+  ay: number;
+  px: number;
+  py: number;
+  zIndex: number;
+  hasLeader: boolean;
+}
+
+/** 실시간 3D DOM 동 라벨의 거리순 z-index와 수직 충돌 회피·1px 지시선 여부를 계산한다. */
+export function resolveLiveDomPinLayout(seeds: readonly LivePinSeed[]): LivePinPlaced[] {
+  const gapX = 6;
+  const gapY = 5;
+  const sorted = [...seeds].sort((a, b) => {
+    if (a.context !== b.context) return a.context ? 1 : -1;
+    return a.z - b.z;
+  });
+
+  const placed: (LivePinPlaced & { bw: number; bh: number })[] = [];
+  let activeRank = 0;
+  let contextRank = 0;
+
+  for (const seed of sorted) {
+    const px = seed.ax;
+    let py = seed.ay;
+    for (let iter = 0; iter < 8; iter++) {
+      let nextPy = py;
+      for (const prev of placed) {
+        const dx = Math.abs(px - prev.px);
+        const aTop = nextPy - seed.bh;
+        const pTop = prev.py - prev.bh;
+        if (dx < (seed.bw + prev.bw) * 0.5 + gapX && !(nextPy + gapY <= pTop || prev.py + gapY <= aTop)) {
+          nextPy = Math.min(nextPy, prev.py - prev.bh - gapY);
+        }
+      }
+      if (nextPy === py) break;
+      py = nextPy;
+    }
+    py = Math.max(seed.bh + 6, py);
+    const zIndex = seed.context
+      ? Math.max(10, 80 - contextRank++)
+      : Math.max(90, 200 - activeRank++);
+    placed.push({
+      index: seed.index,
+      ax: seed.ax,
+      ay: seed.ay,
+      px,
+      py,
+      zIndex,
+      hasLeader: seed.ay - py >= 6,
+      bw: seed.bw,
+      bh: seed.bh,
+    });
+  }
+
+  return placed.map(({ index, ax, ay, px, py, zIndex, hasLeader }) => ({
+    index,
+    ax,
+    ay,
+    px,
+    py,
+    zIndex,
+    hasLeader,
+  }));
+}
+
 /** 고해상도 3D PNG 캡처 시 기기 GPU 한계와 메모리 안전 범위 안에서 목표 픽셀 배율을 산출한다. */
 export function compute3DExportPixelRatio(
   viewW: number,

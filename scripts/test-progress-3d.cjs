@@ -1056,6 +1056,30 @@ await check('builds 3D ribbon road markings with dual-carriageway pairing, inter
   }
 });
 
+await check('resolveLiveDomPinLayout lifts colliding pins vertically with leader lines and prioritizes active/near pins', () => {
+  const placed = p3d.resolveLiveDomPinLayout([
+    { index: 0, ax: 400, ay: 300, z: 0.45, bw: 84, bh: 34, context: false },
+    { index: 1, ax: 410, ay: 295, z: 0.25, bw: 84, bh: 34, context: false },
+    { index: 2, ax: 405, ay: 300, z: 0.10, bw: 54, bh: 20, context: true },
+    { index: 3, ax: 700, ay: 300, z: 0.30, bw: 84, bh: 34, context: false },
+  ]);
+  const byIdx = new Map(placed.map(p => [p.index, p]));
+  // 가까운 대상 동(index 1)은 원위치 유지, 먼 대상 동(index 0)은 수직 상승 + 지시선
+  assert.equal(byIdx.get(1).py, 295);
+  assert.equal(byIdx.get(1).hasLeader, false);
+  assert.equal(byIdx.get(0).px, 400);
+  assert(byIdx.get(0).py < 295 - 34, `farther active pin must lift above nearer pin, got py=${byIdx.get(0).py}`);
+  assert.equal(byIdx.get(0).hasLeader, true);
+  assert(byIdx.get(1).zIndex > byIdx.get(0).zIndex, 'nearer active pin must have higher zIndex');
+  // 인접 동(index 2)은 z가 더 작아도 대상 동보다 낮은 zIndex 및 충돌 회피 적용
+  assert(byIdx.get(0).zIndex > byIdx.get(2).zIndex, 'active pin must stay above context pin');
+  assert(byIdx.get(2).py < byIdx.get(0).py - 34, 'context pin must lift above colliding active pins');
+  assert.equal(byIdx.get(2).hasLeader, true);
+  // 겹치지 않는 핀(index 3)은 원위치 유지·지시선 없음
+  assert.equal(byIdx.get(3).py, 300);
+  assert.equal(byIdx.get(3).hasLeader, false);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

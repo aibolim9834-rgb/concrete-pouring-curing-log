@@ -14,6 +14,7 @@ import {
   interpolateOrbitArc,
 } from './progress-3d';
 import { syncCompassDial, syncDomPins } from './progress-3d-overlay';
+import { syncSurroundingsCamera } from './progress-3d-surroundings-mesh';
 import {
   CameraPreset,
   DEFAULT_MAX_POLAR_ANGLE,
@@ -234,6 +235,9 @@ export function createProgress3DCameraController(
         rt.wheelZoomRemaining = 0;
       }
     }
+    if (rt.surroundings) {
+      syncSurroundingsCamera(rt.surroundings, rt.camera.position, rt.controls.target, true);
+    }
     rt.renderer.render(rt.scene, rt.orthoCamera);
     if (rt.domPins) {
       syncDomPins(rt.domPins, rt.orthoCamera, rt.projVec, rt.metrics.viewW, rt.metrics.viewH, rt.currentView.showLabels, rt.currentView.showContext);
@@ -305,6 +309,9 @@ export function createProgress3DCameraController(
       }
     }
     syncFog();
+    if (rt.surroundings) {
+      syncSurroundingsCamera(rt.surroundings, rt.camera.position, rt.controls.target, false);
+    }
     rt.renderer.render(rt.scene, rt.camera);
     if (rt.domPins) {
       syncDomPins(rt.domPins, rt.camera, rt.projVec, rt.metrics.viewW, rt.metrics.viewH, rt.currentView.showLabels, rt.currentView.showContext);

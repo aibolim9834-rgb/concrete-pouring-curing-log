@@ -5,6 +5,14 @@ import { mergeLineGeometries, mergeStaticMeshes } from './progress-3d-mesh';
 import { buildRoadMarkingBuffers } from './progress-3d-road-markings';
 import type { Site3DSurroundings, SurroundRoad } from './progress-3d-surroundings';
 
+export interface SurroundingsFadeUniforms {
+  uSurrCamPos: { value: THREE.Vector3 };
+  uSurrTargetPos: { value: THREE.Vector3 };
+  uSurrCorridorW: { value: number };
+  uSurrFrontAlpha: { value: number };
+  uSurrFadeEnabled: { value: number };
+}
+
 export interface SurroundingsHandles {
   root: THREE.Group;
   roadGroup: THREE.Group;
@@ -20,6 +28,8 @@ export interface SurroundingsHandles {
   edgeLineMat: THREE.MeshStandardMaterial;
   bldgMat: THREE.MeshStandardMaterial;
   bldgEdgeMat: THREE.LineBasicMaterial;
+  bldgFade: SurroundingsFadeUniforms;
+  bldgEdgeFade: SurroundingsFadeUniforms;
   parkMat: THREE.MeshStandardMaterial;
   waterMat: THREE.MeshStandardMaterial;
   dispose: () => void;
@@ -110,8 +120,65 @@ function createMarkingMesh(
   return mesh;
 }
 
+function createFadeUniforms(corridorWidth: number, frontAlpha: number): SurroundingsFadeUniforms {
+  return {
+    uSurrCamPos: { value: new THREE.Vector3() },
+    uSurrTargetPos: { value: new THREE.Vector3() },
+    uSurrCorridorW: { value: corridorWidth },
+    uSurrFrontAlpha: { value: frontAlpha },
+    uSurrFadeEnabled: { value: 1 },
+  };
+}
+
+/** 카메라와 대상 동 사이(전방 시야 회랑)에 걸리는 주변 건물의 투명도를 부드럽게 낮추는 셰이더 훅을 연결한다. */
+function attachCameraFadeShader(
+  mat: THREE.Material,
+  uniforms: SurroundingsFadeUniforms,
+  cacheKey: string,
+): void {
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uSurrCamPos = uniforms.uSurrCamPos;
+    shader.uniforms.uSurrTargetPos = uniforms.uSurrTargetPos;
+    shader.uniforms.uSurrCorridorW = uniforms.uSurrCorridorW;
+    shader.uniforms.uSurrFrontAlpha = uniforms.uSurrFrontAlpha;
+    shader.uniforms.uSurrFadeEnabled = uniforms.uSurrFadeEnabled;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurrWorldPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSurrWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vSurrWorldPos;
+uniform vec3 uSurrCamPos;
+uniform vec3 uSurrTargetPos;
+uniform float uSurrCorridorW;
+uniform float uSurrFrontAlpha;
+uniform float uSurrFadeEnabled;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `if (uSurrFadeEnabled > 0.5) {
+  vec2 surrV = uSurrTargetPos.xz - uSurrCamPos.xz;
+  float surrLen = length(surrV);
+  if (surrLen > 1.0) {
+    vec2 surrDir = surrV / surrLen;
+    vec2 surrP = vSurrWorldPos.xz - uSurrCamPos.xz;
+    float surrAlong = dot(surrP, surrDir);
+    float surrPerp = length(surrP - surrDir * surrAlong);
+    float surrAlongMask = smoothstep(-5.0, 20.0, surrAlong) * (1.0 - smoothstep(surrLen * 0.72, surrLen * 1.02, surrAlong));
+    float surrLatMask = 1.0 - smoothstep(uSurrCorridorW * 0.55, uSurrCorridorW * 1.25, surrPerp);
+    diffuseColor.a = mix(diffuseColor.a, uSurrFrontAlpha, surrAlongMask * surrLatMask);
+  }
+}
+#include <opaque_fragment>`,
+      );
+  };
+}
+
 /** 검증된 주변 OSM 데이터로 아스팔트 도로·주변 건물·공원·하천 3D 그룹을 생성한다. */
-export function createSurroundingsMeshes(data: Site3DSurroundings): SurroundingsHandles {
+export function createSurroundingsMeshes(data: Site3DSurroundings, corridorWidth = 60): SurroundingsHandles {
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const trackG = <T extends THREE.BufferGeometry>(g: T): T => { geos.push(g); return g; };
@@ -156,8 +223,12 @@ export function createSurroundingsMeshes(data: Site3DSurroundings): Surroundings
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   }));
-  const bldgMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1E2636, roughness: 0.88, transparent: true, opacity: 0.72 }));
-  const bldgEdgeMat = trackM(new THREE.LineBasicMaterial({ color: 0x36435A, transparent: true, opacity: 0.38 }));
+  const bldgFade = createFadeUniforms(corridorWidth, 0.16);
+  const bldgEdgeFade = createFadeUniforms(corridorWidth, 0.12);
+  const bldgMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1E2636, roughness: 0.88, transparent: true, opacity: 0.58, depthWrite: false }));
+  const bldgEdgeMat = trackM(new THREE.LineBasicMaterial({ color: 0x36435A, transparent: true, opacity: 0.32, depthWrite: false }));
+  attachCameraFadeShader(bldgMat, bldgFade, 'surr-bldg-cam-fade-v1');
+  attachCameraFadeShader(bldgEdgeMat, bldgEdgeFade, 'surr-edge-cam-fade-v1');
   const parkMat = trackM(new THREE.MeshStandardMaterial({ color: 0x16241F, roughness: 0.95 }));
   const waterMat = trackM(new THREE.MeshStandardMaterial({ color: 0x1B3A54, roughness: 0.48, metalness: 0.12 }));
 
@@ -287,6 +358,8 @@ export function createSurroundingsMeshes(data: Site3DSurroundings): Surroundings
     edgeLineMat,
     bldgMat,
     bldgEdgeMat,
+    bldgFade,
+    bldgEdgeFade,
     parkMat,
     waterMat,
     dispose,
@@ -320,13 +393,31 @@ export function syncSurroundingsStyle(
   h.edgeLineMat.emissiveIntensity = dark ? 0.20 : 0;
 
   h.bldgMat.color.setHex(dark ? 0x1E2636 : 0xDFDDD6);
-  h.bldgMat.opacity = dark ? 0.72 : 0.65;
+  h.bldgMat.opacity = dark ? 0.58 : 0.45;
+  h.bldgFade.uSurrFrontAlpha.value = dark ? 0.16 : 0.14;
   h.bldgEdgeMat.color.setHex(dark ? 0x36435A : 0xB8B5AC);
-  h.bldgEdgeMat.opacity = dark ? 0.38 : 0.45;
+  h.bldgEdgeMat.opacity = dark ? 0.32 : 0.30;
+  h.bldgEdgeFade.uSurrFrontAlpha.value = dark ? 0.12 : 0.10;
   h.parkMat.color.setHex(dark ? 0x16241F : 0xDCE5D5);
   h.waterMat.color.setHex(dark ? 0x1B3A54 : 0xB8D0E0);
 
   h.roadGroup.visible = !xray && showRoads;
   h.landGroup.visible = !xray && showRoads;
   h.buildingGroup.visible = !xray && showBuildings;
+}
+
+/** 카메라 위치·타깃과 평면도 여부에 맞춰 주변 건물 전방 시야 페이드 uniform을 갱신한다. */
+export function syncSurroundingsCamera(
+  h: SurroundingsHandles,
+  camPos: THREE.Vector3,
+  targetPos: THREE.Vector3,
+  planMode: boolean,
+): void {
+  const enabled = planMode ? 0 : 1;
+  h.bldgFade.uSurrCamPos.value.copy(camPos);
+  h.bldgFade.uSurrTargetPos.value.copy(targetPos);
+  h.bldgFade.uSurrFadeEnabled.value = enabled;
+  h.bldgEdgeFade.uSurrCamPos.value.copy(camPos);
+  h.bldgEdgeFade.uSurrTargetPos.value.copy(targetPos);
+  h.bldgEdgeFade.uSurrFadeEnabled.value = enabled;
 }

@@ -1818,6 +1818,25 @@
   overflow:hidden;
   contain:layout style paint;
 }
+.p3d-pin-leaders {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:1;
+  overflow:visible;
+}
+.p3d-pin-leaders line {
+  stroke:rgba(24,24,27,0.42);
+  stroke-width:1;
+}
+.p3d-pin-leaders line.is-context {
+  stroke-opacity:0.25;
+}
+.p3d-overlay.is-dark .p3d-pin-leaders line {
+  stroke:rgba(244,244,245,0.38);
+}
 .p3d-pin {
   position:absolute;
   transform:translate(-50%, -100%);

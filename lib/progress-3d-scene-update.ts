@@ -10,6 +10,7 @@ import {
   COLOR_RECENT,
   FloorBatch,
   syncFloorBatch,
+  updateGridTheme,
 } from './progress-3d-mesh';
 import {
   DEFAULT_MAX_POLAR_ANGLE,
@@ -110,7 +111,9 @@ export function createProgress3DUpdater(
     }
 
     rt.env.board.visible = !view.xray;
-    rt.env.grid.visible = !view.xray;
+    updateGridTheme(rt.env.grid, dark);
+    const hasVisibleSurroundRoads = Boolean(rt.surroundings?.hasRoads && view.showSurroundRoads);
+    rt.env.grid.visible = !view.xray && !hasVisibleSurroundRoads;
     setOpaqueXray(rt.env.roadMat, view.xray, 0.16);
     setOpaqueXray(rt.env.siteMat, view.xray, 0.14);
     rt.env.parkMat.opacity = view.xray ? 0.12 : 0.85;

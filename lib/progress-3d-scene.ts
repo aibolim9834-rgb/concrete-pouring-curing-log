@@ -31,7 +31,7 @@ import { createProgress3DCameraController } from './progress-3d-scene-camera';
 import { createProgress3DCapture } from './progress-3d-scene-capture';
 import { bindProgress3DInput, Progress3DInputBinding } from './progress-3d-scene-input';
 import { createProgress3DUpdater, Progress3DUpdater } from './progress-3d-scene-update';
-import { createSurroundingsMeshes, syncSurroundingsStyle } from './progress-3d-surroundings-mesh';
+import { createSurroundingsMeshes, syncSurroundingsCamera, syncSurroundingsStyle } from './progress-3d-surroundings-mesh';
 
 export type { Progress3DExportOptions } from './progress-3d-export';
 export type {
@@ -260,7 +260,7 @@ export function mountProgress3DScene(
       rt.surroundings = null;
     }
     if (nextData) {
-      const builtSurr = createSurroundingsMeshes(nextData);
+      const builtSurr = createSurroundingsMeshes(nextData, Math.max(42, data.span * 0.42));
       rt.surroundings = builtSurr;
       scene.add(builtSurr.root);
       syncSurroundingsStyle(
@@ -270,11 +270,17 @@ export function mountProgress3DScene(
         rt.currentView.showSurroundRoads,
         rt.currentView.showSurroundBuildings,
       );
+      syncSurroundingsCamera(builtSurr, rt.camera.position, rt.controls.target, rt.plan.mode);
+      const hasVisibleSurroundRoads = builtSurr.hasRoads && rt.currentView.showSurroundRoads;
+      env.grid.visible = !rt.currentView.xray && !hasVisibleSurroundRoads;
       if (env.legacyRoadMesh) {
-        env.legacyRoadMesh.visible = !(builtSurr.hasRoads && rt.currentView.showSurroundRoads);
+        env.legacyRoadMesh.visible = !hasVisibleSurroundRoads;
       }
-    } else if (env.legacyRoadMesh) {
-      env.legacyRoadMesh.visible = true;
+    } else {
+      env.grid.visible = !rt.currentView.xray;
+      if (env.legacyRoadMesh) {
+        env.legacyRoadMesh.visible = true;
+      }
     }
     rt.pendingShadowUpdate = true;
     cameraCtrl.scheduleRender();
