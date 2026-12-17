@@ -186,8 +186,8 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
         <button type="button" className={props.mode === 'sim' ? 'is-active' : undefined} aria-pressed={props.mode === 'sim'} onClick={() => props.onMode('sim')}>완공 시뮬레이션</button>
       </div>
       <div className="p3d-seg" role="group" aria-label="3D 테마">
-        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} aria-pressed={props.theme === 'dark'} onClick={() => props.onTheme('dark')}>다크 스튜디오</button>
         <button type="button" className={props.theme === 'maquette' ? 'is-active' : undefined} aria-pressed={props.theme === 'maquette'} onClick={() => props.onTheme('maquette')}>건축 모형</button>
+        <button type="button" className={props.theme === 'dark' ? 'is-active' : undefined} aria-pressed={props.theme === 'dark'} onClick={() => props.onTheme('dark')}>다크 스튜디오</button>
         <button type="button" className={props.theme === 'month' ? 'is-active' : undefined} aria-pressed={props.theme === 'month'} onClick={() => props.onTheme('month')}>월별 색</button>
       </div>
       <div className="p3d-seg" role="group" aria-label="카메라 시점">
@@ -277,7 +277,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
   const [exportError, setExportError] = useState('');
   const [initialPrefs] = useState(() => loadProgress3DPrefs(typeof window !== 'undefined' ? window.localStorage : null));
   const [mode, setMode] = useState<Progress3DMode>('actual');
-  // 저장된 설정이 없을 때는 다크 스튜디오를 기본 테마로 시작한다.
+  // 저장된 설정이 없을 때는 건축 모형을 기본 테마로 시작한다.
   const [theme, setTheme] = useState<Progress3DTheme>(initialPrefs.theme);
   const [sun, setSun] = useState<Progress3DSun>(initialPrefs.sun);
   const [activeCamera, setActiveCamera] = useState<CameraPreset | null>('hero');

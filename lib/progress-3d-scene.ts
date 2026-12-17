@@ -63,8 +63,8 @@ export function mountProgress3DScene(
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x11151D);
-  const sceneFog = new THREE.Fog(0x11151D, 400, 1200);
+  scene.background = new THREE.Color(0xF0EEE7);
+  const sceneFog = new THREE.Fog(0xF0EEE7, 400, 1200);
   scene.fog = sceneFog;
 
   const camera = new THREE.PerspectiveCamera(36, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 1, 2400);
@@ -198,7 +198,7 @@ export function mountProgress3DScene(
     currentView: {
       basis: todayYmd(),
       mode: 'actual',
-      theme: 'dark',
+      theme: 'maquette',
       sun: 'golden',
       xray: false,
       showContext: true,

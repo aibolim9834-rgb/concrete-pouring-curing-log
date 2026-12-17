@@ -1714,7 +1714,7 @@
   }
 }
 
-/* 3D 건축 모형 타설현황 (기본: 다크 스튜디오) */
+/* 3D 건축 모형 타설현황 (기본: 건축 모형) */
 .concrete-app.is-view-3d {
   height:100dvh;
   min-height:0;
