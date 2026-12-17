@@ -88,7 +88,7 @@ export function validateSite3DSurroundings(raw: unknown): Site3DSurroundings | n
   return { version: 1, siteId: raw.siteId, roads, buildings, parks, waters };
 }
 
-/** public/site-3d/surroundings/<siteId>.json 정적 주변 데이터가 배포된 9개 현장 ID 목록 */
+/** public/site-3d/surroundings/<siteId>.json 정적 주변 데이터가 배포된 11개 현장 ID 목록 */
 export const SURROUNDINGS_SITE_IDS: ReadonlySet<string> = new Set([
   '049a3f6b-bdbc-477e-8908-fc58ecaa55cb', // 대구 범어
   '1e228e5d-a69d-43d1-8193-13bcdaca3f09', // 평택역 센트럴시티
@@ -97,8 +97,10 @@ export const SURROUNDINGS_SITE_IDS: ReadonlySet<string> = new Set([
   '4c3ae6a5-5d25-4abb-be04-cc7d53863242', // 부산 온천장
   '50e878f3-6ed0-4a2a-9d71-bf084a4933b0', // LG U+파주
   '8b27a12b-baf8-48f8-8663-d8b00339b8b9', // 의왕역 SK
+  '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2', // 아산 탕정 GS
   '95b5a74c-0d18-447f-b4b8-f41791bf0cc1', // 평촌 1공구
   'db20c5cd-9781-4b50-84bb-ef6f3e5154c4', // 노량진 2구역
+  'e2b64a54-5b36-4c88-aff8-9f9cae65dcab', // 하남교산 A-2BL
 ]);
 
 /** 해당 현장에 OSM 주변 정적 JSON이 배포되어 있는지 확인한다. */

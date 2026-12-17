@@ -808,7 +808,7 @@ await check('computes safe high-res export pixel ratios, spreads top-clamped lab
 await check('validates all 9 site surroundings JSON files and verifies zero boundary encroachment', () => {
   const dir = path.join(root, 'public/site-3d/surroundings');
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
-  assert.equal(files.length, 9, `expected 9 surroundings JSONs, got ${files.length}`);
+  assert.equal(files.length, 11, `expected 11 surroundings JSONs, got ${files.length}`);
   const fileSiteIds = files.map(f => f.replace(/\.json$/, ''));
   assert.deepEqual(Array.from(p3d.SURROUNDINGS_SITE_IDS).sort(), fileSiteIds, 'SURROUNDINGS_SITE_IDS must match public/site-3d/surroundings/*.json');
 

@@ -1,5 +1,5 @@
-// 9개 검증 완료 현장의 OpenStreetMap 주변 도로·건물·공원·하천 데이터를 정적 JSON으로 생성한다.
-// 실행: node scripts/build-site-3d-surroundings.mjs
+// 11개 검증 완료 현장의 OpenStreetMap 주변 도로·건물·공원·하천 데이터를 정적 JSON으로 생성한다.
+// 실행: node scripts/build-site-3d-surroundings.mjs [siteId...]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +15,12 @@ const TARGETS = [
   { id: '049a3f6b-bdbc-477e-8908-fc58ecaa55cb', label: '대구 범어',        lat0: 35.862080, lon0: 128.628050, rotDeg: 270.0, dx: 5.5,    dy: -14.5,  radius: 280, dLat: 0.0030, dLon: 0.0038 },
   { id: '1e51ea86-5e2b-4c4c-976a-f4f36eae7468', label: '평택고덕 A-56BL',   lat0: 37.038455, lon0: 127.023687, rotDeg: 320.8, dx: -32.0,  dy: 31.5,   radius: 460, dLat: 0.0048, dLon: 0.0062 },
   { id: '1e228e5d-a69d-43d1-8193-13bcdaca3f09', label: '평택역 센트럴시티', lat0: 36.990147, lon0: 127.095661, rotDeg: 0.5,   dx: -4.46,  dy: 12.5,   radius: 540, dLat: 0.0054, dLon: 0.0072 },
-  { id: 'db20c5cd-9781-4b50-84bb-ef6f3e5154c4', label: '노량진 2구역',     lat0: 37.507237, lon0: 126.939011, rotDeg: 104.0, dx: -45.0,  dy: -22.85, radius: 360, dLat: 0.0038, dLon: 0.0048 },
+  { id: 'db20c5cd-9781-4b50-84bb-ef6f3e5154c4', label: '노량진 2구역',     lat0: 37.507237, lon0: 126.939011, rotDeg: 97.5,  dx: -24.0,  dy: -24.0,  radius: 360, dLat: 0.0038, dLon: 0.0048 },
   { id: '50e878f3-6ed0-4a2a-9d71-bf084a4933b0', label: 'LG U+파주',       lat0: 37.814048, lon0: 126.755934, rotDeg: 38.0,  dx: -7.0,   dy: -36.0,  radius: 520, dLat: 0.0052, dLon: 0.0068 },
   { id: '4c3ae6a5-5d25-4abb-be04-cc7d53863242', label: '부산 온천장',     lat0: 35.221500, lon0: 129.084000, rotDeg: 16.5,  dx: -30.5,  dy: -42.0,  radius: 300, dLat: 0.0032, dLon: 0.0040 },
   { id: '8b27a12b-baf8-48f8-8663-d8b00339b8b9', label: '의왕역 SK',       lat0: 37.322500, lon0: 126.953000, rotDeg: 357.6, dx: -2.5,   dy: 12.5,   radius: 520, dLat: 0.0052, dLon: 0.0066 },
+  { id: '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2', label: '아산 탕정 GS',    lat0: 36.821739, lon0: 127.090571, rotDeg: -2.0,  dx: -4.0,   dy: 0.0,    radius: 620, maxBldRadius: 620, dLat: 0.0068, dLon: 0.0098 },
+  { id: 'e2b64a54-5b36-4c88-aff8-9f9cae65dcab', label: '하남교산 A-2BL',  lat0: 37.534500, lon0: 127.218000, rotDeg: -7.5,  dx: 150.0,  dy: -120.0, radius: 520, maxBldRadius: 520, dLat: 0.0056, dLon: 0.0072 },
 ];
 
 const ROAD_BASE_WIDTH = {
@@ -148,7 +150,7 @@ async function buildSiteSurroundings(cfg) {
     const len = Math.hypot(x, y) || 1;
     return [x + (x / len) * 2.5, y + (y / len) * 2.5];
   });
-  const bldgRadius = Math.min(cfg.radius, MAX_BUILDING_RADIUS);
+  const bldgRadius = cfg.maxBldRadius ?? Math.min(cfg.radius, MAX_BUILDING_RADIUS);
 
   const roads = [];
   const buildings = [];
@@ -227,10 +229,12 @@ async function buildSiteSurroundings(cfg) {
 
 async function main() {
   fs.mkdirSync(outDir, { recursive: true });
-  for (const cfg of TARGETS) {
+  const filterIds = new Set(process.argv.slice(2).filter(Boolean));
+  const selected = filterIds.size > 0 ? TARGETS.filter(t => filterIds.has(t.id)) : TARGETS;
+  for (const cfg of selected) {
     await buildSiteSurroundings(cfg);
   }
-  console.log(`DONE: ${TARGETS.length}개 현장 주변 데이터 생성 완료`);
+  console.log(`DONE: ${selected.length}개 현장 주변 데이터 생성 완료`);
 }
 
 main().catch(err => {
