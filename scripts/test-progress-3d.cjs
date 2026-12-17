@@ -71,6 +71,14 @@ await check('validates all official site CAD JSON files in public/site-3d and re
   assert.equal(gyosan.buildings.length, 10);
   assert.equal(gyosan.siteBoundary.length, 8);
   assert(gyosan.basementBoundary && gyosan.basementBoundary.length >= 20);
+  for (const b of gyosan.buildings) {
+    assert(b.polygon.length >= 14, `하남교산 ${b.dong}은 전체 주동 외곽선(14점 이상)이어야 한다`);
+    let gArea = 0;
+    for (let i = 0, j = b.polygon.length - 1; i < b.polygon.length; j = i++) {
+      gArea += (b.polygon[j][0] + b.polygon[i][0]) * (b.polygon[j][1] - b.polygon[i][1]);
+    }
+    assert(Math.abs(gArea) * 0.5 >= 450, `하남교산 ${b.dong} 면적이 450m2 이상이어야 한다: ${(Math.abs(gArea) * 0.5).toFixed(1)}`);
+  }
   const pyeongtaek = p3d.validateSite3DLayout(
     JSON.parse(fs.readFileSync(path.join(dir, '1e228e5d-a69d-43d1-8193-13bcdaca3f09.json'), 'utf8')),
   );
