@@ -7,6 +7,7 @@ import type {
   Progress3DSun,
   Progress3DTheme,
   Resolved3DScene,
+  Site3DSurroundings,
 } from './progress-3d';
 import type { Progress3DExportOptions } from './progress-3d-export';
 import type {
@@ -15,6 +16,7 @@ import type {
   FloorMeshEntry,
 } from './progress-3d-mesh';
 import type { DomPinEntry, DomTooltipController } from './progress-3d-overlay';
+import type { SurroundingsHandles } from './progress-3d-surroundings-mesh';
 
 export type CameraPreset = 'hero' | 'se' | 'focus' | 'top';
 
@@ -27,11 +29,14 @@ export interface Progress3DViewState {
   showContext: boolean;
   showWire: boolean;
   showLabels: boolean;
+  showSurroundRoads: boolean;
+  showSurroundBuildings: boolean;
   playing?: boolean;
 }
 
 export interface Progress3DController {
   update: (next: Progress3DViewState) => { usedMonths: [string, string][] };
+  setSurroundings: (data: Site3DSurroundings | null) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   alignNorth: () => void;
   getCameraPose: () => CameraPose3D;
@@ -102,6 +107,7 @@ export interface SceneRuntime {
   sunLight: THREE.DirectionalLight;
   materials: SceneMaterials;
   env: EnvironmentHandles;
+  surroundings: SurroundingsHandles | null;
   built: BuiltBuildingMeshes;
   domPins: DomPinEntry[] | null;
   domTooltip: DomTooltipController | null;

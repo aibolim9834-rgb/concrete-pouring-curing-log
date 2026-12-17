@@ -14,6 +14,7 @@ import type { Progress3DMode, Progress3DSun, Progress3DTheme } from './progress-
 export * from './progress-3d-cad';
 export * from './progress-3d-camera';
 export * from './progress-3d-prefs';
+export * from './progress-3d-surroundings';
 export type { Progress3DMode, Progress3DSun, Progress3DTheme };
 
 export interface SimFloorRecord {

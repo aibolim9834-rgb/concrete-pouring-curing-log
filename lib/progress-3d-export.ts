@@ -23,6 +23,7 @@ export interface Progress3DExportOptions {
   percent?: number;
   topLabel?: string;
   compassDeg?: number;
+  hasOsmAttribution?: boolean;
 }
 
 export interface RoundedRectContext {
@@ -547,6 +548,15 @@ export function export3DCanvasPng(params: {
           drawPngDongLabels(octx, anchors, camera, projVec, showContext, sceneW, sceneH, header.headerH, s, options.dark);
         }
         drawReportHeaderBand(octx, options, chips, header, sceneW, s);
+        if (options.hasOsmAttribution) {
+          octx.save();
+          octx.textAlign = 'left';
+          octx.textBaseline = 'bottom';
+          octx.font = `500 ${Math.round(10.5 * s)}px ${PROGRESS_3D_PNG_FONT}`;
+          octx.fillStyle = options.dark ? 'rgba(148,163,184,0.62)' : 'rgba(63,63,70,0.58)';
+          octx.fillText('© OpenStreetMap', 14 * s, header.headerH + sceneH - 10 * s);
+          octx.restore();
+        }
         drawReportFooterBand(octx, footer, options.dark, options.compassDeg ?? 0, sceneW, header.headerH + sceneH, s);
         return out.toDataURL('image/png');
       }

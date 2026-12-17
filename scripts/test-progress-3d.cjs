@@ -805,6 +805,83 @@ await check('computes safe high-res export pixel ratios, spreads top-clamped lab
   assert(drawnTexts.includes('N') && drawnTexts.includes('방위 (진북 N)'));
 });
 
+await check('validates all 9 site surroundings JSON files and verifies zero boundary encroachment', () => {
+  const dir = path.join(root, 'public/site-3d/surroundings');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
+  assert.equal(files.length, 9, `expected 9 surroundings JSONs, got ${files.length}`);
+  const fileSiteIds = files.map(f => f.replace(/\.json$/, ''));
+  assert.deepEqual(Array.from(p3d.SURROUNDINGS_SITE_IDS).sort(), fileSiteIds, 'SURROUNDINGS_SITE_IDS must match public/site-3d/surroundings/*.json');
+
+  const pointToSegDist = (p, a, b) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    if (l2 === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+  };
+  const pointInPoly = (pt, poly) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i];
+      const [xj, yj] = poly[j];
+      if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < ((xj - xi) * (pt[1] - yi)) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  };
+  const distToPoly = (p, poly) => {
+    let minD = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const d = pointToSegDist(p, poly[i], poly[(i + 1) % poly.length]);
+      if (d < minD) minD = d;
+    }
+    return pointInPoly(p, poly) ? -minD : minD;
+  };
+
+  for (const file of files) {
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const surr = p3d.validateSite3DSurroundings(raw);
+    assert(surr !== null, `invalid surroundings in ${file}`);
+    assert.equal(`${surr.siteId}.json`, file);
+    assert(surr.roads.length > 0, `empty roads in ${file}`);
+
+    const cad = JSON.parse(fs.readFileSync(path.join(root, 'public/site-3d', file), 'utf8'));
+    const sb = cad.siteBoundary;
+    for (const r of surr.roads) {
+      const half = r.w * 0.5 + 1.2;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const a = r.pts[i];
+        const b = r.pts[i + 1];
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const d = Math.min(distToPoly(a, sb), distToPoly(mid, sb), distToPoly(b, sb));
+        assert(half - d <= 1.5, `road encroachment in ${file}: ${(half - d).toFixed(1)}m`);
+      }
+    }
+    for (const bl of surr.buildings) {
+      assert(!bl.p.some(p => distToPoly(p, sb) < 0), `building encroachment in ${file}`);
+    }
+  }
+  assert.equal(p3d.validateSite3DSurroundings(null), null);
+  assert.equal(p3d.validateSite3DSurroundings({ version: 2, siteId: 'x', roads: [], buildings: [] }), null);
+  assert.equal(p3d.validateSite3DSurroundings({ version: 1, siteId: 'x', roads: [], buildings: [] }), null);
+});
+
+await check('preserves backward compatibility for stored 3D prefs without surroundings toggles', () => {
+  const mem = new Map();
+  mem.set(p3d.PROGRESS_3D_PREFS_KEY, JSON.stringify({ theme: 'maquette', sun: 'noon', showContext: false, showWire: false, showLabels: true }));
+  const storage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const loaded = p3d.loadProgress3DPrefs(storage);
+  assert.equal(loaded.theme, 'maquette');
+  assert.equal(loaded.showContext, false);
+  assert.equal(loaded.showSurroundRoads, true);
+  assert.equal(loaded.showSurroundBuildings, true);
+
+  p3d.saveProgress3DPrefs(storage, { ...loaded, showSurroundRoads: false, showSurroundBuildings: false });
+  const reloaded = p3d.loadProgress3DPrefs(storage);
+  assert.equal(reloaded.showSurroundRoads, false);
+  assert.equal(reloaded.showSurroundBuildings, false);
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

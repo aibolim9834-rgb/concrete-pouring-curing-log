@@ -13,9 +13,12 @@ import {
   dataUrlToPngBytes,
   detect3DPngShareSupport,
   getCachedSite3DLayout,
+  getCachedSite3DSurroundings,
   hasOnlyBasementPours,
+  hasSite3DSurroundings,
   loadProgress3DPrefs,
   loadSite3DLayout,
+  loadSite3DSurroundings,
   Progress3DMode,
   Progress3DSun,
   Progress3DTheme,
@@ -26,6 +29,7 @@ import {
   saveProgress3DPrefs,
   share3DPngFile,
   Site3DLayout,
+  Site3DSurroundings,
 } from '@/lib/progress-3d';
 import {
   preloadProgress3DPngFonts,
@@ -70,6 +74,9 @@ interface DisplayPopoverProps {
   sun: Progress3DSun;
   showContext: boolean;
   hasContext: boolean;
+  hasSurroundings: boolean;
+  showSurroundRoads: boolean;
+  showSurroundBuildings: boolean;
   showWire: boolean;
   showLabels: boolean;
   open: boolean;
@@ -77,6 +84,8 @@ interface DisplayPopoverProps {
   onToggleOpen: () => void;
   onSun: (s: Progress3DSun) => void;
   onToggleContext: () => void;
+  onToggleSurroundRoads: () => void;
+  onToggleSurroundBuildings: () => void;
   onToggleWire: () => void;
   onToggleLabels: () => void;
 }
@@ -103,6 +112,18 @@ const Progress3DDisplayPopover = React.memo(function Progress3DDisplayPopover(pr
                 <span>인접 동</span>
                 <span className="p3d-switch" aria-hidden="true" />
               </button>
+            )}
+            {props.hasSurroundings && (
+              <>
+                <button type="button" role="switch" aria-checked={props.showSurroundRoads} className={`p3d-popover-toggle${props.showSurroundRoads ? ' is-on' : ''}`} onClick={props.onToggleSurroundRoads}>
+                  <span>주변 도로</span>
+                  <span className="p3d-switch" aria-hidden="true" />
+                </button>
+                <button type="button" role="switch" aria-checked={props.showSurroundBuildings} className={`p3d-popover-toggle${props.showSurroundBuildings ? ' is-on' : ''}`} onClick={props.onToggleSurroundBuildings}>
+                  <span>주변 건물</span>
+                  <span className="p3d-switch" aria-hidden="true" />
+                </button>
+              </>
             )}
             <button type="button" role="switch" aria-checked={props.showWire} className={`p3d-popover-toggle${props.showWire ? ' is-on' : ''}`} onClick={props.onToggleWire}>
               <span>미타설 유리</span>
@@ -136,6 +157,9 @@ interface ViewControlsProps {
   xray: boolean;
   showContext: boolean;
   hasContext: boolean;
+  hasSurroundings: boolean;
+  showSurroundRoads: boolean;
+  showSurroundBuildings: boolean;
   showWire: boolean;
   showLabels: boolean;
   displayOpen?: boolean;
@@ -147,6 +171,8 @@ interface ViewControlsProps {
   onCamera: (p: CameraPreset) => void;
   onToggleXray: () => void;
   onToggleContext: () => void;
+  onToggleSurroundRoads: () => void;
+  onToggleSurroundBuildings: () => void;
   onToggleWire: () => void;
   onToggleLabels: () => void;
 }
@@ -183,6 +209,9 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
             sun={props.sun}
             showContext={props.showContext}
             hasContext={props.hasContext}
+            hasSurroundings={props.hasSurroundings}
+            showSurroundRoads={props.showSurroundRoads}
+            showSurroundBuildings={props.showSurroundBuildings}
             showWire={props.showWire}
             showLabels={props.showLabels}
             open={Boolean(props.displayOpen)}
@@ -190,6 +219,8 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
             onToggleOpen={props.onToggleDisplay ?? (() => {})}
             onSun={props.onSun}
             onToggleContext={props.onToggleContext}
+            onToggleSurroundRoads={props.onToggleSurroundRoads}
+            onToggleSurroundBuildings={props.onToggleSurroundBuildings}
             onToggleWire={props.onToggleWire}
             onToggleLabels={props.onToggleLabels}
           />
@@ -205,6 +236,12 @@ const Progress3DViewControls = React.memo(function Progress3DViewControls(props:
             <button type="button" className={`p3d-btn${props.xray ? ' is-on' : ''}`} aria-pressed={props.xray} onClick={props.onToggleXray}>지하 투시</button>
             {props.hasContext && (
               <button type="button" className={`p3d-btn${props.showContext ? ' is-on' : ''}`} aria-pressed={props.showContext} onClick={props.onToggleContext}>인접 동</button>
+            )}
+            {props.hasSurroundings && (
+              <>
+                <button type="button" className={`p3d-btn${props.showSurroundRoads ? ' is-on' : ''}`} aria-pressed={props.showSurroundRoads} onClick={props.onToggleSurroundRoads}>주변 도로</button>
+                <button type="button" className={`p3d-btn${props.showSurroundBuildings ? ' is-on' : ''}`} aria-pressed={props.showSurroundBuildings} onClick={props.onToggleSurroundBuildings}>주변 건물</button>
+              </>
             )}
             <button type="button" className={`p3d-btn${props.showWire ? ' is-on' : ''}`} aria-pressed={props.showWire} onClick={props.onToggleWire}>미타설 유리</button>
             <button type="button" className={`p3d-btn${props.showLabels ? ' is-on' : ''}`} aria-pressed={props.showLabels} onClick={props.onToggleLabels}>동 라벨</button>
@@ -246,6 +283,12 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   // 지상 타설 없이 지하(버림·기초·B1F~)만 완료된 초기 현장은 열자마자 타설 상태가 보이도록 지하 투시를 기본 활성화한다.
   const [xray, setXray] = useState<boolean>(() => hasOnlyBasementPours(buildings, initialBasis));
   const [showContext, setShowContext] = useState(initialPrefs.showContext);
+  const [showSurroundRoads, setShowSurroundRoads] = useState(initialPrefs.showSurroundRoads);
+  const [showSurroundBuildings, setShowSurroundBuildings] = useState(initialPrefs.showSurroundBuildings);
+  const [surroundings, setSurroundings] = useState<Site3DSurroundings | null>(
+    () => getCachedSite3DSurroundings(site.id) ?? null,
+  );
+  const surroundingsRef = useRef<Site3DSurroundings | null>(surroundings);
   const [showWire, setShowWire] = useState(initialPrefs.showWire);
   const [showLabels, setShowLabels] = useState(initialPrefs.showLabels);
   const [displayOpen, setDisplayOpen] = useState(false);
@@ -261,8 +304,16 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
       return;
     }
     if (typeof window === 'undefined') return;
-    saveProgress3DPrefs(window.localStorage, { theme, sun, showContext, showWire, showLabels });
-  }, [theme, sun, showContext, showWire, showLabels]);
+    saveProgress3DPrefs(window.localStorage, {
+      theme,
+      sun,
+      showContext,
+      showWire,
+      showLabels,
+      showSurroundRoads,
+      showSurroundBuildings,
+    });
+  }, [theme, sun, showContext, showWire, showLabels, showSurroundRoads, showSurroundBuildings]);
 
   // PC 표시 팝오버 바깥 클릭 시 자동으로 닫는다.
   useEffect(() => {
@@ -319,6 +370,41 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     return () => { alive = false; };
   }, [site.id]);
 
+  // 검증된 9개 현장의 주변 OSM 도로·건물 JSON을 비동기 로드해 3D 씬에 부착한다(초기 오픈 지연 없음).
+  useEffect(() => {
+    if (!hasSite3DSurroundings(site.id)) {
+      surroundingsRef.current = null;
+      setSurroundings(null);
+      controllerRef.current?.setSurroundings(null);
+      return undefined;
+    }
+    const cached = getCachedSite3DSurroundings(site.id);
+    if (cached !== undefined) {
+      surroundingsRef.current = cached;
+      setSurroundings(cached);
+      controllerRef.current?.setSurroundings(cached);
+      return undefined;
+    }
+    let alive = true;
+    surroundingsRef.current = null;
+    setSurroundings(null);
+    const load = async (): Promise<void> => {
+      try {
+        const loaded = await loadSite3DSurroundings(site.id);
+        if (!alive) return;
+        surroundingsRef.current = loaded;
+        setSurroundings(loaded);
+        controllerRef.current?.setSurroundings(loaded);
+      } catch {
+        if (!alive) return;
+        surroundingsRef.current = null;
+        setSurroundings(null);
+      }
+    };
+    void load();
+    return () => { alive = false; };
+  }, [site.id]);
+
   const sceneData = useMemo(
     () => resolve3DScene(buildings, layout, initialBasis),
     [buildings, layout, initialBasis],
@@ -356,6 +442,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
     showContext,
     showWire,
     showLabels,
+    showSurroundRoads,
+    showSurroundBuildings,
     playing,
   });
 
@@ -364,8 +452,20 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   }, [dateIdx]);
 
   useEffect(() => {
-    latestViewRef.current = { basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing };
-  }, [activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing]);
+    latestViewRef.current = {
+      basis: activeBasis,
+      mode,
+      theme,
+      sun,
+      xray,
+      showContext,
+      showWire,
+      showLabels,
+      showSurroundRoads,
+      showSurroundBuildings,
+      playing,
+    };
+  }, [activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, showSurroundRoads, showSurroundBuildings, playing]);
 
   const togglePlay = useCallback((): void => {
     if (!latestViewRef.current.playing) {
@@ -518,6 +618,9 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         });
         if (!restoredPose) setActiveCamera('hero');
         controllerRef.current = ctrl;
+        if (surroundingsRef.current) {
+          ctrl.setSurroundings(surroundingsRef.current);
+        }
         const res = ctrl.update(latestViewRef.current);
         setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
       } catch {
@@ -539,9 +642,21 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   useEffect(() => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
-    const res = ctrl.update({ basis: activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing });
+    const res = ctrl.update({
+      basis: activeBasis,
+      mode,
+      theme,
+      sun,
+      xray,
+      showContext,
+      showWire,
+      showLabels,
+      showSurroundRoads,
+      showSurroundBuildings,
+      playing,
+    });
     setUsedMonths(prev => (sameUsedMonths(prev, res.usedMonths) ? prev : res.usedMonths));
-  }, [layoutLoaded, sceneData, activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, playing]);
+  }, [layoutLoaded, sceneData, activeBasis, mode, theme, sun, xray, showContext, showWire, showLabels, showSurroundRoads, showSurroundBuildings, playing]);
 
   // 타임라인 자동 재생을 requestAnimationFrame에 맞춰 프레임 지터 없이 진행한다.
   useEffect(() => {
@@ -587,6 +702,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
   const toggleXray = useCallback((): void => setXray(v => !v), []);
   const toggleDisplay = useCallback((): void => setDisplayOpen(v => !v), []);
   const toggleContext = useCallback((): void => setShowContext(v => !v), []);
+  const toggleSurroundRoads = useCallback((): void => setShowSurroundRoads(v => !v), []);
+  const toggleSurroundBuildings = useCallback((): void => setShowSurroundBuildings(v => !v), []);
   const toggleWire = useCallback((): void => setShowWire(v => !v), []);
   const toggleLabels = useCallback((): void => setShowLabels(v => !v), []);
 
@@ -616,6 +733,7 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
         total: kpi.total,
         percent: kpi.percent,
         topLabel: kpi.topLabel,
+        hasOsmAttribution: Boolean(surroundings && !xray && (showSurroundRoads || showSurroundBuildings)),
       });
       if (!url) {
         setExportError('PNG 이미지를 만들지 못했습니다. 다시 시도해주세요.');
@@ -704,12 +822,17 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               variant="pc"
               mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
+              hasSurroundings={Boolean(surroundings)}
+              showSurroundRoads={showSurroundRoads}
+              showSurroundBuildings={showSurroundBuildings}
               showWire={showWire} showLabels={showLabels}
               displayOpen={displayOpen} popoverRef={popoverRef} onToggleDisplay={toggleDisplay}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
               onCamera={handleCamera}
               onToggleXray={toggleXray}
               onToggleContext={toggleContext}
+              onToggleSurroundRoads={toggleSurroundRoads}
+              onToggleSurroundBuildings={toggleSurroundBuildings}
               onToggleWire={toggleWire}
               onToggleLabels={toggleLabels}
             />
@@ -769,11 +892,16 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
               variant="mobile"
               mode={mode} theme={theme} sun={sun} activeCamera={activeCamera} xray={xray}
               showContext={showContext} hasContext={sceneData.contextBuildings.length > 0}
+              hasSurroundings={Boolean(surroundings)}
+              showSurroundRoads={showSurroundRoads}
+              showSurroundBuildings={showSurroundBuildings}
               showWire={showWire} showLabels={showLabels}
               onMode={setMode} onTheme={setTheme} onSun={setSun}
               onCamera={handleMobileCamera}
               onToggleXray={toggleXray}
               onToggleContext={toggleContext}
+              onToggleSurroundRoads={toggleSurroundRoads}
+              onToggleSurroundBuildings={toggleSurroundBuildings}
               onToggleWire={toggleWire}
               onToggleLabels={toggleLabels}
             />
@@ -802,6 +930,10 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose }: Prog
           </div>
         )}
       </div>
+
+      {surroundings && !xray && !sceneUnavailable && (showSurroundRoads || showSurroundBuildings) && (
+        <span className="p3d-osm-credit" aria-hidden="true">© OpenStreetMap</span>
+      )}
 
       <button
         type="button"

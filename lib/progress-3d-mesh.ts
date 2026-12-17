@@ -97,6 +97,7 @@ export interface EnvironmentHandles {
   grid: THREE.GridHelper;
   boardMat: THREE.MeshStandardMaterial;
   roadMat: THREE.MeshStandardMaterial;
+  legacyRoadMesh: THREE.Mesh | null;
   siteMat: THREE.MeshStandardMaterial;
   parkMat: THREE.MeshStandardMaterial;
   amenityMat: THREE.MeshStandardMaterial;
@@ -106,7 +107,7 @@ export interface EnvironmentHandles {
 }
 
 /** 여러 정적 메쉬 지오메트리의 position·normal을 단일 BufferGeometry로 병합하고 임시 지오메트리를 해제한다. */
-function mergeStaticMeshes(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeStaticMeshes(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
   const prepared: THREE.BufferGeometry[] = [];
   let totalVerts = 0;
   for (const raw of geos) {
@@ -134,7 +135,7 @@ function mergeStaticMeshes(geos: readonly THREE.BufferGeometry[]): THREE.BufferG
 }
 
 /** 여러 EdgesGeometry 선분 지오메트리를 단일 BufferGeometry로 병합하고 임시 지오메트리를 해제한다. */
-function mergeLineGeometries(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeLineGeometries(geos: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
   let totalFloats = 0;
   for (const g of geos) totalFloats += g.getAttribute('position').array.length;
   const pos = new Float32Array(totalFloats);
@@ -507,31 +508,32 @@ export function createEnvironment(
   const boardMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x161B26, roughness: 0.94 }));
   const board = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(boardSize, boardSize)), boardMat);
   board.rotation.x = -Math.PI / 2;
-  board.position.set(data.centerX, -0.36, data.centerZ);
+  board.position.set(data.centerX, -0.42, data.centerZ);
   board.receiveShadow = true;
   group.add(board);
 
   const grid = new THREE.GridHelper(Math.round(data.span * 2.4), 32, 0x30394D, 0x202736);
-  grid.position.set(data.centerX, -0.28, data.centerZ);
+  grid.position.set(data.centerX, -0.38, data.centerZ);
   group.add(grid);
 
   const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1F2636, roughness: 0.92 }));
+  let legacyRoadMesh: THREE.Mesh | null = null;
   if (data.roads.length > 0) {
     const roadGeos = data.roads.map(r => {
       const rg = new THREE.BoxGeometry(r.width, 0.14, r.depth);
       rg.translate(r.cx, -0.22, r.cz);
       return rg;
     });
-    const roadMesh = new THREE.Mesh(trackGeo(mergeStaticMeshes(roadGeos)), roadMat);
-    roadMesh.receiveShadow = true;
-    group.add(roadMesh);
+    legacyRoadMesh = new THREE.Mesh(trackGeo(mergeStaticMeshes(roadGeos)), roadMat);
+    legacyRoadMesh.receiveShadow = true;
+    group.add(legacyRoadMesh);
   }
 
   const siteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x202736, roughness: 0.88 }));
-  const siteGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.siteBoundary), { depth: 0.36, bevelEnabled: false }));
+  const siteGeo = trackGeo(new THREE.ExtrudeGeometry(makeShape(data.siteBoundary), { depth: 0.42, bevelEnabled: false }));
   const siteMesh = new THREE.Mesh(siteGeo, siteMat);
   siteMesh.rotation.x = -Math.PI / 2;
-  siteMesh.position.y = -0.36;
+  siteMesh.position.y = -0.42;
   siteMesh.receiveShadow = true;
   group.add(siteMesh);
 
@@ -602,7 +604,7 @@ export function createEnvironment(
     group.add(new THREE.LineSegments(trackGeo(mergeLineGeometries(edgeGeos)), amenityEdgeMat));
   }
 
-  return { board, grid, boardMat, roadMat, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
+  return { board, grid, boardMat, roadMat, legacyRoadMesh, siteMat, parkMat, amenityMat, basementGroup, basementMat, basementEdgeMat };
 }
 
 /** 마운트 시 층별 실제·시뮬레이션 타설 기록과 날짜 일수를 1회 사전 정규화해 타임라인 갱신 중 Date.parse 반복을 막는다. */

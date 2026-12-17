@@ -18,6 +18,7 @@ import {
   SceneRuntime,
   XRAY_MAX_POLAR_ANGLE,
 } from './progress-3d-scene-types';
+import { syncSurroundingsStyle } from './progress-3d-surroundings-mesh';
 
 export interface Progress3DUpdaterHooks {
   syncFog: (dark?: boolean) => void;
@@ -119,6 +120,14 @@ export function createProgress3DUpdater(
     if (rt.env.basementMat) rt.env.basementMat.color.setHex(dark ? 0x38BDF8 : 0x475569);
     if (rt.env.basementEdgeMat) rt.env.basementEdgeMat.color.setHex(dark ? 0x7DD3FC : 0x334155);
     rt.built.contextGroup.visible = view.showContext;
+    if (rt.surroundings) {
+      syncSurroundingsStyle(rt.surroundings, dark, view.xray, view.showSurroundRoads, view.showSurroundBuildings);
+      if (rt.env.legacyRoadMesh) {
+        rt.env.legacyRoadMesh.visible = !(rt.surroundings.hasRoads && view.showSurroundRoads);
+      }
+    } else if (rt.env.legacyRoadMesh) {
+      rt.env.legacyRoadMesh.visible = true;
+    }
 
     if (view.xray) {
       rt.controls.maxPolarAngle = XRAY_MAX_POLAR_ANGLE;
@@ -154,7 +163,9 @@ export function createProgress3DUpdater(
       || prev.theme !== next.theme
       || prev.sun !== next.sun
       || prev.xray !== next.xray
-      || prev.showContext !== next.showContext;
+      || prev.showContext !== next.showContext
+      || prev.showSurroundRoads !== next.showSurroundRoads
+      || prev.showSurroundBuildings !== next.showSurroundBuildings;
     const darkChanged = !prev || (prev.theme === 'dark') !== dark;
     if (envChanged) applyThemeAndSun(next);
     if (rt.plan.mode && prev && prev.showContext !== next.showContext) {

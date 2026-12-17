@@ -5,6 +5,7 @@ import {
   computePortraitCameraScale,
   guardCanvasPointerCapture,
   Resolved3DScene,
+  Site3DSurroundings,
   todayYmd,
 } from './progress-3d';
 import {
@@ -30,6 +31,7 @@ import { createProgress3DCameraController } from './progress-3d-scene-camera';
 import { createProgress3DCapture } from './progress-3d-scene-capture';
 import { bindProgress3DInput, Progress3DInputBinding } from './progress-3d-scene-input';
 import { createProgress3DUpdater, Progress3DUpdater } from './progress-3d-scene-update';
+import { createSurroundingsMeshes, syncSurroundingsStyle } from './progress-3d-surroundings-mesh';
 
 export type { Progress3DExportOptions } from './progress-3d-export';
 export type {
@@ -181,6 +183,7 @@ export function mountProgress3DScene(
     sunLight,
     materials,
     env,
+    surroundings: null,
     built,
     domPins,
     domTooltip,
@@ -201,6 +204,8 @@ export function mountProgress3DScene(
       showContext: true,
       showWire: true,
       showLabels: true,
+      showSurroundRoads: true,
+      showSurroundBuildings: true,
     },
     plan: { mode: false, halfW: 100, halfH: 100, centerX: data.centerX, centerZ: data.centerZ },
     hoveredEntry: null,
@@ -244,6 +249,33 @@ export function mountProgress3DScene(
   const exportPng = createProgress3DCapture(rt, { getActiveCamera: cameraCtrl.getActiveCamera });
   cameraCtrl.scheduleRender();
 
+  const setSurroundings = (nextData: Site3DSurroundings | null): void => {
+    if (rt.disposed) return;
+    if (rt.surroundings) {
+      rt.surroundings.dispose();
+      rt.surroundings = null;
+    }
+    if (nextData) {
+      const builtSurr = createSurroundingsMeshes(nextData);
+      rt.surroundings = builtSurr;
+      scene.add(builtSurr.root);
+      syncSurroundingsStyle(
+        builtSurr,
+        rt.currentView.theme === 'dark',
+        rt.currentView.xray,
+        rt.currentView.showSurroundRoads,
+        rt.currentView.showSurroundBuildings,
+      );
+      if (env.legacyRoadMesh) {
+        env.legacyRoadMesh.visible = !(builtSurr.hasRoads && rt.currentView.showSurroundRoads);
+      }
+    } else if (env.legacyRoadMesh) {
+      env.legacyRoadMesh.visible = true;
+    }
+    rt.pendingShadowUpdate = true;
+    cameraCtrl.scheduleRender();
+  };
+
   const dispose = (): void => {
     rt.disposed = true;
     cameraCtrl.cancelRenderLoop();
@@ -252,6 +284,10 @@ export function mountProgress3DScene(
     controls.dispose();
     restorePointerCapture();
     callbacks.labelsContainer?.replaceChildren();
+    if (rt.surroundings) {
+      rt.surroundings.dispose();
+      rt.surroundings = null;
+    }
     for (const inst of disposables.instancedMeshes) inst.dispose();
     for (const g of disposables.geometries) g.dispose();
     for (const m of disposables.materials) m.dispose();
@@ -267,6 +303,7 @@ export function mountProgress3DScene(
 
   return {
     update: activeUpdater.update,
+    setSurroundings,
     setCameraPreset: cameraCtrl.setCameraPreset,
     alignNorth: cameraCtrl.alignNorth,
     getCameraPose: cameraCtrl.getCameraPose,

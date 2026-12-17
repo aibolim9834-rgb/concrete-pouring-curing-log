@@ -13,6 +13,8 @@ export interface Progress3DStoredPrefs {
   showContext: boolean;
   showWire: boolean;
   showLabels: boolean;
+  showSurroundRoads: boolean;
+  showSurroundBuildings: boolean;
 }
 
 export const DEFAULT_PROGRESS_3D_PREFS: Progress3DStoredPrefs = {
@@ -21,6 +23,8 @@ export const DEFAULT_PROGRESS_3D_PREFS: Progress3DStoredPrefs = {
   showContext: true,
   showWire: true,
   showLabels: true,
+  showSurroundRoads: true,
+  showSurroundBuildings: true,
 };
 
 const VALID_THEMES: ReadonlySet<string> = new Set(['dark', 'maquette', 'month']);
@@ -47,6 +51,8 @@ export function loadProgress3DPrefs(storage: Pick<Storage, 'getItem'> | null | u
       showContext: typeof rec.showContext === 'boolean' ? rec.showContext : DEFAULT_PROGRESS_3D_PREFS.showContext,
       showWire: typeof rec.showWire === 'boolean' ? rec.showWire : DEFAULT_PROGRESS_3D_PREFS.showWire,
       showLabels: typeof rec.showLabels === 'boolean' ? rec.showLabels : DEFAULT_PROGRESS_3D_PREFS.showLabels,
+      showSurroundRoads: typeof rec.showSurroundRoads === 'boolean' ? rec.showSurroundRoads : DEFAULT_PROGRESS_3D_PREFS.showSurroundRoads,
+      showSurroundBuildings: typeof rec.showSurroundBuildings === 'boolean' ? rec.showSurroundBuildings : DEFAULT_PROGRESS_3D_PREFS.showSurroundBuildings,
     };
   } catch {
     return { ...DEFAULT_PROGRESS_3D_PREFS };

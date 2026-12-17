@@ -2072,6 +2072,18 @@
 }
 .p3d-compass[hidden] { display:none; }
 .p3d-compass:hover { border-color:var(--p3d-brand); }
+.p3d-osm-credit {
+  position:absolute;
+  left:14px;
+  bottom:74px;
+  z-index:12;
+  font-size:10px;
+  font-weight:500;
+  color:var(--p3d-muted);
+  opacity:0.72;
+  pointer-events:none;
+  user-select:none;
+}
 .p3d-compass-dial {
   width:42px;
   height:42px;
@@ -2297,6 +2309,11 @@
     bottom:calc(72px + env(safe-area-inset-bottom, 0px));
     width:44px;
     height:44px;
+  }
+  .p3d-osm-credit {
+    left:10px;
+    bottom:calc(72px + env(safe-area-inset-bottom, 0px));
+    font-size:9.5px;
   }
   .p3d-compass-dial {
     width:36px;
