@@ -65,6 +65,12 @@ await check('validates all official site CAD JSON files in public/site-3d and re
   assert.equal(tangjeong.buildings.length, 6);
   assert(tangjeong.basementBoundary && tangjeong.basementBoundary.length >= 20);
   assert(tangjeong.amenities && tangjeong.amenities.length >= 5);
+  const gyosan = p3d.validateSite3DLayout(
+    JSON.parse(fs.readFileSync(path.join(dir, 'e2b64a54-5b36-4c88-aff8-9f9cae65dcab.json'), 'utf8')),
+  );
+  assert.equal(gyosan.buildings.length, 10);
+  assert.equal(gyosan.siteBoundary.length, 8);
+  assert(gyosan.basementBoundary && gyosan.basementBoundary.length >= 20);
   assert.equal(p3d.validateSite3DLayout(null), null);
   assert.equal(p3d.validateSite3DLayout({ version: 2 }), null);
   assert.equal(p3d.validateSite3DLayout({ version: 1, siteId: 'x', siteBoundary: [[0, 0]], buildings: [] }), null);
@@ -805,7 +811,7 @@ await check('computes safe high-res export pixel ratios, spreads top-clamped lab
   assert(drawnTexts.includes('N') && drawnTexts.includes('방위 (진북 N)'));
 });
 
-await check('validates all 9 site surroundings JSON files and verifies zero boundary encroachment', () => {
+await check('validates all 11 site surroundings JSON files and verifies zero boundary encroachment', () => {
   const dir = path.join(root, 'public/site-3d/surroundings');
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
   assert.equal(files.length, 11, `expected 11 surroundings JSONs, got ${files.length}`);
@@ -837,6 +843,17 @@ await check('validates all 9 site surroundings JSON files and verifies zero boun
     }
     return pointInPoly(p, poly) ? -minD : minD;
   };
+  const segDistToPoly = (a, b, poly, step = 2) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(2, Math.ceil(len / step));
+    let minD = Infinity;
+    for (let s = 0; s <= n; s++) {
+      const t = s / n;
+      const d = distToPoly([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], poly);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  };
 
   for (const file of files) {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
@@ -852,8 +869,7 @@ await check('validates all 9 site surroundings JSON files and verifies zero boun
       for (let i = 0; i < r.pts.length - 1; i++) {
         const a = r.pts[i];
         const b = r.pts[i + 1];
-        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        const d = Math.min(distToPoly(a, sb), distToPoly(mid, sb), distToPoly(b, sb));
+        const d = segDistToPoly(a, b, sb, 2);
         assert(half - d <= 1.5, `road encroachment in ${file}: ${(half - d).toFixed(1)}m`);
       }
     }

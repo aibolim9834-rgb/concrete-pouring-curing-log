@@ -20,7 +20,7 @@ const TARGETS = [
   { id: '4c3ae6a5-5d25-4abb-be04-cc7d53863242', label: '부산 온천장',     lat0: 35.221500, lon0: 129.084000, rotDeg: 16.5,  dx: -30.5,  dy: -42.0,  radius: 300, dLat: 0.0032, dLon: 0.0040 },
   { id: '8b27a12b-baf8-48f8-8663-d8b00339b8b9', label: '의왕역 SK',       lat0: 37.322500, lon0: 126.953000, rotDeg: 357.6, dx: -2.5,   dy: 12.5,   radius: 520, dLat: 0.0052, dLon: 0.0066 },
   { id: '90b8a0f8-674e-4b68-9f79-ca06b6fd7bc2', label: '아산 탕정 GS',    lat0: 36.821739, lon0: 127.090571, rotDeg: -2.0,  dx: -4.0,   dy: 0.0,    radius: 620, maxBldRadius: 620, dLat: 0.0068, dLon: 0.0098 },
-  { id: 'e2b64a54-5b36-4c88-aff8-9f9cae65dcab', label: '하남교산 A-2BL',  lat0: 37.534500, lon0: 127.218000, rotDeg: -7.5,  dx: 150.0,  dy: -120.0, radius: 520, maxBldRadius: 520, dLat: 0.0056, dLon: 0.0072 },
+  { id: 'e2b64a54-5b36-4c88-aff8-9f9cae65dcab', label: '하남교산 A-2BL',  lat0: 37.537000, lon0: 127.218000, rotDeg: 0.0,   dx: -16.0,  dy: -5.5,   radius: 520, maxBldRadius: 520, dLat: 0.0062, dLon: 0.0080 },
 ];
 
 const ROAD_BASE_WIDTH = {
@@ -75,6 +75,18 @@ function distToPoly(p, poly) {
   return pointInPoly(p, poly) ? -minD : minD;
 }
 
+function segDistToPoly(a, b, poly, step = 2) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.max(2, Math.ceil(len / step));
+  let minD = Infinity;
+  for (let s = 0; s <= n; s++) {
+    const t = s / n;
+    const d = distToPoly([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], poly);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
 function polyArea(poly) {
   let a = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -87,17 +99,40 @@ function splitCleanRoad(pts, sb, roadW) {
   const minClear = roadW * 0.5 - 0.2;
   const chunks = [];
   let cur = [];
+  const round1 = v => Number(v.toFixed(1));
+  const pushRun = (startPt, endPt) => {
+    if (Math.hypot(endPt[0] - startPt[0], endPt[1] - startPt[1]) < 0.5) return;
+    if (cur.length === 0) cur.push(startPt);
+    else if (cur[cur.length - 1][0] !== startPt[0] || cur[cur.length - 1][1] !== startPt[1]) cur.push(startPt);
+    cur.push(endPt);
+  };
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
-    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const d = Math.min(distToPoly(a, sb), distToPoly(mid, sb), distToPoly(b, sb));
-    if (d >= minClear) {
+    if (segDistToPoly(a, b, sb, 2) >= minClear) {
       if (cur.length === 0) cur.push(a);
       cur.push(b);
-    } else {
-      if (cur.length >= 2) chunks.push(cur);
-      cur = [];
+      continue;
+    }
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const subSteps = Math.max(2, Math.ceil(len / 4));
+    let runStart = null;
+    for (let s = 0; s < subSteps; s++) {
+      const t0 = s / subSteps;
+      const t1 = (s + 1) / subSteps;
+      const p0 = [round1(a[0] + (b[0] - a[0]) * t0), round1(a[1] + (b[1] - a[1]) * t0)];
+      const p1 = [round1(a[0] + (b[0] - a[0]) * t1), round1(a[1] + (b[1] - a[1]) * t1)];
+      if (segDistToPoly(p0, p1, sb, 2) >= minClear) {
+        if (runStart === null) runStart = p0;
+        if (s === subSteps - 1) pushRun(runStart, p1);
+      } else {
+        if (runStart !== null) {
+          pushRun(runStart, p0);
+          runStart = null;
+        }
+        if (cur.length >= 2) chunks.push(cur);
+        cur = [];
+      }
     }
   }
   if (cur.length >= 2) chunks.push(cur);
@@ -208,8 +243,7 @@ async function buildSiteSurroundings(cfg) {
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i];
       const b = r.pts[i + 1];
-      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      const d = Math.min(distToPoly(a, sb), distToPoly(mid, sb), distToPoly(b, sb));
+      const d = segDistToPoly(a, b, sb, 2);
       if (half - d > 1.5) roadEnc++;
     }
   }
