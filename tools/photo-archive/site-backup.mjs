@@ -1,5 +1,5 @@
 // 현장 자료 백업 — runs with the 알폼핀 원본 보관 on the office PC (every day 19:00 and at sign-in).
-// Saves each site's server records to <보관 SSD>\이도형\con1 보관\con1 현장 자료 백업\<현장명>\<현장명>_<YYYY-MM-DD>_<HHmm>.json:
+// Saves each site's server records to <보관 SSD>\이도형\concrete-pouring-curing-log 보관\concrete-pouring-curing-log 현장 자료 백업\<현장명>\<현장명>_<YYYY-MM-DD>_<HHmm>.json:
 // the site row, its 타설일지, its 타설현황 (document and revision) and its photo rows (metadata, server paths, 원본 위치).
 // A new file is written only when the site's records changed since its latest backup; nothing is ever deleted.
 // Restoring from one of these files is done in the app (현장 관리), which only adds what the server is missing.
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { safeName } from './naming.mjs';
 
 export const BACKUP_FORMAT = 'con1-site-backup';
-export const BACKUP_FOLDER = 'con1 현장 자료 백업';
+export const BACKUP_FOLDER = 'concrete-pouring-curing-log 현장 자료 백업';
 
 // Key order fixed at every level, so the same records always give the same text and the same hash.
 const stable = value => Array.isArray(value) ? value.map(stable)

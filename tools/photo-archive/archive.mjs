@@ -4,9 +4,9 @@
 //     <SSD>\<folder>\<현장명>\<YYYY-MM-DD>\<동 층>_<파일 이름>, then checks the saved file against the server hash.
 //  3. Uploads a copy at most 2048px on the long side (JPEG 85) via presigned Neon Object Storage URL and asks
 //     /api/archive-site-photo to point the photo at that copy and remove the original.
-// Settings and the secret live in %LOCALAPPDATA%\con1-photo-archive\config.json (never in the repository);
+// Settings and the secret live in %LOCALAPPDATA%\concrete-pouring-curing-log-photo-archive\config.json (never in the repository);
 // the log is archive.log in the same folder.
-// Each run first saves the 현장 자료 백업 (site-backup.mjs) next to the photo folder: <SSD>\이도형\con1 보관\con1 현장 자료 백업.
+// Each run first saves the 현장 자료 백업 (site-backup.mjs) next to the photo folder: <SSD>\이도형\concrete-pouring-curing-log 보관\concrete-pouring-curing-log 현장 자료 백업.
 // Options: --dry-run lists what would be archived without changing anything (no backup either); --limit N handles at most
 // N photos; --backup-only saves the 현장 자료 백업 and stops.
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import { archiveParts, numbered } from './naming.mjs';
 import { findVolume, serialLabel } from './drive.mjs';
 import { BACKUP_FOLDER, buildSiteBackups, readTablesFromApi, writeSiteBackups } from './site-backup.mjs';
 
-const HOME = path.join(process.env.LOCALAPPDATA ?? '', 'con1-photo-archive');
+const HOME = path.join(process.env.LOCALAPPDATA ?? '', 'concrete-pouring-curing-log-photo-archive');
 const LOG = path.join(HOME, 'archive.log'), LOCK = path.join(HOME, 'archive.lock');
 const args = process.argv.slice(2), dryRun = args.includes('--dry-run'), backupOnly = args.includes('--backup-only');
 const limitAt = args.indexOf('--limit'), limit = limitAt >= 0 ? Number(args[limitAt + 1]) : Infinity;
