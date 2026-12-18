@@ -528,7 +528,7 @@
 }
 @media screen and (max-width:760px) {
   .concrete-app .app-nav { gap:0; }
-  .concrete-app .app-nav a { flex:1 1 0; min-inline-size:0; min-block-size:48px; padding-inline:2px; font-size:14px; }
+  .concrete-app .app-nav a { flex:1 1 auto; min-inline-size:0; min-block-size:48px; padding-inline:4px; font-size:13px; }
   .concrete-app .app-nav-num { display:none; }
   /* 인쇄 and 엑셀 are PC tasks; on phones the toolbars keep their room for entering and finding logs. */
   .concrete-app .page-output-button { display:none; }
@@ -844,29 +844,8 @@
   .concrete-app .log-weather-helper { display:none; }
 }
 
-/* 현장사진 8개 전용 사진함 서브 탭 · 구분 안내 · 맞춤 배지 (M-DASH 차콜 1.5px 활성 필) */
+/* 알폼핀 체결 사진 안내·세부 배지·빈 상태 */
 @media screen {
-  .concrete-app .photo-vault-nav { display:flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid var(--b-line); border-radius:10px; background:var(--b-surface); min-inline-size:0; max-inline-size:100%; }
-  .concrete-app .photo-vault-tabs { display:flex; flex:1 1 auto; min-inline-size:0; flex-wrap:wrap; align-items:center; gap:6px; }
-  .concrete-app .photo-vault-tab { display:inline-flex; align-items:center; gap:6px; min-block-size:32px; padding:4px 11px; border:1px solid var(--b-line); border-radius:6px; background:var(--b-soft); color:var(--b-muted); font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
-  .concrete-app .photo-vault-tab:hover { background:var(--b-selected); border-color:var(--b-control); color:var(--b-ink); }
-  .concrete-app .photo-vault-tab.is-active { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
-  .concrete-app .photo-vault-count { padding:0 5px; border-radius:4px; background:rgba(24,24,27,0.06); color:var(--b-muted); font-size:11.5px; font-weight:600; line-height:18px; font-variant-numeric:tabular-nums; }
-  .concrete-app .photo-vault-tab.is-active .photo-vault-count { background:var(--b-selected); color:var(--b-ink); font-weight:700; }
-  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:auto; min-block-size:32px; padding:4px 10px; border:1px solid var(--b-control); border-radius:6px; background:var(--b-surface); color:var(--b-muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
-  .concrete-app .photo-vault-guide-btn:hover, .concrete-app .photo-vault-guide-btn.is-open { background:var(--b-soft); border-color:var(--b-action); color:var(--b-ink); }
-  .concrete-app .photo-vault-guide { padding:12px 14px; border:1px solid var(--b-line); border-radius:10px; background:var(--b-surface); }
-  .concrete-app .photo-vault-guide-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
-  .concrete-app .photo-vault-guide-head strong { font-size:13px; color:var(--b-ink); }
-  .concrete-app .photo-vault-guide-wrap { overflow-x:auto; }
-  .concrete-app .photo-vault-guide-table { width:100%; border-collapse:collapse; font-size:12px; }
-  .concrete-app .photo-vault-guide-table :is(th, td) { border:1px solid var(--b-line); padding:6px 8px; text-align:left; }
-  .concrete-app .photo-vault-guide-table th { background:var(--b-head); font-weight:700; white-space:nowrap; }
-  .concrete-app .photo-vault-guide-table tbody tr { cursor:pointer; }
-  .concrete-app .photo-vault-guide-table tbody tr:hover { background:var(--b-soft); }
-  .concrete-app .photo-vault-guide-table tbody tr.is-current { background:var(--b-selected); }
-  .concrete-app .photo-vault-badge { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:5px; border:1px solid var(--b-line); background:var(--b-soft); color:var(--b-ink); font-size:11.5px; font-weight:700; line-height:1.4; white-space:nowrap; }
-  .concrete-app .photo-vault-badge-dot { width:7px; height:7px; border-radius:50%; background:var(--b-accent); flex-shrink:0; }
   .concrete-app .photo-vault-desc { margin:6px 0 0; padding:6px 11px; border-inline-start:2.5px solid var(--b-accent); border-radius:0 6px 6px 0; background:var(--b-soft); color:var(--b-ink); font-size:12.5px; }
   .concrete-app .photo-detail-pill { display:inline-block; align-self:flex-start; padding:1px 6px; border-radius:4px; background:var(--b-soft); color:var(--b-ink); font-size:11.5px; font-weight:700; }
   .concrete-app .photo-detail-pill.is-before { background:var(--b-danger-soft); color:var(--b-danger); }
@@ -877,11 +856,6 @@
   .concrete-app .photo-empty-guide p { margin:0; }
 }
 @media screen and (min-width:761px) {
-  .concrete-app .photo-vault-nav { gap:6px; padding:8px 10px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; gap:6px; }
-  .concrete-app .photo-vault-tab { flex:none; gap:5px; min-block-size:31px; padding:4px 10px; font-size:12.5px; }
-  .concrete-app .photo-vault-count { padding:0 5px; font-size:11.5px; line-height:18px; }
-  .concrete-app .photo-vault-guide-btn { flex:none; min-block-size:31px; padding:4px 10px; font-size:12px; }
   .concrete-app .progress-page .progress-mobile-editor-close { display:none; }
   .concrete-app .progress-page .progress-heading-actions .ui-button.is-panel-open { background:var(--b-surface); border:1.5px solid var(--b-action); color:var(--b-ink); font-weight:700; }
 }
@@ -911,12 +885,6 @@
   .concrete-app .progress-edge-handle { display:none!important; }
 }
 @media screen and (max-width:760px) {
-  .concrete-app .photo-vault-nav { flex-wrap:nowrap; padding:6px 8px; gap:6px; }
-  .concrete-app .photo-vault-tabs { flex-wrap:nowrap; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:var(--b-control) transparent; -webkit-overflow-scrolling:touch; padding-inline-end:16px; padding-block-end:9px; mask-image:linear-gradient(to right, #000 86%, transparent 100%); -webkit-mask-image:linear-gradient(to right, #000 86%, transparent 100%); }
-  .concrete-app .photo-vault-tabs::-webkit-scrollbar { height:3px; }
-  .concrete-app .photo-vault-tabs::-webkit-scrollbar-thumb { background:var(--b-control); border-radius:999px; }
-  .concrete-app .photo-vault-tab { flex:none; min-block-size:36px; padding:5px 9px; font-size:12.5px; }
-  .concrete-app .photo-vault-guide-btn { flex:none; margin-inline-start:0; min-block-size:36px; padding:5px 9px; font-size:12px; }
   /* 모바일 현장사진: 저장 공간 막대를 제목 아래 별도 1줄로 내리고 필터 2열 정렬로 과밀을 해소한다. */
   .concrete-app .photo-list-header { gap:10px; margin-bottom:12px; }
   .concrete-app .photo-list-summary { flex:1 1 100%; min-inline-size:0; max-inline-size:100%; }

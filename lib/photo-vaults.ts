@@ -1,12 +1,4 @@
-export type PhotoCategory =
-  | 'alform'
-  | 'rebar'
-  | 'curing'
-  | 'sleeve'
-  | 'shoring'
-  | 'stripping'
-  | 'extrawork'
-  | 'material';
+export type PhotoCategory = 'alform';
 
 export interface PhotoVaultExtraField {
   label: string;
@@ -26,7 +18,7 @@ export interface PhotoVault {
   extraField: PhotoVaultExtraField | null;
 }
 
-// 알폼핀 체결(alform) is the fixed default vault; legacy photos without category belong here.
+// 알폼핀 체결(alform) 단일 사진함: 기존/구 카테고리 사진도 모두 여기로 귀속된다.
 export const PHOTO_VAULTS: readonly PhotoVault[] = [
   {
     id: 'alform',
@@ -38,90 +30,6 @@ export const PHOTO_VAULTS: readonly PhotoVault[] = [
     floorLabel: '층',
     floorPlaceholder: '예: 5F',
     ssdFolder: '',
-    extraField: null,
-  },
-  {
-    id: 'rebar',
-    title: '철근 배근',
-    short: '배근',
-    accent: '#1B6686',
-    desc: '타설 전 부위별 철근 배근, 이음·정착, 간격·스페이서(피복두께) 확인 사진',
-    usage: '아파트 골조 필수 배근 검측·시공 기록',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '철근 배근',
-    extraField: null,
-  },
-  {
-    id: 'curing',
-    title: '보양 · 양생',
-    short: '양생',
-    accent: '#2D6A4F',
-    desc: '타설 후 보온천막·열풍기 가동, 비닐·우천 보양, 하절기 살수 양생 사진',
-    usage: '준공 후 동해·균열 하자 분담 협상 근거',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '보양·양생',
-    extraField: null,
-  },
-  {
-    id: 'sleeve',
-    title: '슬리브 · 개구부',
-    short: '슬리브',
-    accent: '#8C6200',
-    desc: '타설 전 설비·전기·통신·소방 슬리브, 매입박스, 개구부 보강근 확인 사진',
-    usage: '타설 후 슬리브 누락·위치 변경 책임 공방 차단',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '슬리브·개구부',
-    extraField: null,
-  },
-  {
-    id: 'shoring',
-    title: '동바리 · 형틀',
-    short: '동바리',
-    accent: '#4F5D75',
-    desc: '시스템 동바리·서포트 간격, 수직·수평 가새, 갱폼·유로폼 설치 점검 사진',
-    usage: '안전 점검 증빙 및 거푸집 배부름·변형 예방',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '동바리·형틀',
-    extraField: null,
-  },
-  {
-    id: 'stripping',
-    title: '탈형 · 견출·보수',
-    short: '보수',
-    accent: '#A7262F',
-    desc: '거푸집 탈형 직후 면 상태, 곰보·균열·단차 견출 및 보수 전/중/후 사진',
-    usage: '현장 내부 보수 완료 확인 및 후속 공종 인계 증빙',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '탈형·견출·보수',
-    extraField: null,
-  },
-  {
-    id: 'extrawork',
-    title: '추가공사 · 변경',
-    short: '추가',
-    accent: '#6D3B9E',
-    desc: '설계변경·원청 지시로 시공한 추가 배근, 할석, 재시공, 돌관 작업 전/중/후 사진',
-    usage: '월말·준공 시 미청구 추가공사비(설계변경) 정산 근거',
-    floorLabel: '층',
-    floorPlaceholder: '예: 5F',
-    ssdFolder: '추가공사·변경',
-    extraField: null,
-  },
-  {
-    id: 'material',
-    title: '자재 반출입',
-    short: '자재',
-    accent: '#7A5438',
-    desc: '알폼·유로폼·동바리·서포트 등 자재 반입·반납 수량 및 파손·망실 확인 사진',
-    usage: '임대 자재 수량 차이·망실 변상금 분쟁 방어',
-    floorLabel: '층·위치',
-    floorPlaceholder: '예: 야적장',
-    ssdFolder: '자재 반출입',
     extraField: null,
   },
 ];

@@ -32,10 +32,7 @@ import {
 } from '@/lib/site-photos-cloud';
 import {
   detailTone,
-  isPhotoCategory,
-  PHOTO_VAULTS,
   PhotoCategory,
-  photoCategoryOf,
   photoVaultOf,
 } from '@/lib/photo-vaults';
 import { blobHash, cloudStorageEnabled } from '@/lib/cloud-storage';
@@ -74,7 +71,6 @@ import { PhotoDuplicateModal } from './PhotoDuplicateModal';
 import { PhotoFilmstrip } from './PhotoFilmstrip';
 import { PhotoImage } from './PhotoImage';
 import { PhotoLocationEditor } from './PhotoLocationEditor';
-import { renderPhotoVaultGuide } from './PhotoVaultGuide';
 import { renderPhotoViewerDialog } from './PhotoViewerDialog';
 import { renderPhotoZipDialog } from './PhotoZipDialog';
 import {
@@ -163,11 +159,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   // 사무실 PC 보관을 기다리는 전체 현장 원본 현황(2일 초과 시 제목 옆에 표시).
   const [archiveWait, setArchiveWait] = useState<PendingArchive | null>(null);
   const [loading, setLoading] = useState(false);
-  // 기존 테스트의 state 인덱스 호환을 위해 사진함 상태는 뒤에 유지합니다.
-  const [vault, setVault] = useState<PhotoCategory>('alform');
-  const [detail, setDetail] = useState('');
-  const [bulkDetail, setBulkDetail] = useState('');
-  const [guideOpen, setGuideOpen] = useState(false);
+  // 알폼핀 체결 사진 단일 화면으로 고정한다.
+  const vault: PhotoCategory = 'alform';
   const [pendingDuplicate, setPendingDuplicate] = useState<{
     plan: PhotoDuplicatePlan;
     files: File[];
@@ -178,7 +171,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     vault: PhotoCategory;
   } | null>(null);
   // 기존 테스트의 state 인덱스 호환을 위해 ZIP 내려받기 모달 상태는 맨 뒤에 둔다.
-  const [zipScope, setZipScope] = useState<'filtered' | 'vault' | 'all' | null>(null);
+  const [zipScope, setZipScope] = useState<'filtered' | 'vault' | null>(null);
   const [zipNaming, setZipNaming] = useState<PhotoZipNamingMode>(readPhotoZipNaming);
   const [failedUploads, setFailedUploads] = useState<QueuedPhotoItem[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
@@ -315,12 +308,13 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     return () => { active = false; };
   }, [ready, activePhotoCount, deletedPhotoCount, busy]);
 
+  // 구 사진함 북마크(?type=...)로 접속한 경우 불필요한 쿼리만 정리한다(테스트 effect 인덱스 유지).
   useEffect(() => {
     try {
-      const param = new URLSearchParams(window.location.search).get('type');
-      if (isPhotoCategory(param)) {
-        setVault(param);
-        setDetail(photoVaultOf(param).extraField?.options[0] || '');
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('type')) {
+        url.searchParams.delete('type');
+        window.history.replaceState(null, '', `${url.pathname}${url.search}`);
       }
     } catch {
       /* 비브라우저 테스트 환경 무시 */
@@ -381,24 +375,14 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     return () => window.removeEventListener('wheel', onWheel);
   }, [viewId, zipScope]);
 
-  // 타설 사진(logId 있음)은 타설일지 전용이므로 제외하고, 현재 사진함 구분만 표시합니다.
+  // 타설 사진(logId 있음)은 타설일지 전용이므로 제외하고 알폼핀 체결 사진만 표시합니다.
   const activeVault = photoVaultOf(vault);
   const own = photos.filter(p => !p.logId);
-  const ownLive = own.filter(p => !p.deletedAt);
-  const vaultOwn = own.filter(p => photoCategoryOf(p) === vault);
-  const live = vaultOwn.filter(p => !p.deletedAt);
+  const live = own.filter(p => !p.deletedAt);
   const floorCandidates = live.filter(p => (!month || p.date.startsWith(month)) && (!filter || p.building === filter));
   const availableFloors = Array.from(new Set(floorCandidates.map(p => p.floor).filter(Boolean))).sort(comparePhotoFloors);
   const effectiveFloorFilter = floorFilter && availableFloors.includes(floorFilter) ? floorFilter : '';
   const filtered = floorCandidates.filter(p => !effectiveFloorFilter || p.floor === effectiveFloorFilter);
-  const vaultCounts = own.reduce((acc, p) => {
-    if (!p.deletedAt) {
-      const c = photoCategoryOf(p);
-      acc[c] = (acc[c] || 0) + 1;
-    }
-    return acc;
-  }, {} as Record<string, number>);
-  const activeVaultCount = Object.values(vaultCounts).filter(c => c > 0).length;
   const dayCount = new Set(filtered.map(p => p.date)).size;
   const groups = Array.from(
     filtered
@@ -455,33 +439,8 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       }),
     ]),
   ).filter(Boolean).sort().reverse();
-  const deleted = latestDeletedBatch(vaultOwn);
+  const deleted = latestDeletedBatch(own);
   const late = archiveDelay(archiveWait, Date.now());
-
-  function selectVault(nextVault: PhotoCategory): void {
-    if (nextVault === vault) return;
-    const info = photoVaultOf(nextVault);
-    setVault(nextVault);
-    setDetail(info.extraField?.options[0] || '');
-    setBulkDetail(info.extraField?.options[0] || '');
-    setFilter('');
-    setFloorFilter('');
-    setDay('');
-    setSelected([]);
-    setBulkError('');
-    setUploadError(null);
-    setPendingDuplicate(null);
-    setReadyShare(null);
-    setMessage('');
-    try {
-      const url = new URL(window.location.href);
-      if (nextVault === 'alform') url.searchParams.delete('type');
-      else url.searchParams.set('type', nextVault);
-      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
-    } catch {
-      /* history API 미지원 환경 무시 */
-    }
-  }
 
   function uploadInputsValid(): boolean {
     const missing = !normalizeShortDate(date)
@@ -527,7 +486,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
           date: meta.iso,
           building: normBuilding,
           floor: normFloor,
-          ...(meta.vault !== 'alform' ? { category: meta.vault } : {}),
           ...(meta.detailValue ? { detail: meta.detailValue } : {}),
           name: file.name,
           size: file.size,
@@ -670,7 +628,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       iso: normalizeShortDate(date)!,
       building,
       floor,
-      detailValue: activeVault.extraField ? (detail || activeVault.extraField.options[0] || '') : '',
+      detailValue: '',
       vault,
     };
     lock.current = true;
@@ -761,7 +719,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     try {
       const targetDate = selectedPhotos[0].date;
       const nextBuilding = normalizePhotoBuilding(bulkBuilding);
-      const nextDetail = activeVault.extraField ? (bulkDetail || activeVault.extraField.options[0] || '') : undefined;
+      const nextDetail = undefined;
       await tracked(
         {
           page: '사진',
@@ -1104,10 +1062,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   }
 
   function openZipDialog(): void {
-    if (!ownLive.length) return;
+    if (!live.length) return;
     if ((month || filter || effectiveFloorFilter) && filtered.length > 0) setZipScope('filtered');
-    else if (live.length > 0) setZipScope('vault');
-    else setZipScope('all');
+    else setZipScope('vault');
   }
 
   async function downloadSelected(): Promise<void> {
@@ -1134,9 +1091,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     }
   }
 
-  const zipScopeTargets = zipScope === 'filtered' ? filtered : zipScope === 'vault' ? live : zipScope === 'all' ? ownLive : [];
+  const zipScopeTargets = zipScope === 'filtered' ? filtered : zipScope === 'vault' ? live : [];
   const zipOrderedTargets = zipScope ? sortPhotosForZip(zipScopeTargets) : [];
-  const zipVaultTitle = zipScope === 'all' && activeVaultCount > 1 ? '전 사진함' : activeVault.title;
+  const zipVaultTitle = activeVault.title;
   const zipMonthOption = zipScope === 'filtered' && month ? { month } : undefined;
   const zipFilename = zipOrderedTargets.length
     ? buildPhotoZipFilename(site.name, zipVaultTitle, zipOrderedTargets, zipMonthOption)
@@ -1152,9 +1109,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     ? [month ? `${month.slice(2, 4)}년 ${Number(month.slice(5))}월` : '', filter, effectiveFloorFilter].filter(Boolean).join(' · ')
     : zipScope === 'vault'
       ? activeVault.title
-      : zipScope === 'all'
-        ? `${activeVaultCount}개 사진함`
-        : '';
+      : '';
 
   const bulkShareKey = `bulk:${selectedPhotos.map(p => p.id).join(',')}:${zipNaming}`;
   const viewerShareKey = view ? `viewer:${view.id}:${zipNaming}` : '';
@@ -1163,38 +1118,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
 
   return (
     <div className="site-photos">
-      <nav className="photo-vault-nav" aria-label="사진 구분 선택">
-        <div className="photo-vault-tabs">
-          {PHOTO_VAULTS.map(v => (
-            <button
-              key={v.id}
-              type="button"
-              className={`photo-vault-tab ${vault === v.id ? 'is-active' : ''}`}
-              aria-current={vault === v.id ? 'page' : undefined}
-              title={v.desc}
-              onClick={() => selectVault(v.id)}
-            >
-              <span>{v.title}</span>
-              <span className="photo-vault-count">{vaultCounts[v.id] || 0}</span>
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className={`photo-vault-guide-btn ${guideOpen ? 'is-open' : ''}`}
-          aria-expanded={guideOpen}
-          onClick={() => setGuideOpen(o => !o)}
-        >
-          구분 안내
-        </button>
-      </nav>
-
-      {guideOpen && renderPhotoVaultGuide({
-        currentVault: vault,
-        onSelectVault: selectVault,
-        onClose: () => setGuideOpen(false),
-      })}
-
       <section
         className="photo-panel photo-upload photo-vault-panel"
         style={{ '--vault-accent': activeVault.accent } as React.CSSProperties}
@@ -1202,10 +1125,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         <div>
           <div className="photo-title-row">
             <h2 className="ui-page-title">{activeVault.title} 사진</h2>
-            <span className="photo-vault-badge">
-              <span className="photo-vault-badge-dot" aria-hidden="true" />
-              {vault === 'alform' ? '기본 사진함' : '전용 사진함'}
-            </span>
             {late && (
               <span
                 className="photo-archive-late"
@@ -1259,21 +1178,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                 {...fieldError('floor')}
               />
             </label>
-            {activeVault.extraField && (
-              <label>
-                <span>{activeVault.extraField.label}<span className="photo-required" aria-hidden="true">*</span></span>
-                <select
-                  aria-label={activeVault.extraField.label}
-                  value={detail || activeVault.extraField.options[0]}
-                  disabled={photoBusy || loading}
-                  onChange={e => setDetail(e.target.value)}
-                >
-                  {activeVault.extraField.options.map(opt => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
           {uploadError && (
             <p id="photo-upload-error" className="photo-upload-error" role="alert">
@@ -1506,7 +1410,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
               <button
                 type="button"
                 className="ui-button photo-zip-open-btn"
-                disabled={photoBusy || loading || !ownLive.length}
+                disabled={photoBusy || loading || !live.length}
                 onClick={openZipDialog}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1620,21 +1524,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
                             placeholder={activeVault.floorPlaceholder}
                           />
                         </label>
-                        {activeVault.extraField && (
-                          <label>
-                            변경할 {activeVault.extraField.label}
-                            <select
-                              aria-label={`일괄 수정할 ${activeVault.extraField.label}`}
-                              value={bulkDetail || activeVault.extraField.options[0]}
-                              disabled={photoBusy}
-                              onChange={e => setBulkDetail(e.target.value)}
-                            >
-                              {activeVault.extraField.options.map(opt => (
-                                <option key={opt} value={opt}>{opt}</option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
                         <button type="submit" className="ui-button ui-primary" disabled={photoBusy || blocked}>
                           {busy ? '저장 중' : '수정'}
                         </button>
@@ -1773,8 +1662,6 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         zipStructuredSample,
         filteredCount: filtered.length,
         liveCount: live.length,
-        ownLiveCount: ownLive.length,
-        activeVaultCount,
         targetCount: zipOrderedTargets.length,
         photoBusy,
         onClose: () => setZipScope(null),

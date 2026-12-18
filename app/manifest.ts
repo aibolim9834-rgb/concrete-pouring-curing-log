@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: '골조 타설 · 현장 관리',
     short_name: '타설관리',
-    description: '골조 타설일지, 동별 타설현황, 현장사진 통합 관리 시스템',
+    description: '골조 타설일지, 동별 타설현황, 알폼핀 체결 사진 통합 관리 시스템',
     start_url: '/',
     scope: '/',
     display: 'standalone',

@@ -453,39 +453,18 @@ function uiHarness(file, name, props, extra = {}) {
     const rebar={id:'p-rebar',siteId:site.id,date:'2026-11-20',building:'102동',floor:'7F',category:'rebar',detail:'슬라브',name:'rebar.jpg',createdAt:3};
     bucket={states:[[legacy,explicitAlform,rebar],true],refs:[]};
     const render=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,onWorkPending(){}});};
-    // Default vault is 알폼핀 체결: legacy + explicit alform appear, rebar stays isolated.
-    let tree=render();
-    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-vault-tab')).length,8);
-    assert.equal(all(tree,n=>n.props?.className==='photo-date-row').length,1);
+    // Single 알폼핀 체결 vault: no vault tab bar or 구분 안내, and legacy/alform/old-category photos all appear with 3 fields.
+    const tree=render();
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-vault-tab')).length,0);
+    assert.equal(all(tree,n=>n.type==='button'&&n.props?.children==='구분 안내').length,0);
+    assert.equal(all(tree,n=>n.props?.className==='photo-date-row').length,2);
     assert(JSON.stringify(tree).includes('101동 · 5F'));
-    assert(!JSON.stringify(tree).includes('102동 · 7F'));
-    assert.equal(all(tree,n=>n.props?.className==='photo-fields').flatMap(f=>all(f,n=>n.type==='select')).length,0);
-    // Switching to 철근 배근 isolates rebar photo and keeps the clean 3-field upload form without extra selects.
-    const rebarTab=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-vault-tab')&&JSON.stringify(n.props?.children).includes('철근 배근'))[0];
-    assert(rebarTab);rebarTab.props.onClick();
-    tree=render();
-    assert.equal(all(tree,n=>n.props?.className==='photo-date-row').length,1);
     assert(JSON.stringify(tree).includes('102동 · 7F'));
-    assert(!JSON.stringify(tree).includes('101동 · 5F'));
     assert.equal(all(tree,n=>n.props?.className==='photo-fields').flatMap(f=>all(f,n=>n.type==='select')).length,0);
-    all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='26.11.20 102동 사진 보기')[0].props.onClick();
-    tree=render();
-    assert(JSON.stringify(all(tree,n=>n.type==='article')).includes('슬라브'));
-    // Every vault keeps the clean 3-field form and 현장 용어 tabs render cleanly.
-    assert(vaults.PHOTO_VAULTS.every(v=>v.extraField===null));
-    assert(JSON.stringify(tree).includes('동바리 · 형틀'));
-    assert(JSON.stringify(tree).includes('탈형 · 견출·보수'));
-    // 구분 안내 opens all 8 vault rows and clicking a row switches vaults and closes the guide.
-    const guideBtn=all(tree,n=>n.type==='button'&&n.props?.children==='구분 안내')[0];
-    assert(guideBtn);guideBtn.props.onClick();
-    tree=render();
-    const guideRows=all(tree,n=>n.type==='tr'&&typeof n.props?.onClick==='function');
-    assert.equal(guideRows.length,8);
-    guideRows[7].props.onClick();
-    tree=render();
+    assert.equal(vaults.PHOTO_VAULTS.length,1);
+    assert.equal(vaults.PHOTO_VAULTS[0].id,'alform');
     const heading=all(tree,n=>n.type==='h2'&&n.props?.className==='ui-page-title')[0];
-    assert.equal(heading.props.children.join(''),'자재 반출입 사진');
-    assert.equal(all(tree,n=>n.type==='tr'&&typeof n.props?.onClick==='function').length,0);
+    assert.equal(heading.props.children.join(''),'알폼핀 체결 사진');
   });
   await check('photo zip helper switches at 5+ photos, preserves original names with duplicate numbering, and writes a valid UTF-8 stored ZIP',()=>{
     const photoZip=load('lib/photo-zip.ts');
@@ -666,20 +645,20 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(zipView.getUint16(zipBytes.byteLength-12,true),5);
     const firstNameLen=zipView.getUint16(26,true);
     assert.equal(new TextDecoder().decode(zipBytes.subarray(30,30+firstNameLen)),'알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg');
-    // Top-bar ZIP button opens scope modal and exports multi-vault folder tree ZIP (even in readOnly/blocked mode).
+    // Top-bar ZIP button opens 2-scope modal and exports all site photos under 알폼핀 체결 folder tree (even in readOnly/blocked mode).
     downloads.length=0;
-    const multiVaultPhotos=[
+    const allSitePhotos=[
       ...photos.slice(0,2),
       {id:'r1',siteId:site.id,category:'rebar',date:'2026-11-26',building:'102동',floor:'3F',name:'REBAR_01.jpg',createdAt:1700000010000},
     ];
-    bucket={states:[multiVaultPhotos,true],refs:[]};
+    bucket={states:[allSitePhotos,true],refs:[]};
     const renderBlocked=()=>{cursor=0;refCursor=0;return api.SitePhotos({site,blocked:true,onWorkPending(){}});};
     tree=renderBlocked();
     const topZipBtn=all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-zip-open-btn'))[0];
     assert(topZipBtn);assert.equal(topZipBtn.props.disabled,false);
     topZipBtn.props.onClick();
     tree=renderBlocked();
-    const allScopeBtn=all(tree,n=>n.type==='button'&&n.props?.role==='radio')[2];
+    const allScopeBtn=all(tree,n=>n.type==='button'&&n.props?.role==='radio')[1];
     assert(allScopeBtn);
     allScopeBtn.props.onClick();
     tree=renderBlocked();
@@ -688,11 +667,11 @@ function uiHarness(file, name, props, extra = {}) {
     runBtn.props.onClick();
     await flush();
     assert.equal(downloads.length,1);
-    assert.equal(downloads[0].download,'검증 현장_전 사진함_3장.zip');
+    assert.equal(downloads[0].download,'검증 현장_알폼핀 체결_3장.zip');
     const multiBytes=new Uint8Array(await blobs.get(downloads[0].href).arrayBuffer());
     const multiText=new TextDecoder().decode(multiBytes);
     assert(multiText.includes('알폼핀 체결/2026-11-25/101동 5F/IMG_001.jpg'));
-    assert(multiText.includes('철근 배근/2026-11-26/102동 3F/REBAR_01.jpg'));
+    assert(multiText.includes('알폼핀 체결/2026-11-26/102동 3F/REBAR_01.jpg'));
   });
   await check('SitePhotos ZIP auto-naming option persists via localStorage and applies to both modal ZIP and 5+ selected bulk ZIP',async()=>{
     let bucket={states:[],refs:[]},cursor=0,refCursor=0;
@@ -1871,7 +1850,7 @@ function uiHarness(file, name, props, extra = {}) {
     h.effects[0]();
     assert.equal(eventLogStub.isPageLeaving(),false);
   });
-  await check('Header navigation lists 01 타설일지, 02 타설현황, 03 3D보기, 04 현장사진 in order',()=>{
+  await check('Header navigation lists 01 타설일지, 02 타설현황, 03 3D보기, 04 알폼핀 체결 사진 in order',()=>{
     const headerH=uiHarness('components/Header.tsx','Header',{
       sites:[site],selectedSiteId:site.id,onSelectSite(){},onOpenAddSite(){},onOpenHome(){},
       isSupabase:true,current:'progress3d',onNavigate(){},
@@ -1883,7 +1862,7 @@ function uiHarness(file, name, props, extra = {}) {
       [`/?site=${site.id}`,null,'01 타설일지'],
       [`/progress?site=${site.id}`,null,'02 타설현황'],
       [`/3d?site=${site.id}`,'page','03 3D보기'],
-      [`/photos?site=${site.id}`,null,'04 현장사진'],
+      [`/photos?site=${site.id}`,null,'04 알폼핀 체결 사진'],
     ]);
   });
   await check('PWA install mode resolves PC/Android prompt, iOS Safari guide, KakaoTalk in-app guide, and hides when standalone',()=>{

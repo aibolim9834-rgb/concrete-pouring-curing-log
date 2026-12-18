@@ -11,7 +11,7 @@ const PAGES: [AppPage, string, string, string][] = [
   ['logs', '01', '타설일지', '/'],
   ['progress', '02', '타설현황', '/progress'],
   ['progress3d', '03', '3D보기', '/3d'],
-  ['photos', '04', '현장사진', '/photos'],
+  ['photos', '04', '알폼핀 체결 사진', '/photos'],
 ];
 const SIDEBAR_KEY = 'cp_sidebar_collapsed';
 

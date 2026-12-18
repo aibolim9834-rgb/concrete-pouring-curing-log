@@ -3,7 +3,7 @@
 import React from 'react';
 import { PhotoZipNamingMode, PhotoZipTreePreview } from '@/lib/photo-zip';
 
-export type PhotoZipScope = 'filtered' | 'vault' | 'all';
+export type PhotoZipScope = 'filtered' | 'vault';
 
 export interface PhotoZipDialogProps {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
@@ -19,8 +19,6 @@ export interface PhotoZipDialogProps {
   zipStructuredSample: string;
   filteredCount: number;
   liveCount: number;
-  ownLiveCount: number;
-  activeVaultCount: number;
   targetCount: number;
   photoBusy: boolean;
   onClose: () => void;
@@ -45,8 +43,6 @@ export function renderPhotoZipDialog(props: PhotoZipDialogProps): React.ReactEle
     zipStructuredSample,
     filteredCount,
     liveCount,
-    ownLiveCount,
-    activeVaultCount,
     targetCount,
     photoBusy,
     onClose,
@@ -109,19 +105,8 @@ export function renderPhotoZipDialog(props: PhotoZipDialogProps): React.ReactEle
                   disabled={!liveCount}
                   onClick={() => onSelectScope('vault')}
                 >
-                  <strong>현재 사진함 전체</strong>
+                  <strong>전체 사진</strong>
                   <span>{liveCount}장</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={zipScope === 'all'}
-                  className={`photo-zip-scope-btn${zipScope === 'all' ? ' is-active' : ''}`}
-                  disabled={!ownLiveCount}
-                  onClick={() => onSelectScope('all')}
-                >
-                  <strong>이 현장 전 사진함</strong>
-                  <span>{activeVaultCount}개 · {ownLiveCount}장</span>
                 </button>
               </div>
             </div>

@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { shortDate } from '@/lib/date-only';
-import { photoCategoryOf, photoVaultOf } from '@/lib/photo-vaults';
 import { DuplicatePhotoMatch, formatFileSize, PhotoDuplicatePlan } from '@/lib/photo-duplicate';
 import { Modal } from './Modal';
 
@@ -19,8 +18,7 @@ function existingLocationLabel(match: DuplicatePhotoMatch): string {
   const b = p.building.trim();
   const f = p.floor.trim();
   const place = `${/^\d+$/.test(b) ? `${b}동` : b} ${/^\d+$/.test(f) ? `${f}층` : f}`.trim();
-  const vaultTitle = photoVaultOf(photoCategoryOf(p)).title;
-  return `${shortDate(p.date, '.')} · ${place} · ${vaultTitle}`;
+  return `${shortDate(p.date, '.')} · ${place}`;
 }
 
 export function PhotoDuplicateModal({
