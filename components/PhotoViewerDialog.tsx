@@ -111,7 +111,7 @@ export function renderPhotoViewerDialog(props: PhotoViewerDialogProps): React.Re
                 {vaultTitle} · {shortDate(view.date, '.')} · {photoLocation(view)}
                 {view.detail ? ` · ${view.detail}` : ''}
               </p>
-              {archivePath && <p className="photo-archive-path">원본: {archivePath}</p>}
+              {archivePath && <p className="photo-archive-path" title={`원본: ${archivePath}`}>원본: {archivePath}</p>}
             </div>
             <button className="ui-button" autoFocus onClick={() => dialogRef.current?.close()}>닫기</button>
           </div>
