@@ -581,6 +581,7 @@ export async function preloadPhotoOriginals(photos: SitePhoto[]): Promise<void> 
     if (oldest) preloadedImageUrls.delete(oldest);
    }
    const img = new Image();
+   img.crossOrigin = 'anonymous';
    img.decoding = 'async';
    img.onload = () => { void cachePhotoViewerFromUrl(photo, result.url); };
    img.src = result.url;

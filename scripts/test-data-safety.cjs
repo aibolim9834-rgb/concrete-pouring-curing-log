@@ -542,7 +542,8 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   ];
   const presignCalls=[], batchPresignCalls=[], preloadedSrcs=[];
   let blobUrlSeq=0;
-  function FakeImage(){this.decoding='';Object.defineProperty(this,'src',{set(v){preloadedSrcs.push(v);},get(){return '';}});}
+  const preloadedCors=[];
+  function FakeImage(){this.decoding='';this.crossOrigin='';Object.defineProperty(this,'src',{set(v){preloadedCors.push(this.crossOrigin);preloadedSrcs.push(v);},get(){return '';}});}
   const mod=load('lib/site-photos-cloud.ts',{
    './site-photos':{listPhotos:async()=>[]},
    './supabase':{supabase:{
@@ -582,8 +583,10 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(batchPresignCalls.length,1);
   assert.equal(batchPresignCalls[0].length,2);
   assert.equal(preloadedSrcs.length,2);
+  assert.deepEqual(preloadedCors,['anonymous','anonymous']);
   await mod.preloadPhotoOriginals([list[1],list[2]]);
   assert.equal(preloadedSrcs.length,2);
+  assert.deepEqual(preloadedCors,['anonymous','anonymous']);
   // 3) Freshly uploaded photo serves cached thumbnail and original without server download/presign.
   const freshPhoto={id:'pFresh',siteId:site.id,date:'2026-12-16',building:'101동',floor:'5F',name:'fresh.jpg',size:5,createdAt:1};
   const origBlob=new Blob(['orig1'],{type:'image/jpeg'});

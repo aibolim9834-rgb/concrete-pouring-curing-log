@@ -3093,6 +3093,7 @@ function uiHarness(file, name, props, extra = {}) {
     imgs=all(imgTree,n=>n.type==='img');
     assert.equal(all(imgTree,n=>n.type==='span'&&n.props?.className==='photo-well-spinner'&&n.props?.role==='status').length,1,'spinner appears after 150ms');
     assert.equal(imgs[0].props.src,'https://s3.test/original.jpg');
+    assert.equal(imgs[0].props.crossOrigin,'anonymous');
     assert.equal(imgs[0].props.className,'photo-well-preload');
     // Error triggers 1 automatic refreshRow recovery.
     imgs[0].props.onError();

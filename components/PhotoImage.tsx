@@ -244,6 +244,7 @@ export function PhotoImage({ photo, original = false, onOpen, zoom = false, onTo
       )}
       <img
         src={url}
+        crossOrigin={original && /^https?:\/\//i.test(url) ? 'anonymous' : undefined}
         alt={waitingOriginal ? '' : photo.name}
         aria-hidden={waitingOriginal || undefined}
         draggable={false}
