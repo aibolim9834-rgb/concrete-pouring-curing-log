@@ -999,6 +999,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
         <span className="p3d-date-pill">{activeBasis}</span>
         <div className="p3d-slider-box">
           <input
+            id="p3d-timeline-slider"
+            name="timelineIndex"
             type="range"
             min={0}
             max={Math.max(0, timeline.length - 1)}

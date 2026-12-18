@@ -117,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Building2 className="app-header-site-label w-4 h-4 text-slate-400" />
                 <span className="app-header-site-label text-xs text-slate-400 font-semibold">현장명</span>
                 {sites.length > 0 ? (
-                  <select aria-label="현장 선택"
+                  <select id="site-selector" name="siteId" aria-label="현장 선택"
                     value={selectedSiteId}
                     onChange={(e) => onSelectSite(e.target.value)}
                     className="bg-slate-800 border border-slate-700 text-amber-300 text-xs rounded-md px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium"

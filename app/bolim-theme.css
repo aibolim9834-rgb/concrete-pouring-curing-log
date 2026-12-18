@@ -1935,11 +1935,13 @@ button.p3d-pin:focus-visible {
   border-color:var(--p3d-brand);
   color:#fff;
 }
-.p3d-title {
+.p3d-title-card .p3d-title {
   margin:0;
   font-size:14px;
+  line-height:1.3;
   font-weight:800;
   letter-spacing:-0.02em;
+  word-break:keep-all;
   color:var(--p3d-ink);
 }
 .p3d-kpi {
@@ -2293,12 +2295,14 @@ button.p3d-pin:focus-visible {
     padding:6px 8px;
     gap:5px;
   }
-  .p3d-title {
+  .p3d-title-card .p3d-title {
+    flex:1 1 0;
+    min-inline-size:0;
     font-size:13px;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-    max-inline-size:120px;
+    line-height:1.3;
+    white-space:normal;
+    word-break:keep-all;
+    overflow-wrap:break-word;
   }
   .p3d-mob-actions {
     flex:none;
