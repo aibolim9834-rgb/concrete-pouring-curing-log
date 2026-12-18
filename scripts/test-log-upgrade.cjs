@@ -3253,6 +3253,7 @@ function uiHarness(file, name, props, extra = {}) {
     const jsx=(type,props)=>({type,props});
     const list=[
       {id:'f1',siteId:site.id,date:'2026-12-16',building:'101동',floor:'15F',name:'a.jpg',size:100,createdAt:1000},
+      {id:'f1b',siteId:site.id,date:'2026-12-16',building:'101동',floor:'15F',name:'a2.jpg',size:100,createdAt:1500},
       {id:'f2',siteId:site.id,date:'2026-12-16',building:'101동',floor:'2F',name:'b.jpg',size:100,createdAt:2000},
       {id:'f3',siteId:site.id,date:'2026-12-16',building:'102동',floor:'B1F',name:'c.jpg',size:100,createdAt:3000},
     ];
@@ -3280,18 +3281,30 @@ function uiHarness(file, name, props, extra = {}) {
     buildingSelect().props.onChange({target:{value:'101동'}});
     tree=render();
     same(floorOpts(),['','2F','15F']);
-    // Open 101동 group (2 photos) -> viewer renders PhotoFilmstrip and jumps to f2 on select.
+    // Open 101동 group -> opening f1(15F) limits viewer to same date+building+floor (f1, f1b only; excludes f2 2F).
     all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
     tree=render();
     all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='f1')[0].props.onOpen();
     tree=render();
     const isFilmstrip=n=>typeof n.type==='function'&&n.type.name==='PhotoFilmstrip';
     const stripNode=all(tree,isFilmstrip)[0];
-    assert(stripNode,'viewer renders PhotoFilmstrip when 2+ photos');
+    assert(stripNode,'viewer renders PhotoFilmstrip when 2+ same-floor photos');
+    same(stripNode.props.photos.map(p=>p.id),['f1','f1b']);
     assert.equal(stripNode.props.activeId,'f1');
-    stripNode.props.onSelect('f2');
+    // On-screen left/right floating buttons step between f1 and f1b.
+    const nextWellBtn=()=>all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='다음 사진')[0];
+    const prevWellBtn=()=>all(tree,n=>n.type==='button'&&n.props?.['aria-label']==='이전 사진')[0];
+    assert(nextWellBtn()&&prevWellBtn(),'viewer renders on-screen prev/next buttons');
+    assert.equal(prevWellBtn().props.disabled,true);
+    assert.equal(nextWellBtn().props.disabled,false);
+    nextWellBtn().props.onClick();
     tree=render();
-    assert.equal(all(tree,isFilmstrip)[0].props.activeId,'f2');
+    assert.equal(all(tree,isFilmstrip)[0].props.activeId,'f1b');
+    assert.equal(prevWellBtn().props.disabled,false);
+    assert.equal(nextWellBtn().props.disabled,true);
+    prevWellBtn().props.onClick();
+    tree=render();
+    assert.equal(all(tree,isFilmstrip)[0].props.activeId,'f1');
     // Direct PhotoFilmstrip render exposes active/inactive thumb items and invokes onSelect.
     let picked='';
     bucket={states:[],refs:[],effects:[]};cursor=0;refCursor=0;
@@ -3300,22 +3313,23 @@ function uiHarness(file, name, props, extra = {}) {
     assert.equal(thumbItems.length,2);
     assert.equal(thumbItems[0].props.active,true);
     assert.equal(thumbItems[1].props.active,false);
-    thumbItems[1].props.onSelect('f2');
-    assert.equal(picked,'f2');
-    // Narrow to 15F (1 photo) -> PhotoFilmstrip hidden when only 1 photo in view.
+    thumbItems[1].props.onSelect('f1b');
+    assert.equal(picked,'f1b');
+    // Narrow to 2F (1 photo) -> hides both PhotoFilmstrip and on-screen prev/next buttons.
     bucket={states:[],refs:[],effects:[]};
     render();
     bucket.effects[0]();
     await new Promise(r=>setImmediate(r));
     tree=render();
-    floorSelect().props.onChange({target:{value:'15F'}});
+    floorSelect().props.onChange({target:{value:'2F'}});
     tree=render();
     assert.equal(all(tree,n=>n.type==='div'&&n.props?.className==='photo-date-row').length,1);
     all(tree,n=>n.type==='button'&&n.props?.children==='보기')[0].props.onClick();
     tree=render();
-    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='f1')[0].props.onOpen();
+    all(tree,n=>n.type===api.PhotoImage&&n.props?.photo?.id==='f2')[0].props.onOpen();
     tree=render();
     assert.equal(all(tree,isFilmstrip).length,0,'viewer hides PhotoFilmstrip for single photo');
+    assert.equal(all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('photo-well-nav')).length,0,'viewer hides well nav buttons for single photo');
     // Reset filters restores all 3 floors.
     all(tree,n=>n.type==='button'&&n.props?.children==='필터 초기화')[0].props.onClick();
     tree=render();

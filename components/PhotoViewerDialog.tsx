@@ -127,12 +127,48 @@ export function renderPhotoViewerDialog(props: PhotoViewerDialogProps): React.Re
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
           >
+            {totalCount > 1 && (
+              <button
+                type="button"
+                className="photo-well-nav photo-well-prev"
+                aria-label="이전 사진"
+                disabled={viewIndex <= 0}
+                onPointerDown={e => e.stopPropagation()}
+                onDoubleClick={e => e.stopPropagation()}
+                onTouchStart={e => e.stopPropagation()}
+                onTouchMove={e => e.stopPropagation()}
+                onTouchEnd={e => e.stopPropagation()}
+                onClick={() => onStepViewer(-1)}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+            )}
             <div
               className="photo-well-stage"
               style={{ transform: `translate3d(${viewerZoom.x}px, ${viewerZoom.y}px, 0) scale(${viewerZoom.scale})` }}
             >
               {imageNode}
             </div>
+            {totalCount > 1 && (
+              <button
+                type="button"
+                className="photo-well-nav photo-well-next"
+                aria-label="다음 사진"
+                disabled={viewIndex >= totalCount - 1}
+                onPointerDown={e => e.stopPropagation()}
+                onDoubleClick={e => e.stopPropagation()}
+                onTouchStart={e => e.stopPropagation()}
+                onTouchMove={e => e.stopPropagation()}
+                onTouchEnd={e => e.stopPropagation()}
+                onClick={() => onStepViewer(1)}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
+            )}
             {isViewerZoomed && (
               <span className="photo-zoom-badge" aria-live="polite">
                 {Math.round(viewerZoom.scale * 100)}%

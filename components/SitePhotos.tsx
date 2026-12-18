@@ -401,10 +401,19 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   const selectedPhotos = dayPhotos.filter(p => selected.includes(p.id));
   const allDisplayedSelected = dayPhotos.length > 0 && dayPhotos.every(p => selected.includes(p.id));
-  const viewIndex = dayPhotos.findIndex(p => p.id === viewId);
-  const view = dayPhotos[viewIndex];
-  const nextViewPhoto = viewIndex >= 0 ? dayPhotos[viewIndex + 1] : undefined;
-  const prevViewPhoto = viewIndex > 0 ? dayPhotos[viewIndex - 1] : undefined;
+  const selectedView = dayPhotos.find(p => p.id === viewId);
+  const viewerPhotos = selectedView
+    ? dayPhotos.filter(
+        p =>
+          p.date === selectedView.date &&
+          p.building.trim() === selectedView.building.trim() &&
+          p.floor.trim().toLowerCase() === selectedView.floor.trim().toLowerCase(),
+      )
+    : [];
+  const viewIndex = viewerPhotos.findIndex(p => p.id === viewId);
+  const view = viewerPhotos[viewIndex];
+  const nextViewPhoto = viewIndex >= 0 ? viewerPhotos[viewIndex + 1] : undefined;
+  const prevViewPhoto = viewIndex > 0 ? viewerPhotos[viewIndex - 1] : undefined;
   const nextViewPhotoRef = useRef<SitePhoto | undefined>(undefined);
   const prevViewPhotoRef = useRef<SitePhoto | undefined>(undefined);
   nextViewPhotoRef.current = nextViewPhoto;
@@ -796,7 +805,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
   }
 
   function stepViewer(delta: -1 | 1): void {
-    const target = dayPhotos[viewIndex + delta];
+    const target = viewerPhotos[viewIndex + delta];
     if (!target) return;
     resetViewerZoom();
     setViewId(target.id);
@@ -815,7 +824,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
     if (e.key === 'ArrowLeft' && viewIndex > 0) {
       e.preventDefault();
       stepViewer(-1);
-    } else if (e.key === 'ArrowRight' && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) {
+    } else if (e.key === 'ArrowRight' && viewIndex >= 0 && viewIndex < viewerPhotos.length - 1) {
       e.preventDefault();
       stepViewer(1);
     } else if (e.key === '+' || e.key === '=') {
@@ -938,7 +947,7 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
       const dy = touch.clientY - start.y;
       if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         viewerTapRef.current = null;
-        if (dx < 0 && viewIndex >= 0 && viewIndex < dayPhotos.length - 1) stepViewer(1);
+        if (dx < 0 && viewIndex >= 0 && viewIndex < viewerPhotos.length - 1) stepViewer(1);
         else if (dx > 0 && viewIndex > 0) stepViewer(-1);
         return;
       }
@@ -1606,9 +1615,9 @@ export function SitePhotos({ site, blocked = false, onWorkPending }: SitePhotosP
         outsideDownRef: outsideDown,
         isOutside: outside,
         view,
-        photos: dayPhotos,
+        photos: viewerPhotos,
         viewIndex,
-        totalCount: dayPhotos.length,
+        totalCount: viewerPhotos.length,
         vaultTitle: activeVault.title,
         archivePath: viewArchive?.path,
         viewerZoom,
