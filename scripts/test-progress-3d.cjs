@@ -1295,6 +1295,22 @@ await check('validates penthousePolygons, keeps concave fallback 100% inside roo
   }
 });
 
+await check('Progress3DModal always starts with showContext enabled regardless of stored prefs', () => {
+  const modalSrc = fs.readFileSync(path.join(root, 'components/Progress3DModal.tsx'), 'utf8');
+  assert(
+    modalSrc.includes('const [showContext, setShowContext] = useState<boolean>(true);'),
+    'showContext must initialize to true on mount',
+  );
+  assert(
+    !modalSrc.includes('useState(initialPrefs.showContext)'),
+    'showContext must not initialize from localStorage prefs',
+  );
+  assert(
+    modalSrc.includes('showContext: true,'),
+    'saveProgress3DPrefs must persist showContext as true',
+  );
+});
+
 console.log(`${count} 3D progress checks passed; no WebGL or network calls.`);
 }
 

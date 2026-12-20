@@ -282,7 +282,8 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
   const [activeCamera, setActiveCamera] = useState<CameraPreset | null>('hero');
   // 지상 주변 도로·건물이 첫 진입부터 바로 보이도록 지하 투시는 기본 꺼짐으로 시작한다(필요 시 사용자가 수동 전환).
   const [xray, setXray] = useState<boolean>(false);
-  const [showContext, setShowContext] = useState(initialPrefs.showContext);
+  // 단지 전체 맥락이 첫 진입부터 보이도록 인접 동은 저장값과 무관하게 항상 켜짐으로 시작한다(필요 시 사용자가 수동 전환).
+  const [showContext, setShowContext] = useState<boolean>(true);
   const [showSurroundRoads, setShowSurroundRoads] = useState(initialPrefs.showSurroundRoads);
   const [showSurroundBuildings, setShowSurroundBuildings] = useState(initialPrefs.showSurroundBuildings);
   const [surroundings, setSurroundings] = useState<Site3DSurroundings | null>(
@@ -307,13 +308,13 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
     saveProgress3DPrefs(window.localStorage, {
       theme,
       sun,
-      showContext,
+      showContext: true,
       showWire,
       showLabels,
       showSurroundRoads,
       showSurroundBuildings,
     });
-  }, [theme, sun, showContext, showWire, showLabels, showSurroundRoads, showSurroundBuildings]);
+  }, [theme, sun, showWire, showLabels, showSurroundRoads, showSurroundBuildings]);
 
   // PC 표시 팝오버 바깥 클릭 시 자동으로 닫는다.
   useEffect(() => {
