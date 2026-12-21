@@ -804,7 +804,7 @@
   .concrete-app .log-toolbar .log-weather-helper.has-detail .log-curing-badge { padding:1px 6px; font-size:11px; }
   .concrete-app .log-toolbar .log-weather-helper.has-detail .log-curing-chips { flex:0 0 auto; gap:4px; }
   .concrete-app .log-toolbar .log-weather-helper.has-detail .log-curing-chip { min-block-size:24px; padding:1px 7px; font-size:11.5px; }
-  .concrete-app:has(.log-card-shell) > main { padding-bottom:52px; }
+  .concrete-app:has(.log-card-shell) > main.app-main-canvas { padding-bottom:72px!important; }
   .concrete-app .log-toolbar .log-weather-helper.has-detail.is-cold { border-top-color:#D0E1EC; }
   .concrete-app .log-toolbar .log-weather-helper.has-detail.is-hot { border-top-color:#ECD2D4; }
   .concrete-app .log-toolbar .log-weather-helper.has-detail.is-rain { border-top-color:#E7DAC0; }
