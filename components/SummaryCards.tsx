@@ -194,8 +194,8 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
                 <div key="now" className="flex items-baseline justify-between text-xs"><span className="text-slate-400">{`현재 기온${weather.observedAt ? ` (${weather.observedAt} 관측)` : ''}`}</span><span className="today-weather-now font-extrabold text-slate-100">{degrees(weather.temp)}</span></div>,
                 <div key="range" className="flex items-center justify-between text-xs"><span className="text-slate-400">오늘 최저 / 최고 (예보)</span><span className="summary-card-value font-bold"><span className="text-blue-400">{degrees(weather.min)}</span><span className="text-slate-400"> / </span><span className="text-red-400">{degrees(weather.max)}</span></span></div>,
                 hasWind && (
-                  <div key="wind" className="flex items-center justify-between gap-2 text-xs" title="기상청 10분 평균풍속 (참고: 10m/s 이상 주의, 15m/s 이상 경고)">
-                    <span className="text-slate-400">현재 풍속 / 오늘 최대</span>
+                  <div key="wind" className="flex items-center justify-between gap-1.5 text-xs" title="기상청 10분 평균풍속 (참고: 10m/s 이상 주의, 15m/s 이상 경고)">
+                    <span className="text-slate-400 whitespace-nowrap">현재 풍속 / 오늘 최대</span>
                     <span className="today-weather-wind-group font-bold">
                       <span className={`today-weather-wind${windToneClass(nowWindLevel) ? ` ${windToneClass(nowWindLevel)}` : ''}`}>{windSpeedText(weather.wind)}</span>
                       <span className="text-slate-400"> / </span>

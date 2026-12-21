@@ -40,7 +40,7 @@ function tableHeader(wrap: HTMLElement | null) {
 function useFrame(callback: () => void) {
   const frame = useRef(0), latest = useRef(callback);
   useEffect(() => { latest.current = callback; });
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
   // One stable function, so listeners attached with it are not re-attached on every render.
   const [run] = useState(() => () => { if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; latest.current(); }); });
   return run;
@@ -319,6 +319,7 @@ interface FloatingLayout {
   show: boolean;
   left: number;
   width: number;
+  tableWidth: number;
   columns: number[];
   groupHeight: number;
 }
@@ -326,7 +327,7 @@ interface FloatingLayout {
 /** 플로팅 헤더의 레이아웃 스냅샷을 직렬화 없이 필드 단위로 비교합니다. */
 function sameFloatingLayout(a: FloatingLayout | null, b: FloatingLayout): boolean {
   if (!a) return false;
-  if (a.show !== b.show || a.left !== b.left || a.width !== b.width || a.groupHeight !== b.groupHeight) return false;
+  if (a.show !== b.show || a.left !== b.left || a.width !== b.width || a.tableWidth !== b.tableWidth || a.groupHeight !== b.groupHeight) return false;
   if (a.columns.length !== b.columns.length) return false;
   for (let i = 0; i < a.columns.length; i++) {
     if (a.columns[i] !== b.columns[i]) return false;
@@ -351,11 +352,13 @@ export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: {
     const show = head.getBoundingClientRect().bottom < anchorRect.top + 1;
     const table = wrap.querySelector('table');
     // 동 수가 적어 표가 래퍼보다 좁을 때 오른쪽 빈 공간까지 그림자 막대가 뻗지 않도록 표 실제 폭으로 제한한다.
-    const width = table ? Math.min(wrap.clientWidth, table.offsetWidth) : wrap.clientWidth;
+    const tableWidth = table ? table.offsetWidth : wrap.clientWidth;
+    const width = Math.min(wrap.clientWidth, tableWidth);
     const next: FloatingLayout = {
       show,
       left: wrap.getBoundingClientRect().left - anchorRect.left,
       width,
+      tableWidth,
       columns: leaves.map(cell => cell.offsetWidth),
       groupHeight: groups[0]?.offsetHeight ?? 0,
     };
@@ -407,9 +410,14 @@ export function ProgressFloatingHeader({ wrapRef, buildings, layoutKey = '' }: {
     const wrap = wrapRef.current, strip = stripRef.current;
     return wrap && strip && layout?.show ? linkScroll(wrap, strip) : undefined;
   }, [wrapRef, layout?.show]);
+  useEffect(() => {
+    if (layout?.show && wrapRef.current && stripRef.current) {
+      stripRef.current.scrollLeft = wrapRef.current.scrollLeft;
+    }
+  }, [wrapRef, layout?.show, layout?.width, layout?.tableWidth]);
   const columns = layout?.columns ?? [];
   return <div ref={anchorRef} className="progress-float-anchor print:hidden" aria-hidden="true">
-    {layout?.show && columns.length === buildings.length * 4 && <div ref={stripRef} className="progress-float-header" style={{ left: layout.left, width: layout.width }}>
+    {layout?.show && columns.length === buildings.length * 4 && <div ref={stripRef} className="progress-float-header" style={{ left: layout.left, width: `min(100%, ${layout.tableWidth}px)` }}>
       <div className="progress-float-grid" style={{ gridTemplateColumns: columns.map(w => `${w}px`).join(' '), gridTemplateRows: `${layout.groupHeight}px auto` }}>
         {buildings.map(b => <div key={b.id} className="progress-float-building"><span>{b.label}</span><small>{b.summary}</small></div>)}
         {buildings.map(b => <React.Fragment key={b.id}><div>층</div><div>예정일</div><div>타설일</div><div className="progress-float-end">차이</div></React.Fragment>)}

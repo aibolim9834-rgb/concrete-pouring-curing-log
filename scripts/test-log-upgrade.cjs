@@ -1563,7 +1563,44 @@ function uiHarness(file, name, props, extra = {}) {
     assert(!JSON.stringify(render()).includes('progress-float-header'));
     headBottom=70;colWidth=72;resizeCallbacks[0]();
     assert.equal(widthReads,12,'ResizeObserver refreshes column widths');
-    assert(JSON.stringify(render()).includes('72px 72px 72px 72px'));
+    const resizedTree=JSON.stringify(render());
+    assert(resizedTree.includes('72px 72px 72px 72px'));
+    assert(resizedTree.includes('min(100%, 240px)'),'floating header width tracks container via CSS min(100%, tableWidth)');
+  });
+  await check('ProgressBuildingNav useFrame resets pending frame id on cleanup so resize listeners never stall',()=>{
+    let cursor=0,refCursor=0,effects=[],cleanups=[];const states=[],refs=[];
+    const react={
+      Fragment:'Fragment',
+      useState(init){const i=cursor++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
+      useEffect(fn){effects.push(fn);},
+      useRef(v){return refs[refCursor++] ||= {current:v};},
+    };
+    react.default=react;
+    const jsx=(type,props)=>({type,props});
+    let nextRafId=1,rafQueue=[],cancelled=[];
+    class FakeResizeObserver{constructor(cb){this.cb=cb;}observe(){}disconnect(){}}
+    const {ProgressFloatingHeader}=load('components/ProgressBuildingNav.tsx',{react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'}},{
+      ResizeObserver:FakeResizeObserver,
+      requestAnimationFrame:fn=>{const id=nextRafId++;rafQueue.push({id,fn});return id;},
+      cancelAnimationFrame:id=>{cancelled.push(id);rafQueue=rafQueue.filter(item=>item.id!==id);},
+      document:{documentElement:{style:{setProperty(){}}}},
+      window:{addEventListener(){},removeEventListener(){}},
+    });
+    const leaves=[{offsetWidth:60},{offsetWidth:60},{offsetWidth:60},{offsetWidth:60}];
+    const head={isConnected:true,getBoundingClientRect:()=>({bottom:50}),querySelectorAll:sel=>sel.includes('first-child')?[{offsetHeight:36}]:leaves};
+    const wrap={clientWidth:400,scrollLeft:0,getBoundingClientRect:()=>({left:0}),querySelector:sel=>sel==='thead'?head:sel==='table'?{offsetWidth:240}:null,addEventListener(){},removeEventListener(){}};
+    const anchor={getBoundingClientRect:()=>({top:100,left:0})};
+    const render=()=>{cursor=0;refCursor=0;effects=[];return ProgressFloatingHeader({wrapRef:{current:wrap},buildings:[{id:'b1',label:'101동',summary:''}]});};
+    const tree=render();tree.props.ref.current=anchor;
+    effects.forEach(fn=>{const c=fn();if(typeof c==='function')cleanups.push(c);});
+    assert(rafQueue.length>0,'initial mount queues rAF');
+    cleanups.forEach(fn=>fn());
+    assert(cancelled.length>0,'cleanup cancels queued rAF');
+    const queuedBefore=rafQueue.length;
+    effects.forEach(fn=>fn());
+    assert(rafQueue.length>queuedBefore,'rAF can be queued again after cleanup resets frame id');
+    rafQueue.splice(0).forEach(item=>item.fn());
+    assert(JSON.stringify(render()).includes('progress-float-header'));
   });
   await check('a mouse wheel notch glides when reduced motion is set, and touchpads, edges and normal settings are left alone',()=>{
     const run=(reduce)=>{

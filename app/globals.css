@@ -690,7 +690,7 @@ html.is-reordering-buildings, html.is-reordering-buildings * { cursor: grabbing 
 .concrete-app .today-weather-divider { display: none; }
 @container (min-width: 360px) {
   /* One grid for both sides: row N on the left and row N on the right share a baseline; the divider spans the 강수 rows. */
-  .concrete-app .today-weather-grid.has-rain { display: grid; grid-template-columns: minmax(0, 1.15fr) 1px minmax(0, 1fr); column-gap: 16px; row-gap: 4px; align-items: baseline; }
+  .concrete-app .today-weather-grid.has-rain { display: grid; grid-template-columns: minmax(0, 1.32fr) 1px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: baseline; }
   .concrete-app .has-rain > .today-weather-cell { grid-row: var(--row); margin-top: 0; }
   .concrete-app .has-rain > .today-weather-cell.is-left { grid-column: 1; }
   .concrete-app .has-rain > .today-weather-cell.is-right { grid-column: 3; }
