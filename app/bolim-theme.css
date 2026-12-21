@@ -368,8 +368,8 @@
   .concrete-app .progress-page .progress-selection-name { max-inline-size: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .concrete-app .progress-page .progress-selection-row .ui-button { min-block-size: 28px; min-height: 28px; padding-block: 2px; }
   /* 동·층 관리 층 행: 수정·삭제 버튼 사이에 구분선과 여백을 두어 삭제 오조작을 줄인다. */
-  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger { position: relative; margin-inline-start: 11px; }
-  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger::before { content: ""; position: absolute; left: -8px; top: 50%; transform: translateY(-50%); width: 1px; height: 15px; background: var(--b-control); pointer-events: none; }
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger { position: relative; margin-inline-start: 7px; }
+  .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger::before { content: ""; position: absolute; left: -5px; top: 50%; transform: translateY(-50%); width: 1px; height: 14px; background: var(--b-control); pointer-events: none; }
   .concrete-app .progress-page .progress-structure .structure-stage-row > button.ui-danger:hover:not(:disabled) { border-color: var(--b-danger); background: var(--b-danger-soft); }
   /* 타설현황 기록 지우기: 색 지움과 구분선으로 분리하고 위험 톤을 적용한다. */
   .concrete-app .progress-page .progress-selection-row .progress-clear-record { position: relative; margin-inline-start: 10px; }
