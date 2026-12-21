@@ -927,28 +927,6 @@ export function Progress3DModal({ site, buildings, initialBasis, onClose, embedd
               onToggleWire={toggleWire}
               onToggleLabels={toggleLabels}
             />
-            <div className="p3d-mob-export-row">
-              {canSharePng && (
-                <button
-                  type="button"
-                  className="p3d-btn is-accent"
-                  disabled={sceneUnavailable || exporting}
-                  onClick={() => void handleSharePng()}
-                >
-                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>PNG 공유</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className={`p3d-btn${canSharePng ? '' : ' is-accent'}`}
-                disabled={sceneUnavailable || exporting}
-                onClick={handleExportPng}
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>PNG 저장</span>
-              </button>
-            </div>
           </div>
         )}
       </div>
