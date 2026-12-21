@@ -2296,6 +2296,16 @@ button.p3d-pin:focus-visible {
     grid-auto-flow:column;
     grid-auto-columns:1fr;
   }
+  .p3d-mob-drawer .p3d-toggle-row .p3d-btn {
+    background:var(--p3d-soft);
+    border-color:var(--p3d-line);
+    color:var(--p3d-muted);
+  }
+  .p3d-mob-drawer .p3d-toggle-row .p3d-btn.is-on {
+    background:var(--p3d-action);
+    border-color:var(--p3d-action);
+    color:#fff;
+  }
   .p3d-mob-export-row {
     display:grid;
     grid-auto-flow:column;
