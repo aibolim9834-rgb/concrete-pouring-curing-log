@@ -1741,10 +1741,13 @@ function uiHarness(file, name, props, extra = {}) {
     await new Promise(setImmediate);
     assert.equal(fetchCount,2);
     find(tree,'ProgressStructure').props.onEditingChange(false);
-    // Clicking the edge handle collapses the panel, and clicking again reopens it
+    // Clicking the edge handle collapses the panel, and clicking again reopens it (without persisting closed state)
     edgeHandle.props.onClick();
     tree=render();
     assert.equal(all(tree,n=>n.type==='ProgressStructure').length,0);
+    assert.notEqual(global.localStorage?.getItem?.('cp_progress_structure_panel'),'closed');
+    const progressSrc=fs.readFileSync(path.join(root,'components/PouringProgress.tsx'),'utf8');
+    assert(!progressSrc.includes('cp_progress_structure_panel'),'PC 동·층 관리 패널 닫힘 상태를 localStorage에 저장하지 않아야 한다');
     all(tree,n=>n.type==='button'&&String(n.props?.className||'').includes('progress-edge-handle'))[0].props.onClick();
     tree=render();
     assert.equal(all(tree,n=>n.type==='ProgressStructure').length,1);

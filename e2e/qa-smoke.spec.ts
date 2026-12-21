@@ -52,7 +52,7 @@ test.describe('PC QA 스모크 테스트', () => {
     guards.assertClean();
   });
 
-  test('타설현황·3D보기·현장사진 탭 전환 및 3D 화면 확인', async ({ page }) => {
+  test('타설현황·3D보기·알폼핀 체결 사진 탭 전환 및 3D 화면 확인', async ({ page }) => {
     const guards = await attachQaGuards(page);
 
     await page.goto('/');
@@ -76,8 +76,8 @@ test.describe('PC QA 스모크 테스트', () => {
     await expect(page).toHaveURL(/\/3d/);
     await expect(page.getByRole('region', { name: /3D 타설현황/ })).toBeVisible();
 
-    // 04 현장사진 탭 이동
-    await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /현장사진/ }).click();
+    // 04 알폼핀 체결 사진 탭 이동
+    await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /알폼핀 체결 사진/ }).click();
     await expect(page).toHaveURL(/\/photos/);
     await expectQaBanner(page);
 
@@ -133,14 +133,14 @@ test.describe('모바일 QA 스모크 테스트', () => {
     await expectQaBanner(page);
     await expect(page.getByRole('list', { name: '타설일지 목록' })).toContainText('102동');
 
-    // 5) 모바일 상단 탭으로 타설현황·3D보기·현장사진 이동 확인
+    // 5) 모바일 상단 탭으로 타설현황·3D보기·알폼핀 체결 사진 이동 확인
     await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /타설현황/ }).click();
     await expect(page).toHaveURL(/\/progress/);
 
     await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /3D보기/ }).click();
     await expect(page).toHaveURL(/\/3d/);
 
-    await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /현장사진/ }).click();
+    await page.getByRole('navigation', { name: '화면' }).getByRole('link', { name: /알폼핀 체결 사진/ }).click();
     await expect(page).toHaveURL(/\/photos/);
 
     guards.assertClean();

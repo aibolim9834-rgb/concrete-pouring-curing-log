@@ -42,7 +42,6 @@ const ink = (hex: string) => {
   const luminance = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
   return (luminance + .05) / .05 >= 1.05 / (luminance + .05) ? '#000000' : '#ffffff';
 };
-const panelKey = 'cp_progress_structure_panel';
 // onPrint: the app checks that the data loaded and nothing is mid-edit, then prints this table.
 interface Props { site: Site; readOnly?: boolean; onWorkPending?: (pending: boolean) => void; onPrint?: () => void }
 export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint }: Props) {
@@ -57,19 +56,15 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
   const lock = useRef(false);
   const [basis, setBasis] = useState(today);
   const [filter, setFilter] = useState('all');
-  // PC에서는 동·층 관리 패널을 기본 열림으로 시작하고, 사용자가 닫거나 연 상태를 브라우저에 기억합니다.
+  // PC에서는 이전 닫힘 기록과 무관하게 동·층 관리 패널을 항상 열림으로 시작하고, 모바일(760px 이하)만 기본 닫힘으로 시작합니다.
   const [panel, setPanel] = useState<'structure' | null>(() => {
     try {
-      const saved = localStorage.getItem(panelKey);
-      if (saved === 'closed') return null;
-      if (saved === 'open') return 'structure';
       if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches) return null;
       return 'structure';
     } catch {
       return 'structure';
     }
   });
-  useEffect(() => { try { localStorage.setItem(panelKey, panel ? 'open' : 'closed'); } catch { /* the panel still works without storage */ } }, [panel]);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [pourDraft, setPourDraft] = useState('');
