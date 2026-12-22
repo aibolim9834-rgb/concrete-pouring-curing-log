@@ -44,24 +44,32 @@ const makeLog = (over = {}) => ({
 let count = 0;
 const check = (name, run) => { run(); console.log('PASS ' + name); count++; };
 
-check('clean logs report zero issues across all 6 categories', () => {
+check('clean logs report zero issues across all 7 categories', () => {
   const logs = [makeLog({ date: '2026-12-10' }), makeLog({ date: '2026-12-12', floor: '11F' })];
   const before = JSON.stringify(logs);
   const report = auditLogs(logs, logs, '2026-12-22');
   assert.equal(report.checkedCount, 2);
   assert.equal(report.totalIssueCount, 0);
-  assert.equal(report.categories.length, 6);
+  assert.equal(report.categories.length, 7);
   assert.ok(report.categories.every(c => c.count === 0 && c.tone === 'ok'));
   assert.equal(JSON.stringify(logs), before);
 });
 
-check('same-day multiple logs are allowed and never flagged as duplicate', () => {
+check('same-day multiple logs are allowed while exact duplicate rows are flagged', () => {
   const logs = [
     makeLog({ date: '2026-12-15', building: '101동', floor: '10F', member_type: '슬라브', volume: 120 }),
     makeLog({ date: '2026-12-15', building: '101동', floor: '10F', member_type: '벽체', volume: 85 }),
   ];
-  const report = auditLogs(logs, logs, '2026-12-22');
-  assert.equal(report.totalIssueCount, 0);
+  assert.equal(auditLogs(logs, logs, '2026-12-22').totalIssueCount, 0);
+
+  const dup = [
+    makeLog({ date: '2026-12-15', building: '101동', floor: '10F', member_type: '슬라브', volume: 120 }),
+    makeLog({ date: '2026-12-15', building: '101동', floor: '10F', member_type: '슬라브', volume: 120 }),
+  ];
+  const dupReport = auditLogs(dup, dup, '2026-12-22');
+  const dupItems = dupReport.items.filter(i => i.category === 'duplicate');
+  assert.equal(dupItems.length, 1);
+  assert.equal(dupItems[0].typeLabel, '동일 행 중복 의심');
 });
 
 check('volume missing and outlier detection (absolute >=1000 and relative >=5x median & >500)', () => {
@@ -89,6 +97,12 @@ check('volume missing and outlier detection (absolute >=1000 and relative >=5x m
   const matReport = auditLogs([matLog], [matLog], '2026-12-22');
   assert.equal(matReport.items[0].severity, 'warn');
   assert.equal(matReport.items[0].typeLabel, '대량 타설 확인');
+
+  // Tiny volume (< 1m³) is flagged as warn ('소량 타설 확인')
+  const tinyLog = makeLog({ volume: 0.5 });
+  const tinyReport = auditLogs([tinyLog], [tinyLog], '2026-12-22');
+  assert.equal(tinyReport.items[0].severity, 'warn');
+  assert.equal(tinyReport.items[0].typeLabel, '소량 타설 확인');
 });
 
 check('temperature inversion, missing, and out-of-range checks', () => {
@@ -119,6 +133,31 @@ check('missing basic fields and curing checks (cold, cold+snow, wet, hot)', () =
   assert.ok(curingIssues.some(i => i.logId === coldSnow.id && i.typeLabel === '한중·강수 양생'));
   assert.ok(curingIssues.some(i => i.logId === wet.id && i.typeLabel === '우천 양생'));
   assert.ok(curingIssues.some(i => i.logId === hot.id && i.typeLabel === '서중 살수' && i.targetColumn === 11));
+});
+
+check('curing exceptions skip vertical-only members, lean concrete, and moisture protection', () => {
+  const verticalHot = makeLog({ member_type: '기둥/보', min_temp: 22, max_temp: 33, curing_watering: '', curing_protection: '보양 없음' });
+  const wallSlabHot = makeLog({ member_type: '벽/슬라브', min_temp: 22, max_temp: 33, curing_watering: '', curing_protection: '보양 없음' });
+  const leanCold = makeLog({ floor: '버림', min_temp: -5, max_temp: 1, curing_protection: '보양 없음' });
+  const membraneHot = makeLog({ member_type: '슬라브', min_temp: 22, max_temp: 34, curing_watering: '', curing_protection: '양생제 도포' });
+  const report = auditLogs([verticalHot, wallSlabHot, leanCold, membraneHot], [verticalHot, wallSlabHot, leanCold, membraneHot], '2026-12-22');
+  const curingIssues = report.items.filter(i => i.category === 'curing');
+  assert.equal(curingIssues.length, 1);
+  assert.equal(curingIssues[0].logId, wallSlabHot.id);
+});
+
+check('strength range anomaly and mixed strength format detection (ignoring composite specs)', () => {
+  const s1 = makeLog({ date: '2026-12-01', strength: '24MPa' });
+  const s2 = makeLog({ date: '2026-12-02', strength: '24MPa' });
+  const mixed = makeLog({ date: '2026-12-03', strength: '25-24-150' });
+  const outlier = makeLog({ date: '2026-12-04', strength: '240MPa' });
+  const composite = makeLog({ date: '2026-12-05', strength: '27MPa(기둥 40MPa)' });
+  const all = [s1, s2, mixed, outlier, composite];
+  const report = auditLogs(all, all, '2026-12-22');
+  const strengthIssues = report.items.filter(i => i.category === 'naming');
+  assert.equal(strengthIssues.length, 2);
+  assert.ok(strengthIssues.some(i => i.logId === outlier.id && i.typeLabel === '강도 수치 확인'));
+  assert.ok(strengthIssues.some(i => i.logId === mixed.id && i.typeLabel === '강도 표기 혼재'));
 });
 
 check('items are sorted by severity (danger first) then latest date', () => {

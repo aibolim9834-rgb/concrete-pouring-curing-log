@@ -3,15 +3,16 @@ import { validDate } from './pouring-progress';
 import { isTempRangeInverted, localToday } from './log-data';
 import { estimateDailyMeanTemp } from './curing-guide';
 import { normalizeRemicon, parsePositiveVolume } from './remicon';
+import { normalizeStrength } from './strength';
 import { normalizeProtection, normalizeWatering } from './watering';
 
-export type AuditCategory = 'volume' | 'temp' | 'missing' | 'curing' | 'naming' | 'date';
+export type AuditCategory = 'volume' | 'temp' | 'missing' | 'curing' | 'naming' | 'duplicate' | 'date';
 export type AuditUnifyField = 'remicon_company' | 'building';
 
 export interface LogAuditItem {
   id: string;
   logId: string;
-  category: Exclude<AuditCategory, 'naming'>;
+  category: AuditCategory;
   severity: 'danger' | 'warn';
   date: string;
   location: string;
@@ -51,6 +52,9 @@ const VOLUME_ABS_OUTLIER = 1000;
 const VOLUME_REL_MIN_SAMPLES = 5;
 const VOLUME_REL_MULTIPLIER = 5;
 const VOLUME_REL_MIN_VALUE = 500;
+const VOLUME_TINY_THRESHOLD = 1;
+const STRENGTH_MIN_MPA = 10;
+const STRENGTH_MAX_MPA = 100;
 const TEMP_MIN_BOUND = -30;
 const TEMP_MAX_BOUND = 45;
 const COMPOSITE_VALUE_PATTERN = /[,/(]/;
@@ -96,6 +100,20 @@ function checkVolume(log: PouringLog, median: number | null, sampleCount: number
       typeLabel: '물량 누락',
       valueText: empty ? '타설물량 비어 있음' : `${raw} m³`,
       reason: empty ? '' : '0 이하 입력',
+      targetColumn: 10,
+    };
+  }
+  if (vol < VOLUME_TINY_THRESHOLD) {
+    return {
+      id: `vol-tiny:${log.id}`,
+      logId: log.id,
+      category: 'volume',
+      severity: 'warn',
+      date: log.date,
+      location: formatLocation(log),
+      typeLabel: '소량 타설 확인',
+      valueText: `${vol} m³`,
+      reason: '1 m³ 미만 입력',
       targetColumn: 10,
     };
   }
@@ -203,7 +221,22 @@ function checkMissing(log: PouringLog): LogAuditItem | null {
   };
 }
 
+function isLeanConcrete(log: PouringLog): boolean {
+  return /버림/.test(`${log.floor ?? ''} ${log.member_type ?? ''} ${log.building ?? ''}`);
+}
+
+function isVerticalOnlyMember(log: PouringLog): boolean {
+  const member = log.member_type ?? '';
+  if (/슬라브|슬래브|바닥|기초|mat/i.test(member)) return false;
+  return /벽|기둥|보/.test(member);
+}
+
+function hasMoistureProtection(protection: string | null | undefined): boolean {
+  return /양생제|피막|습윤|양생포|부직포|마대|살수/.test(protection ?? '');
+}
+
 function checkCuring(log: PouringLog): LogAuditItem[] {
+  if (isLeanConcrete(log)) return [];
   const results: LogAuditItem[] = [];
   const min = log.min_temp;
   const max = log.max_temp;
@@ -246,7 +279,8 @@ function checkCuring(log: PouringLog): LogAuditItem[] {
 
   const wateringNorm = normalizeWatering(log.curing_watering).trim();
   const noWatering = !wateringNorm || wateringNorm === '1일 0회 살수';
-  if (max !== null && max > 30 && noWatering) {
+  const skipHotWatering = isVerticalOnlyMember(log) || hasMoistureProtection(log.curing_protection);
+  if (max !== null && max > 30 && noWatering && !skipHotWatering) {
     results.push({
       id: `curing-water:${log.id}`,
       logId: log.id,
@@ -261,6 +295,129 @@ function checkCuring(log: PouringLog): LogAuditItem[] {
     });
   }
 
+  return results;
+}
+
+function parseStrengthMpa(raw: string | null | undefined): number | null {
+  const cleaned = (raw ?? '').trim();
+  if (!cleaned || COMPOSITE_VALUE_PATTERN.test(cleaned)) return null;
+  const spec = /^\d+(?:\.\d+)?-(\d+(?:\.\d+)?)-/.exec(cleaned);
+  if (spec) {
+    const n = Number(spec[1]);
+    return Number.isFinite(n) ? n : null;
+  }
+  const simple = /^(\d+(?:\.\d+)?)\s*(?:MPa)?$/i.exec(cleaned);
+  if (simple) {
+    const n = Number(simple[1]);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function checkStrengthAnomalies(
+  targetLogs: readonly PouringLog[],
+  referenceLogs: readonly PouringLog[],
+): LogAuditItem[] {
+  const results: LogAuditItem[] = [];
+  const refByMpa = new Map<number, Map<string, number>>();
+  for (const log of referenceLogs) {
+    const mpa = parseStrengthMpa(log.strength);
+    if (mpa === null || mpa < STRENGTH_MIN_MPA || mpa > STRENGTH_MAX_MPA) continue;
+    const norm = normalizeStrength(log.strength).trim();
+    if (!norm) continue;
+    let counts = refByMpa.get(mpa);
+    if (!counts) {
+      counts = new Map<string, number>();
+      refByMpa.set(mpa, counts);
+    }
+    counts.set(norm, (counts.get(norm) ?? 0) + 1);
+  }
+
+  const majorByMpa = new Map<number, { major: string; majorCount: number }>();
+  for (const [mpa, counts] of Array.from(refByMpa.entries())) {
+    if (counts.size < 2) continue;
+    const ranked = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
+    majorByMpa.set(mpa, { major: ranked[0][0], majorCount: ranked[0][1] });
+  }
+
+  for (const log of targetLogs) {
+    const mpa = parseStrengthMpa(log.strength);
+    if (mpa === null) continue;
+    const norm = normalizeStrength(log.strength).trim() || (log.strength ?? '').trim();
+    if (mpa < STRENGTH_MIN_MPA || mpa > STRENGTH_MAX_MPA) {
+      results.push({
+        id: `strength-range:${log.id}`,
+        logId: log.id,
+        category: 'naming',
+        severity: 'warn',
+        date: log.date,
+        location: formatLocation(log),
+        typeLabel: '강도 수치 확인',
+        valueText: norm,
+        reason: `${STRENGTH_MIN_MPA}~${STRENGTH_MAX_MPA} MPa 범위 초과`,
+        targetColumn: 9,
+      });
+      continue;
+    }
+    const mixed = majorByMpa.get(mpa);
+    if (mixed && norm !== mixed.major) {
+      results.push({
+        id: `strength-mix:${log.id}`,
+        logId: log.id,
+        category: 'naming',
+        severity: 'warn',
+        date: log.date,
+        location: formatLocation(log),
+        typeLabel: '강도 표기 혼재',
+        valueText: `${norm} → ${mixed.major}`,
+        reason: `현장 다수 표기 ${mixed.major} (${mixed.majorCount}건)`,
+        targetColumn: 9,
+      });
+    }
+  }
+  return results;
+}
+
+function checkDuplicates(targetLogs: readonly PouringLog[]): LogAuditItem[] {
+  const groups = new Map<string, PouringLog[]>();
+  for (const log of targetLogs) {
+    const vol = parsePositiveVolume(log.volume);
+    const key = [
+      log.date.trim(),
+      log.building.trim().toUpperCase(),
+      log.floor.trim().toUpperCase(),
+      log.member_type.trim(),
+      normalizeRemicon(log.remicon_company).trim().toUpperCase(),
+      normalizeStrength(log.strength).trim().toUpperCase(),
+      vol > 0 ? String(vol) : String(log.volume ?? '').trim(),
+    ].join('\u0000');
+    const list = groups.get(key);
+    if (list) list.push(log);
+    else groups.set(key, [log]);
+  }
+
+  const results: LogAuditItem[] = [];
+  for (const [, list] of Array.from(groups.entries())) {
+    if (list.length < 2) continue;
+    for (let i = 1; i < list.length; i++) {
+      const log = list[i];
+      const vol = parsePositiveVolume(log.volume);
+      const strength = normalizeStrength(log.strength).trim();
+      const parts = [vol > 0 ? `${vol.toLocaleString('ko-KR')} m³` : '물량 미입력', strength].filter(Boolean);
+      results.push({
+        id: `dup:${log.id}`,
+        logId: log.id,
+        category: 'duplicate',
+        severity: 'warn',
+        date: log.date,
+        location: formatLocation(log),
+        typeLabel: '동일 행 중복 의심',
+        valueText: parts.join(' · '),
+        reason: `동일 조건 ${list.length}건`,
+        targetColumn: 10,
+      });
+    }
+  }
   return results;
 }
 
@@ -397,6 +554,9 @@ export function auditLogs(
     if (dateIssue) items.push(dateIssue);
   }
 
+  items.push(...checkStrengthAnomalies(targetLogs, referenceLogs));
+  items.push(...checkDuplicates(targetLogs));
+
   // 심각도(danger 우선) -> 최신 날짜순 -> 유형명 순으로 정렬한다.
   items.sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === 'danger' ? -1 : 1;
@@ -410,7 +570,7 @@ export function auditLogs(
     ...detectNamingInconsistencies(targetLogs, referenceLogs, 'building', '동(구역)', buildingCanonicalKey),
   ];
 
-  const countOf = (cat: Exclude<AuditCategory, 'naming'>): { count: number; hasDanger: boolean } => {
+  const countOf = (cat: AuditCategory): { count: number; hasDanger: boolean } => {
     const matched = items.filter(i => i.category === cat);
     return { count: matched.length, hasDanger: matched.some(i => i.severity === 'danger') };
   };
@@ -419,14 +579,18 @@ export function auditLogs(
   const temp = countOf('temp');
   const miss = countOf('missing');
   const curing = countOf('curing');
+  const namingLogs = countOf('naming');
+  const dup = countOf('duplicate');
   const date = countOf('date');
+  const namingTotal = namingItems.length + namingLogs.count;
 
   const categories: AuditCategoryCount[] = [
     { key: 'volume', label: '물량 누락·오타', count: vol.count, tone: vol.count === 0 ? 'ok' : vol.hasDanger ? 'danger' : 'warn' },
     { key: 'temp', label: '기온 이상', count: temp.count, tone: temp.count === 0 ? 'ok' : temp.hasDanger ? 'danger' : 'warn' },
     { key: 'missing', label: '기본 칸 누락', count: miss.count, tone: miss.count === 0 ? 'ok' : miss.hasDanger ? 'danger' : 'warn' },
     { key: 'curing', label: '양생 미기재', count: curing.count, tone: curing.count === 0 ? 'ok' : 'warn' },
-    { key: 'naming', label: '표기 불일치', count: namingItems.length, tone: namingItems.length === 0 ? 'ok' : 'warn' },
+    { key: 'naming', label: '표기·강도', count: namingTotal, tone: namingTotal === 0 ? 'ok' : 'warn' },
+    { key: 'duplicate', label: '중복 의심', count: dup.count, tone: dup.count === 0 ? 'ok' : 'warn' },
     { key: 'date', label: '날짜 형식', count: date.count, tone: date.count === 0 ? 'ok' : date.hasDanger ? 'danger' : 'warn' },
   ];
 

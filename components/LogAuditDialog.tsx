@@ -45,7 +45,6 @@ export function LogAuditDialog({
   const isBusy = unifyingId !== null;
 
   const visibleItems = useMemo(() => {
-    if (activeNav === 'naming') return [];
     if (activeNav === 'all') return report.items;
     return report.items.filter(item => item.category === activeNav);
   }, [activeNav, report.items]);
