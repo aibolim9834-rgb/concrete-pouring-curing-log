@@ -17,6 +17,8 @@ function load(file, extras = {}, globals = {}) {
   vm.runInNewContext(code, { module, exports: module.exports, require(id) {
     if (id in extras) return extras[id];
     if (id === '@/lib/site-photos-queue') return cache['lib/site-photos-queue.ts'] ||= load('lib/site-photos-queue.ts');
+    if (id === '@/lib/log-audit') return cache['lib/log-audit.ts'] ||= load('lib/log-audit.ts');
+    if (id === '@/lib/log-export') return cache['lib/log-export.ts'] ||= load('lib/log-export.ts');
     if (id === '@/lib/browser-files') return load('lib/browser-files.ts', {}, globals);
     if (id === '@/lib/photo-viewer') return load('lib/photo-viewer.ts', {
       './photo-vaults': extras['@/lib/photo-vaults'] || (cache['lib/photo-vaults.ts'] ||= load('lib/photo-vaults.ts')),

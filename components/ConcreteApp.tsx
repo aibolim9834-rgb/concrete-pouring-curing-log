@@ -19,6 +19,7 @@ import { shortDate } from '@/lib/date-only';
 import { readLocalData, writeLocalData, validateLogInput, filterLogs, emptyLogFilters, LogFilters, sortLogs, defaultLogSort, LogSort } from '@/lib/log-data';
 import { askConfirm, ConfirmHost } from '@/components/ConfirmDialog';
 import { nextSiteCode } from '@/lib/site-code';
+import type { AuditUnifyField } from '@/lib/log-audit';
 import { loadCloudLogData, readCloudLogTabCache, writeCloudLogTabCache } from '@/lib/cloud-log-data';
 import { logWorkbookSheets } from '@/lib/log-export';
 import { XLSX_TYPE, xlsxWorkbook } from '@/lib/xlsx';
@@ -339,18 +340,33 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: AppPage })
   // 인쇄 and 엑셀 always take what the table shows.
   const outputDescription = `조회 결과 · ${filters.from || '처음'} ~ ${filters.to || '마지막'}`;
 
-  const saveLog = async (data: PouringLogInput, id?: string): Promise<string> => {
-    assertWritable(); assertOpenSite();
-    if (siteLock.current) throw new Error('저장 중입니다. 잠시 후 다시 시도해주세요.');
-    const activeSiteId = selectedSiteId;
-    if (!sites.some(site => site.id === activeSiteId)) throw new Error('등록할 현장을 선택해주세요.');
+  const prepareLogInput = (data: PouringLogInput, activeSiteId: string): PouringLogInput => {
     const FREE_TEXT_FIELDS = new Set(['building', 'floor', 'strength', 'remicon_company', 'curing_watering', 'curing_protection', 'remarks']);
     const trimmed = Object.fromEntries(
       Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? (FREE_TEXT_FIELDS.has(k) ? normalizeLogPunctuation(v.trim()) : v.trim()) : v]),
     ) as PouringLogInput;
     // A blank 타설물량 is allowed ("물량 미입력"); the DB column is numeric, so it is stored as null, not ''.
-    const input = { ...trimmed, site_id: activeSiteId, building: trimmed.building.toUpperCase(), floor: normalizeFloor(trimmed.floor), strength: normalizeStrength(trimmed.strength), remicon_company: normalizeRemicon(trimmed.remicon_company), curing_watering: normalizeWatering(trimmed.curing_watering), curing_protection: normalizeProtection(trimmed.curing_protection), volume: trimmed.volume === '' || trimmed.volume === undefined ? null : trimmed.volume };
+    const input = {
+      ...trimmed,
+      site_id: activeSiteId,
+      building: trimmed.building.toUpperCase(),
+      floor: normalizeFloor(trimmed.floor),
+      strength: normalizeStrength(trimmed.strength),
+      remicon_company: normalizeRemicon(trimmed.remicon_company),
+      curing_watering: normalizeWatering(trimmed.curing_watering),
+      curing_protection: normalizeProtection(trimmed.curing_protection),
+      volume: trimmed.volume === '' || trimmed.volume === undefined ? null : trimmed.volume,
+    };
     validateLogInput(input);
+    return input;
+  };
+
+  const saveLog = async (data: PouringLogInput, id?: string): Promise<string> => {
+    assertWritable(); assertOpenSite();
+    if (siteLock.current) throw new Error('저장 중입니다. 잠시 후 다시 시도해주세요.');
+    const activeSiteId = selectedSiteId;
+    if (!sites.some(site => site.id === activeSiteId)) throw new Error('등록할 현장을 선택해주세요.');
+    const input = prepareLogInput(data, activeSiteId);
     if (id && !siteLogs.some(log => log.id === id)) throw new Error('수정할 일지를 다시 선택해주세요.');
     siteLock.current = true; setLogBusy(true); setOperationError(''); setNotice('');
     try {
@@ -371,6 +387,78 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: AppPage })
       return saved.id;
     } catch (e) { setOperationError(e instanceof Error ? e.message : '저장에 실패했습니다.'); throw e; }
     finally { siteLock.current = false; setLogBusy(false); }
+  };
+
+  const bulkUnifyLogField = async (logIds: string[], field: AuditUnifyField, nextValue: string): Promise<number> => {
+    assertWritable(); assertOpenSite();
+    if (siteLock.current) throw new Error('저장 중입니다. 잠시 후 다시 시도해주세요.');
+    const activeSiteId = selectedSiteId;
+    if (!sites.some(site => site.id === activeSiteId)) throw new Error('현장을 먼저 선택해주세요.');
+    const idSet = new Set(logIds);
+    const targets = siteLogs.filter(log => idSet.has(log.id));
+    if (targets.length === 0) return 0;
+
+    const prepared = targets.map(log => {
+      const draft: PouringLogInput = {
+        site_id: log.site_id, category: log.category, date: log.date, building: log.building, floor: log.floor, member_type: log.member_type,
+        min_temp: log.min_temp, max_temp: log.max_temp, weather: log.weather, remicon_company: log.remicon_company,
+        strength: log.strength || '', volume: log.volume ?? '', curing_watering: log.curing_watering, curing_protection: log.curing_protection, remarks: log.remarks || '',
+        [field]: nextValue,
+      };
+      return { id: log.id, input: prepareLogInput(draft, activeSiteId) };
+    });
+
+    siteLock.current = true; setLogBusy(true); setOperationError(''); setNotice('');
+    const updatedMap = new Map<string, PouringLog>();
+    try {
+      if (!isSupabase) {
+        for (const item of prepared) {
+          updatedMap.set(item.id, { ...item.input, id: item.id });
+        }
+        const nextLogs = logs.map(log => updatedMap.get(log.id) ?? log);
+        writeLocalData(localStorage, { sites, logs }, { sites, logs: nextLogs });
+        writeCloudLogTabCache?.({ sites, logs: nextLogs, hasLogs: true, isSupabase });
+        setLogs(nextLogs);
+        setNotice(`${updatedMap.size}건의 표기를 통일했습니다.`);
+        return updatedMap.size;
+      }
+
+      for (const item of prepared) {
+        const result = await timed(signal => supabase.from('pouring_logs').update(item.input).eq('id', item.id).eq('site_id', activeSiteId).abortSignal(signal).select('*').maybeSingle(), WRITE_TIMEOUT_MESSAGE);
+        if (result.error) {
+          throw dbError(`표기 통일 중 오류가 발생했습니다 (${updatedMap.size}/${prepared.length}건 반영).`, result.error, item.input);
+        }
+        if (!result.data) {
+          throw new Error(`다른 화면에서 변경되었거나 삭제된 일지가 있습니다 (${updatedMap.size}/${prepared.length}건 반영). 새로고침 후 확인해주세요.`);
+        }
+        updatedMap.set(item.id, {
+          ...result.data,
+          remicon_company: result.data.remicon_company ?? '',
+          curing_watering: result.data.curing_watering ?? '',
+          curing_protection: result.data.curing_protection ?? '',
+        });
+      }
+      setNotice(`${updatedMap.size}건의 표기를 통일했습니다.`);
+      return updatedMap.size;
+    } catch (e) {
+      setOperationError(e instanceof Error ? e.message : '표기 통일에 실패했습니다.');
+      throw e;
+    } finally {
+      if (isSupabase && updatedMap.size > 0) {
+        const nextLogs = logs.map(log => updatedMap.get(log.id) ?? log);
+        writeCloudLogTabCache?.({ sites, logs: nextLogs, hasLogs: true, isSupabase });
+        setLogs(nextLogs);
+      }
+      siteLock.current = false; setLogBusy(false);
+    }
+  };
+
+  const handleBulkUnifyLogField = async (logIds: string[], field: AuditUnifyField, nextValue: string): Promise<void> => {
+    await tracked(
+      { page: appPage, action: '일지 표기 일괄 통일', siteId: selectedSiteId, target: `${field} · ${logIds.length}건` },
+      () => bulkUnifyLogField(logIds, field, nextValue),
+      count => `${field} · ${count}건`,
+    );
   };
   // Identifiers only (ID, 일자, 동·층, 부위), never the values typed in.
   const logTarget = (data: Pick<PouringLogInput, 'date' | 'building' | 'floor' | 'member_type'>, id?: string) => `${id ?? '새 일지'} · ${data.date} ${data.building} ${data.floor} ${data.member_type}`.trim();
@@ -672,6 +760,7 @@ export function ConcreteApp({ initialView = 'logs' }: { initialView?: AppPage })
           onPrint={printPage}
           onExportExcel={handleExportExcel}
           onQuickUpdateLog={(id, inputData) => handleSaveLog(inputData, id)}
+          onBulkUnifyLogs={handleBulkUnifyLogField}
           onSaveReportOptions={currentSite ? options => handleSaveReportOptions(currentSite.id, options) : undefined}
         />}
 

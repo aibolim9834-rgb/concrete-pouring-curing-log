@@ -10,6 +10,8 @@ import { MobileLogSheet } from './MobileLogSheet';
 import { ShortDateInput } from './ShortDateInput';
 import { DailyReportDialog } from './DailyReportDialog';
 import { VolumeSummaryDialog } from './VolumeSummaryDialog';
+import { LogAuditDialog } from './LogAuditDialog';
+import type { AuditUnifyField } from '@/lib/log-audit';
 import { ExportMenu } from './ExportMenu';
 import { ReportOptions } from '@/lib/daily-report';
 import { validDate } from '@/lib/pouring-progress';
@@ -27,6 +29,7 @@ import {
   Check,
   X,
   ClipboardCopy,
+  ClipboardCheck,
   ArrowUp,
   BarChart3
 } from 'lucide-react';
@@ -132,6 +135,7 @@ interface RecordTableProps {
   onDeleteLog: (id: string, options?: { rethrow?: boolean }) => void | Promise<boolean | void>;
   onQuickAddLog?: (data: PouringLogInput) => Promise<void>;
   onQuickUpdateLog?: (id: string, data: PouringLogInput) => Promise<void>;
+  onBulkUnifyLogs?: (logIds: string[], field: AuditUnifyField, nextValue: string) => Promise<void>;
   filters: LogFilters; onFiltersChange: (filters: LogFilters) => void;
   sort: LogSort; onSortChange: (sort: LogSort) => void;
   busy?: boolean; blocked?: boolean;
@@ -229,7 +233,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   site,
   onDeleteLog,
   onQuickAddLog,
-  onQuickUpdateLog, filters, onFiltersChange, sort, onSortChange, busy = false, blocked = false, readOnly = false, onWorkPending, onSaveReportOptions, onPrint, onExportExcel, todayWeather = null, weatherError = '', weatherWarnings = null,
+  onQuickUpdateLog,
+  onBulkUnifyLogs, filters, onFiltersChange, sort, onSortChange, busy = false, blocked = false, readOnly = false, onWorkPending, onSaveReportOptions, onPrint, onExportExcel, todayWeather = null, weatherError = '', weatherWarnings = null,
 }) => {
   const searchQuery = filters.search;
   const setSearchQuery = (search: string): void => onFiltersChange({ ...filters, search });
@@ -267,6 +272,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
   // 기존 테스트의 state 인덱스 호환을 위해 스크롤 UI 상태는 훅 뒤에 둔다.
   const [showBackTop, setShowBackTop] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const pendingAuditJumpRef = useRef<{ log: PouringLog; column: number } | null>(null);
   // 초기 렌더·테스트는 'both'로 하이드레이션 불일치를 막고, 클라이언트 마운트 후 현재 뷰포트에 필요한 트리만 유지한다.
   const [viewportMode, setViewportMode] = useState<'both' | 'desktop' | 'mobile'>('both');
   // PC 온도·물량 입력 중 '-', '12.0' 같은 중간 문자열을 보존하기 위한 문자열 드래프트(기존 훅 인덱스 호환을 위해 맨 뒤에 배치)
@@ -470,6 +477,23 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     setEditingRowData(logDraft(log));
     setEditNumDraft({});
   };
+
+  useEffect(() => {
+    if (auditOpen || !pendingAuditJumpRef.current) return;
+    const target = pendingAuditJumpRef.current;
+    pendingAuditJumpRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (isPhone()) {
+        setSheetLog(target.log);
+        return;
+      }
+      rowActionsRef.current.startInlineEdit(target.log, target.column);
+      requestAnimationFrame(() => {
+        editingRowRef.current?.scrollIntoView({ block: 'center', behavior: 'auto' });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [auditOpen]);
 
   // Save inline edit. A save from the keyboard or the save button puts the cursor back on the row's edit button;
   // a save from clicking elsewhere leaves focus where the click put it.
@@ -910,7 +934,15 @@ export const RecordTable: React.FC<RecordTableProps> = ({
           </button>
           <button type="button" className="ui-button log-report-button" onClick={() => setReportOpen(true)} disabled={!logs.length}
             title={logs.length ? '선택한 날짜의 일지로 카톡·문자용 보고 문구 만들기' : '일지가 있어야 보고 문구를 만들 수 있습니다'}>
-            <ClipboardCopy className="w-4 h-4" aria-hidden="true" />보고 문구
+            <ClipboardCopy className="w-4 h-4" aria-hidden="true" />
+            <span className="log-report-label-pc">보고 문구</span>
+            <span className="log-report-label-mob">보고</span>
+          </button>
+          <button type="button" className="ui-button log-audit-button" onClick={() => setAuditOpen(true)} disabled={!filteredLogs.length}
+            title={filteredLogs.length ? '조회된 일지의 누락·오타·양생·표기 점검' : '조회된 일지가 있어야 점검할 수 있습니다'}>
+            <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+            <span className="log-audit-label-pc">마감 점검</span>
+            <span className="log-audit-label-mob">점검</span>
           </button>
           {(onPrint || onExportExcel) && <ExportMenu className="page-output-button" items={[
             ...(onPrint ? [{ text: '인쇄', run: onPrint }] : []),
@@ -1482,6 +1514,11 @@ export const RecordTable: React.FC<RecordTableProps> = ({
         onClose={() => setReportOpen(false)} />}
       {site && summaryOpen && <VolumeSummaryDialog siteName={site.name} logs={filteredLogs} onExportExcel={onExportExcel}
         onClose={() => setSummaryOpen(false)} />}
+      {site && auditOpen && <LogAuditDialog siteName={site.name} logs={filteredLogs} allLogs={logs}
+        readOnly={readOnly} blocked={blocked}
+        onEditLog={(log, column) => { pendingAuditJumpRef.current = { log, column }; setAuditOpen(false); }}
+        onBulkUnify={onBulkUnifyLogs ? item => onBulkUnifyLogs(item.logIds, item.field, item.major) : undefined}
+        onClose={() => setAuditOpen(false)} />}
       {showBackTop && (
         <button
           type="button"
