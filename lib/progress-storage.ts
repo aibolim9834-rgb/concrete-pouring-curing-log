@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { emptyProgress, ProgressDocument, validateProgress } from './pouring-progress';
 import { canonical } from './cloud-storage';
 import { READ_TIMEOUT_MESSAGE, timed, WRITE_TIMEOUT_MESSAGE } from './request-timeout';
-import { dbError } from './db-error';
+import { dbError, isAbortError } from './db-error';
 export interface ProgressSnapshot { document: ProgressDocument; revision: number; mode: 'local' | 'cloud' }
 /** 다른 기기·탭에서 먼저 저장해 버전(revision)이 어긋난 정상 충돌 오류. event-log 분류('warn')를 유지하기 위해 name은 'Error'로 둔다. */
 export class ProgressConflictError extends Error {
@@ -51,14 +51,17 @@ export function writeCachedProgress(site: string, snapshot: ProgressSnapshot, at
 export function clearCachedProgress(): void {
   progressTabCache.clear();
 }
-export async function loadProgress(site: string, connected: boolean): Promise<ProgressSnapshot> {
+export async function loadProgress(site: string, connected: boolean, signal?: AbortSignal): Promise<ProgressSnapshot> {
   if (connected) {
     const local = await loadProgress(site, false);
     const markerKey = `cp_progress_cloud_import:${site}`, source = canonical(local.document);
     const marker = localStorage.getItem(markerKey);
     if (marker && marker !== source) throw new ProgressMismatchError('서버 이전 후 브라우저 자료가 변경되었습니다. 원본을 보존했으니 두 자료를 비교해주세요.');
-    const initial = await timed(signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(), READ_TIMEOUT_MESSAGE);
-    if (initial.error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', initial.error);
+    const initial = await timed(s => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(s).maybeSingle(), READ_TIMEOUT_MESSAGE, undefined, signal);
+    if (initial.error) {
+      if (signal?.aborted || isAbortError(initial.error)) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
+      throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', initial.error);
+    }
     let data = initial.data;
     if (!data && local.revision > 0) {
       const result = await timed(signal => supabase.from('pouring_progress').insert({site_id:site,document:local.document,revision:1}).abortSignal(signal).select('document,revision').single(), WRITE_TIMEOUT_MESSAGE);
@@ -107,12 +110,17 @@ export async function saveProgress(site: string, current: ProgressSnapshot, docu
 }
 
 /** 이미 클라우드 모드로 열린 화면에서 로컬 마이그레이션 검사를 생략하고 서버 최신본만 조회합니다. */
-export async function fetchCloudProgress(site: string): Promise<ProgressSnapshot> {
+export async function fetchCloudProgress(site: string, signal?: AbortSignal): Promise<ProgressSnapshot> {
   const { data, error } = await timed(
-    signal => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(signal).maybeSingle(),
+    s => supabase.from('pouring_progress').select('document,revision').eq('site_id', site).abortSignal(s).maybeSingle(),
     READ_TIMEOUT_MESSAGE,
+    undefined,
+    signal,
   );
-  if (error) throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', error);
+  if (error) {
+    if (signal?.aborted || isAbortError(error)) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
+    throw dbError('타설현황 서버를 불러오지 못했습니다. 브라우저 원본은 유지됩니다.', error);
+  }
   if (data) validateProgress(data.document);
   const snapshot: ProgressSnapshot = { document: data?.document || emptyProgress(), revision: data?.revision || 0, mode: 'cloud' };
   writeCachedProgress(site, snapshot);

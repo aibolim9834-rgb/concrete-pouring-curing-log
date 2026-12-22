@@ -64,7 +64,8 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
 
     initialLoadingRef.current = true;
     lastSyncAtRef.current = Date.now();
-    loadProgress(site.id, useCloud)
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loadProgress(site.id, useCloud, controller?.signal)
       .then(value => {
         if (!active) return;
         initialLoadingRef.current = false;
@@ -74,7 +75,7 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
         setError('');
       })
       .catch(e => {
-        if (!active || isPageLeaving()) return;
+        if (!active || isPageLeaving() || (e instanceof Error && e.name === 'AbortError')) return;
         initialLoadingRef.current = false;
         lastSyncAtRef.current = Date.now();
         const d = describeError(e);
@@ -98,6 +99,7 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
     window.addEventListener('storage', onStorage);
     return () => {
       active = false;
+      controller?.abort();
       initialLoadingRef.current = false;
       window.removeEventListener('storage', onStorage);
     };
@@ -107,13 +109,16 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
   useEffect(() => {
     if (!cloudStorageEnabled()) return;
     let active = true;
+    let returnController: AbortController | null = null;
     const refreshOnReturn = (): void => {
       if (window.document.visibilityState === 'hidden' || initialLoadingRef.current) return;
       const current = snapshotRef.current;
       if (!current || current.mode !== 'cloud') return;
       if (Date.now() - lastSyncAtRef.current < 5000) return;
       lastSyncAtRef.current = Date.now();
-      void fetchCloudProgress(site.id)
+      returnController?.abort();
+      returnController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      void fetchCloudProgress(site.id, returnController?.signal)
         .then(latest => {
           if (!active || initialLoadingRef.current) return;
           const now = snapshotRef.current;
@@ -128,6 +133,7 @@ export function Progress3DPage({ site, onOpenProgress }: Progress3DPageProps): R
     window.addEventListener('focus', refreshOnReturn);
     return () => {
       active = false;
+      returnController?.abort();
       window.document.removeEventListener('visibilitychange', refreshOnReturn);
       window.removeEventListener('focus', refreshOnReturn);
     };

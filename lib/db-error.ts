@@ -4,10 +4,24 @@
 // `sent` is what the app tried to save: only the kind of each field goes into the record, never the value typed in,
 // so a refused save shows which field had the wrong shape (e.g. volume=빈 글자 for a numeric column).
 // This runs only after a save has already failed, so it cannot affect a save that succeeds.
+/** 라우트 전환·언마운트 등으로 요청이 중단된 AbortError인지 판별합니다(서버 오류 코드가 있으면 false). */
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return true;
+  if (typeof error === 'object' && error !== null) {
+    const rec = error as Record<string, unknown>;
+    const code = typeof rec.code === 'string' ? rec.code : '';
+    if (code) return false;
+    if (rec.name === 'AbortError') return true;
+    const msg = typeof rec.message === 'string' ? rec.message : '';
+    if (msg === 'AbortError' || /\babort(ed)?\b/i.test(msg)) return true;
+  }
+  return false;
+}
+
 export function dbError(message: string, error: unknown, sent?: Record<string, unknown>): Error {
   const shape = sent ? ` || 보낸 값: ${sentShape(sent)}` : '';
   if (!error) return Object.assign(new Error(message), { dbCode: 'NO_ROW', dbDetail: `서버가 대상 행을 돌려주지 않음 (없거나 권한 밖)${shape}`.slice(0, 1000) });
-  console.error(message, error);
+  if (!isAbortError(error)) console.error(message, error);
   const field = (name: string) => typeof error === 'object' && error !== null && name in error && typeof (error as Record<string, unknown>)[name] === 'string' ? (error as Record<string, string>)[name] : '';
   const code = field('code');
   const detail = [field('message'), field('details'), field('hint')].filter(Boolean).join(' / ') || String(error);

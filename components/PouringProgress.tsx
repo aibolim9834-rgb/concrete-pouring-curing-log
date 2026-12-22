@@ -209,6 +209,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
 
   useEffect(() => {
     let active = true;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const cached = cloudStorageEnabled() && typeof readCachedProgress === 'function' ? readCachedProgress(site.id) : null;
     if (cached) {
       setSnapshot(cached); setStale(false); resetEditorRef.current(cached.document);
@@ -216,7 +217,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(cached.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
     }
     // Preserve local originals when importing existing records into cloud storage.
-    loadProgress(site.id, cloudStorageEnabled()).then(value => { if (active) {
+    loadProgress(site.id, cloudStorageEnabled(), controller?.signal).then(value => { if (active) {
       lastSyncAtRef.current = Date.now();
       // 캐시 화면에서 이미 편집·저장을 시작했다면 진행 중인 편집을 덮어쓰지 않고 저장 시점의 버전 검사에 맡긴다.
       if (cached && (lock.current || inlineKeyRef.current || structureEditingRef.current)) return;
@@ -224,23 +225,26 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
       setSnapshot(value); setStale(false); resetEditorRef.current(value.document);
       const first = value.document.buildings[0];
       if (first) { const stage = completedStages(first, today())[0] || first.stages.find(s => s.id === 'f1') || first.stages[0]; if (stage) { selectRecord(value.document, first.id, stage.id); revealCell(`${first.id}:${stage.id}:actual`); } }
-    } }).catch(e => { if (!active || isPageLeaving()) return; const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 불러오기', outcome: isProgressMismatchError(e) ? 'warn' : 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '현황을 불러오지 못했습니다. 원본은 유지됩니다. 새로 불러오기를 눌러주세요.'); });
+    } }).catch(e => { if (!active || isPageLeaving() || (e instanceof Error && e.name === 'AbortError')) return; const d = describeError(e); logEvent({ page: '타설현황', action: '타설현황 불러오기', outcome: isProgressMismatchError(e) ? 'warn' : 'error', siteId: site.id, message: d.message, code: d.code, detail: d.detail }); setStale(true); setError(e instanceof Error ? e.message : '현황을 불러오지 못했습니다. 원본은 유지됩니다. 새로 불러오기를 눌러주세요.'); });
     const changed = (e: StorageEvent) => { if (e.key === null || e.key === `cp_pouring_progress_v1:${site.id}`) { setStale(true); setError('다른 탭에서 현황을 변경했습니다. 새로 불러온 뒤 다시 입력해주세요.'); } };
     window.addEventListener('storage', changed);
-    return () => { active = false; clearInlineAutoSave(); inlineKeyRef.current=null; window.removeEventListener('storage', changed); };
+    return () => { active = false; controller?.abort(); clearInlineAutoSave(); inlineKeyRef.current=null; window.removeEventListener('storage', changed); };
   }, [site.id]);
 
   // 다른 창·탭에서 돌아왔을 때 편집 중이 아니면 서버 최신본을 조용히 확인해 반영한다.
   useEffect(() => {
     if (!cloudStorageEnabled()) return;
     let active = true;
+    let returnController: AbortController | null = null;
     const refreshOnReturn = () => {
       if (window.document.visibilityState === 'hidden') return;
       const current = snapshotRef.current;
       if (!current || current.mode !== 'cloud' || lock.current || staleRef.current || inlineKeyRef.current || structureEditingRef.current) return;
       if (Date.now() - lastSyncAtRef.current < 5000) return;
       lastSyncAtRef.current = Date.now();
-      void fetchCloudProgress(site.id).then(latest => {
+      returnController?.abort();
+      returnController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      void fetchCloudProgress(site.id, returnController?.signal).then(latest => {
         if (!active || lock.current || staleRef.current || inlineKeyRef.current || structureEditingRef.current) return;
         const now = snapshotRef.current;
         if (!now || latest.revision <= now.revision) return;
@@ -275,6 +279,7 @@ export function PouringProgress({ site, readOnly = false, onWorkPending, onPrint
     window.addEventListener('focus', refreshOnReturn);
     return () => {
       active = false;
+      returnController?.abort();
       window.document.removeEventListener('visibilitychange', refreshOnReturn);
       window.removeEventListener('focus', refreshOnReturn);
     };

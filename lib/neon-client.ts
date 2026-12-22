@@ -106,7 +106,8 @@ async function callApiDirect<T>(
     return { data: (body as T | null) ?? null, error: null };
   } catch (error) {
     // 네트워크 실패는 빈 코드('')로 반환해 dbError()가 연결 실패(코드 없음)로 분류하게 합니다.
-    const message = error instanceof Error ? error.message : String(error);
+    const aborted = Boolean(signal?.aborted) || (error instanceof Error && error.name === 'AbortError');
+    const message = aborted ? 'AbortError' : (error instanceof Error ? error.message : String(error));
     return { data: null, error: { code: '', message } };
   }
 }

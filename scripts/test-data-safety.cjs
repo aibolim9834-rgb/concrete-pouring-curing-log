@@ -857,5 +857,22 @@ function cloud({cap=500,fail=false,duplicate=false}={}){
   assert.equal(apiCalls,3);
   assert.equal(forced.count,3);
  });
+ await check('AbortError skips dbError console.error, aborts timed() without RequestTimeoutError, and is not retried',async()=>{
+  const abortLogs=[],localDbErr=load('lib/db-error.ts',{},{console:{error:(...a)=>abortLogs.push(a)}});
+  assert.equal(localDbErr.isAbortError(Object.assign(new Error('The user aborted a request.'),{name:'AbortError'})),true);
+  assert.equal(localDbErr.isAbortError({code:'',message:'AbortError'}),true);
+  assert.equal(localDbErr.isAbortError({code:'42501',message:'AbortError'}),false);
+  assert.equal(localDbErr.isAbortError({code:'',message:'Failed to fetch'}),false);
+  localDbErr.dbError('중단됨',{code:'',message:'AbortError'});
+  localDbErr.dbError('중단됨',Object.assign(new Error('aborted'),{name:'AbortError'}));
+  assert.equal(abortLogs.length,0);
+  localDbErr.dbError('실제 오류',{code:'',message:'Failed to fetch'});
+  assert.equal(abortLogs.length,1);
+  const ext=new AbortController();
+  const pending=requestTimeout.timed(sig=>new Promise((_,rej)=>sig.addEventListener('abort',()=>rej(Object.assign(new Error('aborted'),{name:'AbortError'})))),'시간 초과',5000,ext.signal);
+  ext.abort();
+  await assert.rejects(pending,e=>Boolean(e)&&e.name==='AbortError'&&!(e instanceof requestTimeout.RequestTimeoutError));
+  assert.equal(requestTimeout.isTransientReadError(Object.assign(new Error('AbortError'),{name:'AbortError'})),false);
+ });
  console.log(count+' data safety checks passed; no network calls.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

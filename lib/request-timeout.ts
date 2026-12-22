@@ -13,6 +13,7 @@ const TRANSIENT_HTTP_CODES = new Set(['HTTP_502', 'HTTP_503', 'HTTP_504']);
 
 /** 읽기(GET) 요청에서 1회 재시도해도 안전한 일시적 네트워크·타임아웃·게이트웨이 오류인지 판별합니다. */
 export function isTransientReadError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return false;
   if (error instanceof RequestTimeoutError) return true;
   if (error instanceof TypeError) return true;
   if (error && typeof error === 'object') {
@@ -50,17 +51,36 @@ export async function retryRead<T>(
 }
 
 /** Runs one Supabase request with a deadline; a request cut off by it ends in RequestTimeoutError, never in a partial result. */
-export async function timed<T extends { error: unknown }>(request: (signal: AbortSignal) => PromiseLike<T>, message: string, ms = REQUEST_TIMEOUT_MS): Promise<T> {
+export async function timed<T extends { error: unknown }>(
+  request: (signal: AbortSignal) => PromiseLike<T>,
+  message: string,
+  ms = REQUEST_TIMEOUT_MS,
+  externalSignal?: AbortSignal,
+): Promise<T> {
+  const makeAbort = () => Object.assign(new Error('AbortError'), { name: 'AbortError' });
+  if (externalSignal?.aborted) throw makeAbort();
   const controller = new AbortController(), signal = controller.signal;
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   // Settles even when the underlying call ignores the signal.
-  const expired = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new RequestTimeoutError(message)), { once: true }));
+  const expired = new Promise<never>((_, reject) => signal.addEventListener('abort', () => {
+    reject(externalSignal?.aborted ? makeAbort() : new RequestTimeoutError(message));
+  }, { once: true }));
   expired.catch(() => {});
   const timer = setTimeout(() => controller.abort(), ms);
   let result: T;
   try { result = await Promise.race([request(signal), expired]); }
-  catch (error) { if (signal.aborted) throw new RequestTimeoutError(message); throw error; }
-  finally { clearTimeout(timer); }
+  catch (error) {
+    if (externalSignal?.aborted) throw makeAbort();
+    if (signal.aborted) throw new RequestTimeoutError(message);
+    throw error;
+  }
+  finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
   // Supabase reports an aborted fetch as an error result rather than a rejection.
+  if (externalSignal?.aborted) throw makeAbort();
   if (result.error && signal.aborted) throw new RequestTimeoutError(message);
   return result;
 }
